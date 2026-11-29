@@ -1029,7 +1029,7 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
         "escHtml(x.baseline)", "escHtml(x.option_type)",
         "escHtml(s.session)", "escHtml(s.value_step)",
         "escHtml(model.market)", "escHtml(label)",
-        "escHtml(e.expiry_date)", "escHtml(t.symbol)",
+        "escHtml(expiry||'N/A')", "escHtml(t.symbol)",
         "escHtml(t.expiry_date)", "escHtml(t.side)", "escHtml(t.status)",
         "escHtml(t.exit_reason||'—')", "escHtml(t.pattern)",
         "escHtml(t.discovery_state)", "escHtml(t.oi_class)",
