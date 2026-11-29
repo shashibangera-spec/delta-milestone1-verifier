@@ -125,9 +125,9 @@ def fetch_options_payload(timeout: int = 20) -> dict[str, Any]:
 
 
 def purge_expired_rows(conn, snapshot_ts: datetime) -> None:
-    """Retain each contract until 24 hours after its 12:00 UTC settlement."""
+    """Retain each contract until 14 days after its 12:00 UTC settlement."""
     conn.execute(
-        "DELETE FROM options_oi.btc_chain_snapshots WHERE expiry_ts < %s - interval '24 hours'",
+        "DELETE FROM options_oi.btc_chain_snapshots WHERE expiry_ts < %s - interval '14 days'",
         (snapshot_ts.astimezone(timezone.utc),),
     )
 
