@@ -921,9 +921,14 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
     call_vol = vol_points(call_25d)
     put_vol = vol_points(put_25d)
     skew = call_vol - put_vol if call_vol is not None and put_vol is not None else None
-    skew_label = ("25Δ IV Skew Unavailable" if skew is None else
-                  "25Δ Call IV Premium" if skew > 0 else "25Δ Put IV Premium" if skew < 0 else
-                  "Neutral 25Δ Skew")
+    if skew is None:
+        skew_label = "IV Skew Unavailable"
+    elif skew_method == "OTM_6_FALLBACK":
+        skew_label = ("OTM ±6 Call IV Premium" if skew > 0 else "OTM ±6 Put IV Premium" if skew < 0 else
+                      "Neutral OTM ±6 Skew")
+    else:
+        skew_label = ("25Δ Call IV Premium" if skew > 0 else "25Δ Put IV Premium" if skew < 0 else
+                      "Neutral 25Δ Skew")
     return {
         "status": "READY", "expiry_code": expiry_code, "spot_price": spot,
         "max_pain": max_pain, "local_pcr": put_total / call_total if call_total else None,
