@@ -933,3 +933,14 @@ def test_rendered_dashboard_inline_script_passes_node_syntax_check():
     assert "fetch('/api/overview'" in script
     assert "strikeContext.iv_skew" in script
     assert script.rstrip().endswith("});")
+
+
+def test_gamma_blast_recent_shadow_log_displays_entry_time_in_ist_and_utc():
+    from browser_dashboard.main import HTML
+
+    assert "<th>Expiry</th><th>Entry Time</th><th>Side</th>" in HTML
+    assert "fmtGammaEntryTime(t.entry_ts||t.entry_candle_ts)" in HTML
+    assert "new Date(utc.getTime()+330*60000)" in HTML
+    assert " IST / '+hhmm(utc)+' UTC'" in HTML
+    assert '<td colspan="10">Loading shadow ledger…</td>' in HTML
+    assert 'colspan="10">No shadow trades logged yet' in HTML
