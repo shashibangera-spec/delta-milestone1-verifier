@@ -666,7 +666,7 @@ def test_options_front_expiry_iv_skew_uses_strict_otm_strikes_and_dynamic_put_la
     context = _build_options_strike_context(rows, 100000, snapshot)
 
     assert context["iv_skew"] == pytest.approx(-8.0)
-    assert context["iv_skew_label"] == "25Δ Put IV Premium"
+    assert context["iv_skew_label"] == "OTM ±6 Put IV Premium"
 
 
 def test_options_iv_skew_fallback_is_unavailable_when_an_otm_side_is_missing():
@@ -680,7 +680,7 @@ def test_options_iv_skew_fallback_is_unavailable_when_an_otm_side_is_missing():
 
     assert context["iv_skew"] is None
     assert context["iv_skew_method"] == "OTM_6_FALLBACK"
-    assert context["iv_skew_label"] == "25Δ IV Skew Unavailable"
+    assert context["iv_skew_label"] == "IV Skew Unavailable"
 
 
 def test_options_iv_skew_interpolates_absolute_25_delta_and_reports_vol_points():
