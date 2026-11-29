@@ -624,7 +624,7 @@ def load_overview():
         "prior_profile": prior_profile,
         "developing": live_developing,
         "subsession_value_progression": _calculate_subsession_value_progression(
-            current_session_rows, session_start.date(), now
+            latest_price_rows, session_start.date(), now
         ),
         "auction_context": auction_context,
         "live": {
