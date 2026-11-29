@@ -1540,6 +1540,8 @@ async function refreshOptionsOi(){
    document.getElementById('btc-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','N/A',null,null,null,null,null,true);
     document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · IV Skew Unavailable'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
    document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
+   document.getElementById('btc-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);
+   document.getElementById('btc-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','N/A',null,null,null,null,null,true);
    return;
   }
   const times=data.snapshot_times||{};
@@ -1569,13 +1571,6 @@ async function refreshOptionsOi(){
   status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
    ' · ~30m '+(times['30m']?'available':'unavailable')+' · ~1h '+(times['1h']?'available':'unavailable')+
    ' · Session Open '+(times.session_open?'available':'unavailable')+' · Spot '+fmt(data.spot_price);
-  const pcr=v=>v===null||v===undefined?'—':Number(v).toFixed(3);
-  const oi=v=>v===null||v===undefined?'—':fmt(v);
-  document.getElementById('options-oi-expiries').innerHTML=(data.expiries||[]).map(e=>{
-   const c=e.top_call_walls&&e.top_call_walls[0],p=e.top_put_walls&&e.top_put_walls[0];
-   return '<tr><td>'+escHtml(e.expiry_date)+'</td><td>'+oi(e.pcr.call_oi_btc)+'</td><td>'+oi(e.pcr.put_oi_btc)+'</td><td>'+pcr(e.pcr.put_call_ratio)+'</td>'+
-    '<td>'+(c?fmt(c.strike_price)+' · '+oi(c.oi_btc):'—')+'</td><td>'+(p?fmt(p.strike_price)+' · '+oi(p.oi_btc):'—')+'</td></tr>';
-  }).join('')||'<tr><td colspan="6">No current expiry rows</td></tr>';
  }catch(e){
   status.textContent='Options OI unavailable: '+e.message;
  }
