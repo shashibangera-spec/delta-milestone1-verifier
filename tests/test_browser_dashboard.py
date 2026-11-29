@@ -711,7 +711,7 @@ def test_options_iv_skew_uses_otm_six_average_when_25_delta_is_not_bracketed():
 
     assert context["iv_skew"] == pytest.approx(-8.0)
     assert context["iv_skew_method"] == "OTM_6_FALLBACK"
-    assert context["iv_skew_label"] == "25Δ Put IV Premium"
+    assert context["iv_skew_label"] == "OTM ±6 Put IV Premium"
 
 
 def test_options_iv_skew_label_handles_call_premium_and_neutral():
