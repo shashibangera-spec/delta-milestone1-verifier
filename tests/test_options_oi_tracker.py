@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from options_oi_tracker import (
-    parse_option_symbol, select_chain_rows, build_options_context,
+    parse_option_symbol, select_chain_rows, build_options_context, normalize_ticker,
     purge_expired_rows, parse_api_payload,
 )
 
@@ -83,3 +83,12 @@ def test_payload_timestamp_and_spot_can_be_read_from_ticker_rows():
     assert ts == datetime.fromtimestamp(1795975200, tz=timezone.utc)
     assert spot == 59418.1
     assert rows == [row]
+
+
+def test_ticker_last_price_is_read_from_quotes_or_top_level():
+    row = ticker("C-BTC-60000-291126", 88, "call_options", 60000)
+    row["quotes"]["last_price"] = "0.125"
+    assert normalize_ticker(row)["last_price"] == 0.125
+    row["quotes"].pop("last_price")
+    row["last_price"] = "0.13"
+    assert normalize_ticker(row)["last_price"] == 0.13

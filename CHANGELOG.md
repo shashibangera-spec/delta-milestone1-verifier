@@ -73,3 +73,11 @@
 - Add a weekday market-hours GitHub Actions collector using the dedicated `NIFTY_OPTIONS_DATABASE_URL` secret and settlement-plus-24-hour retention.
 - Add local descriptive Max Pain, OI PCR, Call/Put OI walls, and OTM ±10 IV skew to the NIFTY 50 SPOT dashboard below its Value Ladder, plus mirrored strike OI and ≥5,000-lot change context.
 - Add offline metrics and expiry parsing tests. The Neon migration remains manual and is not applied by CI.
+
+## Playbook Options-Gamma v0.1 shadow research
+- Add nullable option `last_price` persistence to the existing BTC options chain snapshots for premium-based shadow ticket sizing.
+- Add an isolated `options_oi.gamma_blast_shadow_trades` ledger with a database-enforced one-trade-per-UTC-expiry-day cap and entry-candle idempotency.
+- Evaluate 0-DTE AMT breakout, Europe value-step alignment, strike OI rebuild, and same-bar Futures OI expansion inside the existing :02/:32 options collector cycle; no additional compute wake-ups.
+- Track 30-minute marks, +4R 50% partial exits, +10R / 11:32 UTC final exits, and estimated taker fees plus GST in net R.
+- Add a read-only BTCUSD shadow ledger card and offline trigger, risk, fee, lifecycle, schema-boundary, and embedded JavaScript syntax tests.
+- Strictly shadow-only: $0 real capital, no order placement. No Playbook v1.4, AMT Engine, or NIFTY behavior is changed. Migration is manual and not run by CI.

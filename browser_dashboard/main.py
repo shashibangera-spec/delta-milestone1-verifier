@@ -1169,6 +1169,24 @@ def options_oi_overview(_username: str = Depends(require_dashboard_auth)):
                              "expiries": [], "events": [], "snapshot_times": {}})
 
 
+def load_gamma_blast_shadow_context():
+    from options_oi.gamma_blast import load_dashboard_context
+    with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
+        return _json(load_dashboard_context(conn))
+
+
+@app.get("/api/options-gamma-shadow")
+def options_gamma_shadow_overview(_username: str = Depends(require_dashboard_auth)):
+    try:
+        return _cached_json("options_gamma_shadow", load_gamma_blast_shadow_context)
+    except Exception as exc:
+        return JSONResponse({"status": "UNAVAILABLE",
+            "reason": f"Gamma Blast shadow ledger unavailable: {type(exc).__name__}",
+            "trade_count": 0, "win_rate": None, "cumulative_net_r": 0,
+            "active": None, "recent": [],
+            "notice": "SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS"})
+
+
 @app.get("/", response_class=HTMLResponse)
 def index(_username: str = Depends(require_dashboard_auth)):
     return HTML
@@ -1365,6 +1383,20 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="sub" id="live-swing-vs-prior">Live intraday swing vs prior completed auction: awaiting completed candles</div><div class="sub structure-status amber" id="btc-prior-structure-status">PRIOR STRUCTURE UNAVAILABLE</div>
  <div class="sub">Range development only; factual comparison of completed 30m candles, no directional prediction</div>
 </section>
+<section class="panel section" id="gamma-blast-shadow-card">
+ <div class="ladder-heading"><div><h2>OPTIONS GAMMA BLAST · SHADOW v0.1 ($1.00 / ~₹93 RISK)</h2>
+ <div class="sub">SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS · 0-DTE debit-ticket research</div></div><span class="pill">READ-ONLY</span></div>
+ <div class="options-kpis" id="gamma-blast-kpis">
+  <div class="options-kpi"><small>Shadow Trades</small><strong>—</strong></div>
+  <div class="options-kpi"><small>Win Rate</small><strong>—</strong></div>
+  <div class="options-kpi"><small>Cumulative Net R</small><strong>—</strong></div>
+ </div>
+ <div class="sub" id="gamma-blast-active">Active Ticket Status · Loading…</div>
+ <h3>RECENT SHADOW LOG</h3>
+ <div class="scroll"><table><thead><tr><th>Expiry</th><th>Side</th><th>Contract</th><th>Status</th><th>Entry</th><th>Last Mark</th><th>Current / Peak R</th><th>Net R</th><th>Exit</th></tr></thead>
+ <tbody id="gamma-blast-recent"><tr><td colspan="9">Loading shadow ledger…</td></tr></tbody></table></div>
+ <div class="sub">Fixed $1.00 premium debit (1R) before fees. Approximate taker fees + 18% GST are deducted in net R.</div>
+</section>
 <section class="panel section"><h2>Playbook v1.4 · SHADOW_V1_4 — active and recent shadow trades</h2>
  <div class="scroll"><table><thead><tr><th>Session</th><th>Pattern</th><th>Side</th><th>Status</th><th>Entry</th><th>Stop</th><th>Target</th><th>Discovery</th><th>OI class</th><th>Exit</th><th>R</th></tr></thead><tbody id="trades"><tr><td colspan="11">Loading…</td></tr></tbody></table></div>
 </section>
@@ -1520,9 +1552,31 @@ async function refreshOptionsOi(){
   status.textContent='Options OI unavailable: '+e.message;
  }
 }
+async function refreshGammaBlast(){
+ const status=document.getElementById('gamma-blast-active');
+ try{
+  const response=await fetch('/api/options-gamma-shadow',{cache:'no-store'});
+  const data=await response.json();
+  const n=v=>v===null||v===undefined?'—':Number(v).toFixed(2);
+  document.getElementById('gamma-blast-kpis').innerHTML=
+   '<div class="options-kpi"><small>Shadow Trades</small><strong>'+Number(data.trade_count||0)+'</strong></div>'+
+   '<div class="options-kpi"><small>Win Rate</small><strong>'+(data.win_rate===null?'—':n(data.win_rate)+'%')+'</strong></div>'+
+   '<div class="options-kpi"><small>Cumulative Net R</small><strong>'+n(data.cumulative_net_r)+'R</strong></div>';
+  const active=data.active;
+  status.textContent='Active Ticket Status · '+(active?
+   active.side+' '+active.symbol+' · '+active.status+' · mark '+n(active.last_mark_price)+' · current '+n(active.current_r)+'R · peak '+n(active.peak_r)+'R':
+   (data.reason||'No active shadow ticket'))+' · '+(data.notice||'SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS');
+  document.getElementById('gamma-blast-recent').innerHTML=(data.recent||[]).map(t=>
+   '<tr><td>'+t.expiry_date+'</td><td>'+t.side+'</td><td>'+t.symbol+'</td><td>'+t.status+'</td>'+
+   '<td>'+n(t.entry_price)+'</td><td>'+n(t.last_mark_price)+'</td>'+
+   '<td>'+n(t.current_r)+'R / '+n(t.peak_r)+'R</td><td>'+n(t.realized_net_r)+'R</td>'+
+   '<td>'+(t.exit_reason||'—')+'</td></tr>'
+  ).join('')||'<tr><td colspan="9">No shadow trades logged yet</td></tr>';
+ }catch(e){status.textContent='Gamma Blast shadow ledger unavailable: '+e.message+' · SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS';}
+}
 async function refresh(){
  const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();refreshOptionsOi();const p=d.profile||{},v=d.developing||{},l=d.live||{},sh=d.shadow||{};
+ const d=await r.json();refreshOptionsOi();refreshGammaBlast();const p=d.profile||{},v=d.developing||{},l=d.live||{},sh=d.shadow||{};
  renderValueLadder('btc',d.value_ladder);
  document.getElementById('asof').textContent='UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19);
  const px=l.price||{};document.getElementById('price').textContent=fmt(px.close_value);

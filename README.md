@@ -12,3 +12,12 @@ strikes per expiry, storing CE/PE observations in
 retention, and data boundaries. The collector requires the
 `NIFTY_OPTIONS_DATABASE_URL` secret and does not write BTC, AMT, or Playbook
 data. The migration is manual and is never run by CI.
+
+## Playbook Options-Gamma v0.1 shadow research
+
+The isolated BTC 0-DTE Gamma Blast logger is shadow-only: fixed $1.00 premium
+debit (1R), $0 real capital, and no order routing. It evaluates inside the
+existing BTC options collector :02/:32 UTC cycle and writes only
+`options_oi.gamma_blast_shadow_trades`. The BTCUSD dashboard card is read-only.
+The ledger migration is manual and is never run by CI. See DATABASE.md for
+branch identity, permissions, lifecycle accounting, and fee assumptions.
