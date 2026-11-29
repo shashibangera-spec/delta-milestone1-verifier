@@ -686,6 +686,21 @@ def test_btc_prior_us_overnight_uses_previous_utc_date_candles():
     assert overnight["close"] == 90057
 
 
+def test_subsession_summary_cards_are_removed_and_value_progression_table_remains():
+    from browser_dashboard.main import HTML
+
+    assert "Sub-Session Development · UTC" not in HTML
+    assert 'id="subsessions"' not in HTML
+    assert "Asia · 00:00–08:00" not in HTML
+    assert "Europe · 08:00–13:30" not in HTML
+    assert "US · 13:30–00:00" not in HTML
+    assert "getElementById('subsessions')" not in HTML
+    assert "SUB-SESSION VALUE PROGRESSION (UTC / IST)" in HTML
+    assert 'id="subsession-value-progression"' in HTML
+    for column in ("Open", "High", "Low", "Close", "VAL", "POC", "VAH", "Value Step"):
+        assert f"<th>{column}</th>" in HTML
+
+
 def test_load_overview_passes_unfiltered_price_history_to_subsession_calculator():
     import inspect
     from browser_dashboard import main
