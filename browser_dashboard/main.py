@@ -939,7 +939,54 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
     }
 
 
-def _render_open_interest_by_strike_chart(context):
+def _build_significant_strike_oi_changes(current_rows, baselines, threshold_btc=15.0):
+    """Select front-expiry strike changes >= threshold; prefer ~30m, else session open."""
+    def utc(value):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+
+    current = list(current_rows or [])
+    expiry_values = [utc(row.get("expiry_ts")) for row in current if row.get("expiry_ts") is not None]
+    if not expiry_values:
+        return {"baseline": "session_open", "changes": []}
+    front_expiry = min(expiry_values)
+    front_rows = [row for row in current if utc(row.get("expiry_ts")) == front_expiry]
+
+    def significant(baseline_name):
+        previous_by_product = {
+            int(row["product_id"]): row
+            for row in ((baselines or {}).get(baseline_name) or [])
+            if row.get("product_id") is not None
+            and utc(row.get("expiry_ts")) == front_expiry
+        }
+        totals = {}
+        for row in front_rows:
+            previous = previous_by_product.get(int(row["product_id"]))
+            if previous is None:
+                continue
+            try:
+                change = float(row.get("oi_btc") or 0) - float(previous.get("oi_btc") or 0)
+                strike = float(row["strike_price"])
+            except (TypeError, ValueError, KeyError):
+                continue
+            key = (str(row.get("contract_type")), strike)
+            totals[key] = totals.get(key, 0.0) + change
+        return [
+            {"contract_type": kind, "strike_price": strike, "change_btc": change}
+            for (kind, strike), change in sorted(totals.items())
+            if abs(change) >= threshold_btc
+        ]
+
+    thirty_minute = significant("30m")
+    if thirty_minute:
+        return {"baseline": "~30m", "changes": thirty_minute}
+    return {"baseline": "session_open", "changes": significant("session_open")}
+
+
+def _render_open_interest_by_strike_chart(context, oi_changes=None, baseline_label="session_open"):
     """Render a responsive SVG of front-expiry Call/Put OI with a precise CMP line."""
     import html
     import math
@@ -955,6 +1002,10 @@ def _render_open_interest_by_strike_chart(context):
         spot = None
     if context.get("status") != "READY" or not rows or spot is None:
         return '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>'
+    change_map = {
+        (item["contract_type"], float(item["strike_price"])): float(item["change_btc"])
+        for item in (oi_changes or [])
+    }
     data = []
     for row in rows:
         try:
@@ -965,7 +1016,7 @@ def _render_open_interest_by_strike_chart(context):
     data.sort(key=lambda x: x[0], reverse=True)
     if not data:
         return '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>'
-    top, bottom, row_h, center = 42.0, 22.0, 32.0, 500.0
+    top, bottom, row_h, center = 56.0, 22.0, 32.0, 500.0
     height = top + len(data) * row_h + bottom
     max_oi = max([v for _, c, p in data for v in (c, p)] + [1.0])
     low = min([x[0] for x in data] + [spot])
@@ -982,15 +1033,29 @@ def _render_open_interest_by_strike_chart(context):
     svg.append('<line class="oi-zero" x1="500" y1="30" x2="500" y2="' + str(height-bottom) + '"/>')
     for strike, calls, puts in data:
         yy, bh = y(strike), 18.0
-        cw, pw = calls / max_oi * 410.0, puts / max_oi * 410.0
+        cw, pw = calls / max_oi * 320.0, puts / max_oi * 320.0
         svg.append('<rect class="oi-call-bar" x="500" y="{:.2f}" width="{:.2f}" height="18" rx="3"/>'.format(yy-bh/2, cw))
         svg.append('<rect class="oi-put-bar" x="{:.2f}" y="{:.2f}" width="{:.2f}" height="18" rx="3"/>'.format(500-pw, yy-bh/2, pw))
+        call_change = change_map.get(("call_options", strike))
+        put_change = change_map.get(("put_options", strike))
+        if call_change is not None:
+            badge = "{:+.1f} BTC".format(call_change)
+            bx = min(913.0, 500.0 + cw + 6.0)
+            svg.append('<rect class="oi-change-pill call" x="{:.2f}" y="{:.2f}" width="82" height="18" rx="8"/>'.format(bx, yy-9))
+            svg.append('<text class="oi-change-text call" x="{:.2f}" y="{:.2f}" text-anchor="middle">{}</text>'.format(bx+41, yy+4, html.escape(badge)))
+        if put_change is not None:
+            badge = "{:+.1f} BTC".format(put_change)
+            bx = max(5.0, 500.0 - pw - 88.0)
+            svg.append('<rect class="oi-change-pill put" x="{:.2f}" y="{:.2f}" width="82" height="18" rx="8"/>'.format(bx, yy-9))
+            svg.append('<text class="oi-change-text put" x="{:.2f}" y="{:.2f}" text-anchor="middle">{}</text>'.format(bx+41, yy+4, html.escape(badge)))
         svg.append('<text class="oi-strike-label" x="500" y="{:.2f}" text-anchor="middle">{}</text>'.format(yy-7, html.escape("{:,.0f}".format(strike))))
     cmp_y = y(spot)
     svg.append('<line class="oi-cmp-line" x1="18" y1="{:.2f}" x2="982" y2="{:.2f}"/>'.format(cmp_y, cmp_y))
     svg.append('<rect class="oi-cmp-tag" x="850" y="{:.2f}" width="132" height="22" rx="5"/>'.format(cmp_y-12))
     svg.append('<text class="oi-cmp-text" x="916" y="{:.2f}" text-anchor="middle">CMP {}</text>'.format(cmp_y+4, html.escape("$" + "{:,.0f}".format(spot))))
-    svg.append('<text class="oi-axis-label" x="500" y="18" text-anchor="middle">PUT OI ← · CALL OI →</text></svg>')
+    subtitle = "SIGNIFICANT Δ OI BADGES · ≥15 BTC VS " + ("~30m BASELINE" if baseline_label == "~30m" else "SESSION_OPEN FALLBACK")
+    svg.append('<text class="oi-axis-label" x="500" y="18" text-anchor="middle">' + html.escape(subtitle) + '</text>')
+    svg.append('<text class="oi-axis-label" x="500" y="34" text-anchor="middle">PUT OI ← · CALL OI →</text></svg>')
     return ''.join(svg)
 
 
@@ -1033,12 +1098,19 @@ def load_options_oi_context():
         empty_context = _build_options_strike_context([], None, None)
         return {"status": "UNAVAILABLE", "reason": "No options snapshots available",
                 "expiries": [], "events": [], "snapshot_times": timestamps,
-                "strike_context": empty_context, "strike_chart_svg": _render_open_interest_by_strike_chart(empty_context)}
+                "strike_context": empty_context, "strike_chart_svg": _render_open_interest_by_strike_chart(empty_context),
+                "strike_chart_baseline": "session_open"}
     model = build_options_context(current, {k: grouped[k] for k in ("30m", "1h", "session_open")})
     strike_context = _build_options_strike_context(current, current[0]["spot_price"], current[0]["snapshot_ts"])
+    oi_change_context = _build_significant_strike_oi_changes(
+        current, {"30m": grouped["30m"], "session_open": grouped["session_open"]}
+    )
     return _json({"status": "READY", **model, "snapshot_times": timestamps,
                   "spot_price": current[0]["spot_price"], "strike_context": strike_context,
-                  "strike_chart_svg": _render_open_interest_by_strike_chart(strike_context)})
+                  "strike_chart_baseline": oi_change_context["baseline"],
+                  "strike_chart_svg": _render_open_interest_by_strike_chart(
+                      strike_context, oi_change_context["changes"], oi_change_context["baseline"]
+                  )})
 
 
 @app.get("/api/options-oi")
@@ -1124,6 +1196,8 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  .oi-cmp-tag{fill:#3a2d13;stroke:#f2c66d;stroke-width:1}
  .oi-cmp-text{fill:#ffe3a1;font-size:12px;font-weight:800}
  .oi-axis-label{fill:var(--muted);font-size:11px;font-weight:650}
+ .oi-change-pill{stroke-width:1}.oi-change-pill.call{fill:#123d30;stroke:#52d6a1}.oi-change-pill.put{fill:#48252c;stroke:#ff7b86}
+ .oi-change-text{font-size:10px;font-weight:800}.oi-change-text.call{fill:#c9ffe9}.oi-change-text.put{fill:#ffe0e3}
  .oi-chart-empty{padding:18px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:8px}
  @media(max-width:900px){.options-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
  @media(max-width:560px){.options-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.options-kpi{padding:8px}.options-kpi strong{font-size:14px}.options-chart-wrap{padding:7px}}
@@ -1173,7 +1247,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  </div>
  <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3>
   <div id="options-oi-strike-chart" aria-live="polite"><div class="oi-chart-empty">Awaiting options snapshots…</div></div>
-  <div class="sub">Front expiry · Call OI (green) and Put OI (red); dashed yellow line marks exact snapshot CMP.</div>
+  <div class="sub" id="options-oi-chart-subtitle">Front expiry · Call OI (green) and Put OI (red); dashed yellow line marks exact snapshot CMP.</div>
  </div>
  <div class="scroll"><table><thead><tr><th>Expiry</th><th>Call OI (BTC)</th><th>Put OI (BTC)</th><th>Put / Call</th><th>Largest Call OI</th><th>Largest Put OI</th></tr></thead>
  <tbody id="options-oi-expiries"><tr><td colspan="6">Awaiting options snapshots…</td></tr></tbody></table></div>
@@ -1331,6 +1405,10 @@ async function refreshOptionsOi(){
    kpiValue('IV Skew · '+(strikeContext.iv_skew_label||'IV Skew Unavailable'),skew);
   document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
    '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
+  const chartBaseline=data.strike_chart_baseline||'session_open';
+  document.getElementById('options-oi-chart-subtitle').textContent=
+   'Front expiry · Call OI (green) / Put OI (red) · Badges show |Δ OI| ≥15.0 BTC vs '+
+   (chartBaseline==='~30m'?'~30m baseline':'session_open fallback')+' · Dashed yellow line = snapshot CMP';
   status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
    ' · ~30m '+(times['30m']?'available':'unavailable')+' · ~1h '+(times['1h']?'available':'unavailable')+
    ' · Session Open '+(times.session_open?'available':'unavailable')+' · Spot '+fmt(data.spot_price);
@@ -1341,7 +1419,10 @@ async function refreshOptionsOi(){
    return '<tr><td>'+e.expiry_date+'</td><td>'+oi(e.pcr.call_oi_btc)+'</td><td>'+oi(e.pcr.put_oi_btc)+'</td><td>'+pcr(e.pcr.put_call_ratio)+'</td>'+
     '<td>'+(c?fmt(c.strike_price)+' · '+oi(c.oi_btc):'—')+'</td><td>'+(p?fmt(p.strike_price)+' · '+oi(p.oi_btc):'—')+'</td></tr>';
   }).join('')||'<tr><td colspan="6">No current expiry rows</td></tr>';
-  document.getElementById('options-oi-events').innerHTML=(data.events||[]).map(e=>
+  const allEvents=data.events||[];
+  const materialEvents=allEvents.filter(e=>Math.abs(Number(e.change_btc)||0)>=10.0);
+  const tableEvents=materialEvents.length?materialEvents:allEvents.slice().sort((a,b)=>Math.abs(Number(b.change_btc)||0)-Math.abs(Number(a.change_btc)||0)).slice(0,3);
+  document.getElementById('options-oi-events').innerHTML=tableEvents.map(e=>
    '<tr><td>'+e.baseline+'</td><td>'+e.contract_type.replace('_options','').toUpperCase()+'</td><td>'+fmt(e.strike_price)+'</td><td>'+e.kind+'</td><td>'+fmt(e.change_btc)+'</td><td>'+(e.change_pct===null?'—':fmt(e.change_pct)+'%')+'</td></tr>'
   ).join('')||'<tr><td colspan="6">No strike crossed the descriptive unwind/rebuild thresholds, or comparison snapshots are unavailable.</td></tr>';
  }catch(e){
