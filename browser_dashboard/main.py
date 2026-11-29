@@ -1230,6 +1230,8 @@ async function refreshOptionsOi(){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('options-oi-expiries').innerHTML='<tr><td colspan="6">Unavailable</td></tr>';
    document.getElementById('options-oi-events').innerHTML='<tr><td colspan="5">No comparable snapshot data</td></tr>';
+   document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · Call IV Premium'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
+   document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
    return;
   }
   const times=data.snapshot_times||{};
