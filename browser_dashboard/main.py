@@ -788,6 +788,157 @@ def nifty_overview(_username: str = Depends(require_dashboard_auth)):
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Nifty data unavailable: {type(exc).__name__}") from exc
 
+def _build_options_strike_context(rows, spot_price, snapshot_ts):
+    """Build read-only front-expiry options metrics from the existing chain snapshot."""
+    import math
+
+    def num(value):
+        try:
+            value = float(value)
+            return value if math.isfinite(value) else None
+        except (TypeError, ValueError):
+            return None
+
+    spot = num(spot_price)
+    unavailable = {
+        "status": "UNAVAILABLE", "expiry_code": None, "spot_price": spot,
+        "max_pain": None, "local_pcr": None, "call_gex_wall": None,
+        "put_gex_wall": None, "iv_skew": None, "strikes": [],
+    }
+    if spot is None or spot <= 0 or snapshot_ts is None:
+        return unavailable
+    snapshot_ts = snapshot_ts.astimezone(timezone.utc)
+    active = []
+    for row in rows or []:
+        expiry_ts = row.get("expiry_ts")
+        if expiry_ts is None:
+            continue
+        if expiry_ts.tzinfo is None:
+            expiry_ts = expiry_ts.replace(tzinfo=timezone.utc)
+        expiry_ts = expiry_ts.astimezone(timezone.utc)
+        if expiry_ts > snapshot_ts:
+            active.append((expiry_ts, row))
+    if not active:
+        return unavailable
+    front_ts = min(item[0] for item in active)
+    selected = []
+    for expiry_ts, row in active:
+        if expiry_ts != front_ts:
+            continue
+        strike, oi = num(row.get("strike_price")), num(row.get("oi_btc"))
+        kind = row.get("contract_type")
+        if strike is None or oi is None or strike <= 0 or oi < 0:
+            continue
+        if kind not in ("call_options", "put_options"):
+            continue
+        selected.append((row, strike, oi, kind))
+    if not selected:
+        return unavailable
+
+    expiry_value = next((r.get("expiry_date") for r, _, _, _ in selected if r.get("expiry_date") is not None), None)
+    expiry_code = expiry_value.strftime("%d%m%y") if isinstance(expiry_value, (date, datetime)) else front_ts.strftime("%d%m%y")
+    by_strike = {}
+    call_total = put_total = 0.0
+    call_gex, put_gex, call_iv, put_iv = {}, {}, [], []
+    for row, strike, oi, kind in selected:
+        item = by_strike.setdefault(strike, {
+            "strike_price": strike, "call_oi_btc": 0.0, "put_oi_btc": 0.0,
+            "call_gex": 0.0, "put_gex": 0.0,
+        })
+        gamma, iv = num(row.get("gamma")), num(row.get("mark_iv"))
+        exposure = max(0.0, gamma or 0.0) * oi * spot * spot
+        if kind == "call_options":
+            item["call_oi_btc"] += oi
+            call_total += oi
+            item["call_gex"] += exposure
+            call_gex[strike] = call_gex.get(strike, 0.0) + exposure
+            if strike >= spot and iv is not None and iv >= 0:
+                call_iv.append(iv)
+        else:
+            item["put_oi_btc"] += oi
+            put_total += oi
+            item["put_gex"] += exposure
+            put_gex[strike] = put_gex.get(strike, 0.0) + exposure
+            if strike <= spot and iv is not None and iv >= 0:
+                put_iv.append(iv)
+
+    candidate_strikes = sorted(by_strike)
+    payouts = {}
+    for settlement in candidate_strikes:
+        payouts[settlement] = sum(
+            (max(settlement - strike, 0.0) if kind == "call_options" else max(strike - settlement, 0.0)) * oi
+            for _, strike, oi, kind in selected
+        )
+    max_pain = min(candidate_strikes, key=lambda strike: (payouts[strike], strike))
+    call_avg = sum(call_iv) / len(call_iv) if call_iv else None
+    put_avg = sum(put_iv) / len(put_iv) if put_iv else None
+    scale = 100.0 if call_avg is not None and put_avg is not None and max(abs(call_avg), abs(put_avg)) <= 5 else 1.0
+    skew = (call_avg - put_avg) * scale if call_avg is not None and put_avg is not None else None
+    return {
+        "status": "READY", "expiry_code": expiry_code, "spot_price": spot,
+        "max_pain": max_pain, "local_pcr": put_total / call_total if call_total else None,
+        "call_gex_wall": max(call_gex, key=lambda k: (call_gex[k], -k)) if call_gex else None,
+        "put_gex_wall": max(put_gex, key=lambda k: (put_gex[k], -k)) if put_gex else None,
+        "iv_skew": skew,
+        "strikes": [by_strike[k] for k in sorted(by_strike, reverse=True)],
+    }
+
+
+def _render_open_interest_by_strike_chart(context):
+    """Render a responsive SVG of front-expiry Call/Put OI with a precise CMP line."""
+    import html
+    import math
+
+    context = context or {}
+    rows = context.get("strikes") or []
+    spot = context.get("spot_price")
+    try:
+        spot = float(spot)
+        if not math.isfinite(spot):
+            spot = None
+    except (TypeError, ValueError):
+        spot = None
+    if context.get("status") != "READY" or not rows or spot is None:
+        return '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>'
+    data = []
+    for row in rows:
+        try:
+            data.append((float(row["strike_price"]), max(0.0, float(row.get("call_oi_btc") or 0)),
+                         max(0.0, float(row.get("put_oi_btc") or 0))))
+        except (KeyError, TypeError, ValueError):
+            continue
+    data.sort(key=lambda x: x[0], reverse=True)
+    if not data:
+        return '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>'
+    top, bottom, row_h, center = 42.0, 22.0, 32.0, 500.0
+    height = top + len(data) * row_h + bottom
+    max_oi = max([v for _, c, p in data for v in (c, p)] + [1.0])
+    low = min([x[0] for x in data] + [spot])
+    high = max([x[0] for x in data] + [spot])
+    if high == low:
+        high += 1
+        low -= 1
+
+    def y(price):
+        return top + (high - price) / (high - low) * (height - top - bottom)
+
+    svg = ['<svg class="oi-chart-svg" viewBox="0 0 1000 ' + str(height) +
+           '" role="img" aria-label="Open interest by strike, calls green, puts red, dashed CMP reference">']
+    svg.append('<line class="oi-zero" x1="500" y1="30" x2="500" y2="' + str(height-bottom) + '"/>')
+    for strike, calls, puts in data:
+        yy, bh = y(strike), 18.0
+        cw, pw = calls / max_oi * 410.0, puts / max_oi * 410.0
+        svg.append('<rect class="oi-call-bar" x="500" y="{:.2f}" width="{:.2f}" height="18" rx="3"/>'.format(yy-bh/2, cw))
+        svg.append('<rect class="oi-put-bar" x="{:.2f}" y="{:.2f}" width="{:.2f}" height="18" rx="3"/>'.format(500-pw, yy-bh/2, pw))
+        svg.append('<text class="oi-strike-label" x="500" y="{:.2f}" text-anchor="middle">{}</text>'.format(yy-7, html.escape("{:,.0f}".format(strike))))
+    cmp_y = y(spot)
+    svg.append('<line class="oi-cmp-line" x1="18" y1="{:.2f}" x2="982" y2="{:.2f}"/>'.format(cmp_y, cmp_y))
+    svg.append('<rect class="oi-cmp-tag" x="850" y="{:.2f}" width="132" height="22" rx="5"/>'.format(cmp_y-12))
+    svg.append('<text class="oi-cmp-text" x="916" y="{:.2f}" text-anchor="middle">CMP {}</text>'.format(cmp_y+4, html.escape("$" + "{:,.0f}".format(spot))))
+    svg.append('<text class="oi-axis-label" x="500" y="18" text-anchor="middle">PUT OI ← · CALL OI →</text></svg>')
+    return ''.join(svg)
+
+
 def load_options_oi_context():
     """Read options snapshots from the collector branch using its read-only identity."""
     from options_oi_tracker import build_options_context
@@ -824,11 +975,15 @@ def load_options_oi_context():
             timestamps[label] = row["snapshot_ts"]
     current = grouped["current"]
     if not current:
+        empty_context = _build_options_strike_context([], None, None)
         return {"status": "UNAVAILABLE", "reason": "No options snapshots available",
-                "expiries": [], "events": [], "snapshot_times": timestamps}
+                "expiries": [], "events": [], "snapshot_times": timestamps,
+                "strike_context": empty_context, "strike_chart_svg": _render_open_interest_by_strike_chart(empty_context)}
     model = build_options_context(current, {k: grouped[k] for k in ("30m", "1h", "session_open")})
+    strike_context = _build_options_strike_context(current, current[0]["spot_price"], current[0]["snapshot_ts"])
     return _json({"status": "READY", **model, "snapshot_times": timestamps,
-                  "spot_price": current[0]["spot_price"]})
+                  "spot_price": current[0]["spot_price"], "strike_context": strike_context,
+                  "strike_chart_svg": _render_open_interest_by_strike_chart(strike_context)})
 
 
 @app.get("/api/options-oi")
