@@ -3,7 +3,7 @@ from decimal import Decimal
 import json
 
 from options_oi.gamma_blast import (
-    breakout_side, entry_decision, entry_window, fee_usd, net_mark_r,
+    breakout_side, entry_decision, entry_window, expiry_day_for_snapshot, fee_usd, net_mark_r,
     candidate_strikes, oi_fuel, _mark_open_trade, europe_value_step, _json_dump,
 )
 from pathlib import Path
@@ -33,11 +33,25 @@ def test_breakout_requires_both_prior_and_developing_value():
     assert breakout_side(58000, 59000, 60000, 59200, 58500) == "PUT"
 
 
-def test_entry_time_is_utc_close_window_inclusive():
-    assert entry_window(datetime(2026, 11, 29, 8, 30, tzinfo=UTC))
-    assert entry_window(datetime(2026, 11, 29, 11, 15, tzinfo=UTC))
-    assert not entry_window(datetime(2026, 11, 29, 8, 29, tzinfo=UTC))
-    assert not entry_window(datetime(2026, 11, 29, 11, 16, tzinfo=UTC))
+def test_entry_window_covers_expiry_cycle_and_blocks_final_45_minutes():
+    # Expiry on 29 Nov settles at 12:00 UTC: entry window starts the prior day at noon.
+    assert entry_window(datetime(2026, 11, 28, 12, 0, tzinfo=UTC), DAY)
+    assert entry_window(datetime(2026, 11, 29, 0, 0, tzinfo=UTC), DAY)
+    assert entry_window(datetime(2026, 11, 29, 11, 15, tzinfo=UTC), DAY)
+    assert not entry_window(datetime(2026, 11, 28, 11, 59, tzinfo=UTC), DAY)
+    assert not entry_window(datetime(2026, 11, 29, 11, 16, tzinfo=UTC), DAY)
+    assert not entry_window(datetime(2026, 11, 29, 12, 0, tzinfo=UTC), DAY)
+    # The next expiry window opens immediately at this settlement boundary.
+    next_expiry = DAY + timedelta(days=1)
+    assert entry_window(datetime(2026, 11, 29, 12, 0, tzinfo=UTC), next_expiry)
+    assert entry_window(datetime(2026, 11, 30, 11, 15, tzinfo=UTC), next_expiry)
+    assert not entry_window(datetime(2026, 11, 30, 11, 16, tzinfo=UTC), next_expiry)
+
+
+def test_snapshot_12_utc_boundary_selects_next_daily_expiry():
+    assert expiry_day_for_snapshot(datetime(2026, 11, 29, 11, 59, tzinfo=UTC)) == DAY
+    assert expiry_day_for_snapshot(datetime(2026, 11, 29, 12, 0, tzinfo=UTC)) == DAY + timedelta(days=1)
+    assert expiry_day_for_snapshot(datetime(2026, 11, 30, 11, 59, tzinfo=UTC)) == DAY + timedelta(days=1)
 
 
 def test_entry_requires_europe_alignment_and_same_bar_futures_oi_expansion():
@@ -46,6 +60,12 @@ def test_entry_requires_europe_alignment_and_same_bar_futures_oi_expansion():
     assert entry_decision(**base_decision(futures_oi_close=1000)) is None
     assert entry_decision(**base_decision(expiry=date(2026, 11, 30))) is None
     assert entry_decision(**base_decision(signal_close=datetime(2026, 11, 29, 11, 30, tzinfo=UTC))) is None
+    # The next expiry may be entered after 12:00 UTC on the preceding day.
+    next_day = DAY + timedelta(days=1)
+    assert entry_decision(**base_decision(
+        signal_close=datetime(2026, 11, 29, 13, 0, tzinfo=UTC), expiry=next_day,
+        chain_rows=[{"product_id": 1, "expiry_date": next_day, "contract_type": "call_options",
+                     "strike_price": 60200, "oi_btc": 30, "last_price": 0.10}]))["side"] == "CALL"
 
 
 def test_put_alignment_and_put_candidate_selection():
