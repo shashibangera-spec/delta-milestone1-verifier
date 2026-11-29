@@ -554,7 +554,8 @@ def test_value_ladder_rendering_is_wired_for_btcusd_and_nifty_responsive_layout(
     assert 'class="leader"' in HTML
     assert "window.matchMedia" in HTML
     assert "width=mobile?360:1000" in HTML
-    assert "height=Math.max(320,Number(model.plot_height)||320)" in HTML
+    assert "baseHeight=Math.max(320,Number(model.plot_height)||320)" in HTML
+    assert "height=Math.max(baseHeight,Math.round((plot.clientHeight||baseHeight)*width/(plot.clientWidth||width)))" in HTML
     assert "mobile?item.label_y_mobile:item.label_y" in HTML
     assert "Nearest Level Above" in HTML
     assert "Nearest Level Below" in HTML
@@ -1018,6 +1019,14 @@ def test_btc_and_nifty_context_charts_use_responsive_45_55_two_column_grid():
     assert ".ladder-card{overflow:hidden;display:flex;flex-direction:column}" in HTML
     assert ".ladder-plot{width:100%;min-width:0;flex:1;display:flex;flex-direction:column}" in HTML
     assert ".ladder-svg{display:block;width:100%;height:100%;min-height:320px;flex:1;overflow:visible}" in HTML
+    # Match the SVG viewBox to the stretched plot dimensions so the axis fills
+    # the card vertically without non-uniformly scaling its text glyphs.
+    assert "baseHeight=Math.max(320,Number(model.plot_height)||320)" in HTML
+    assert "height=Math.max(baseHeight,Math.round((plot.clientHeight||baseHeight)*width/(plot.clientWidth||width)))" in HTML
+    assert 'preserveAspectRatio="xMidYMid meet"' in HTML
+    assert "label_y)*height/baseHeight" in HTML
+    assert "new ResizeObserver(entries=>" in HTML
+    assert "ladderResizeObserver.observe(plot)" in HTML
     assert (
         "@media(max-width:1199px){"
         ".context-chart-grid{grid-template-columns:minmax(0,1fr)}}"
