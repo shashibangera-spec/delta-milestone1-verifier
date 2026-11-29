@@ -1,6 +1,6 @@
 from datetime import date,datetime,timezone
 from options_oi.nifty_context import build_nifty_context
-from scripts.collect_nifty_options import parse_expiry
+from scripts.collect_nifty_options import parse_expiry,_within_market_hours
 
 def sample():
     exp=date(2026,12,1); ts=datetime(2026,12,1,10,tzinfo=timezone.utc)
@@ -27,3 +27,21 @@ def test_oi_change_requires_matching_baseline_and_threshold():
     rows,snap=sample(); prior=[dict(r,open_interest=r["open_interest"]-6000) for r in rows]
     out=build_nifty_context(rows,24100,snap,{"30m":prior})
     assert len([x for x in out["changes"] if x["baseline"]=="30m"])==len(rows)
+
+
+def test_nifty_market_hours_include_five_minute_closing_grace():
+    from zoneinfo import ZoneInfo
+    ist=ZoneInfo("Asia/Kolkata")
+    assert _within_market_hours(datetime(2026,12,1,15,30,tzinfo=ist))
+    assert _within_market_hours(datetime(2026,12,1,15,35,tzinfo=ist))
+    assert not _within_market_hours(datetime(2026,12,1,15,36,tzinfo=ist))
+    assert not _within_market_hours(datetime(2026,12,5,10,0,tzinfo=ist))
+    assert not _within_market_hours(datetime(2026,12,1,9,14,tzinfo=ist))
+
+
+def test_nifty_30m_baseline_query_has_bounded_freshness_window():
+    import inspect
+    from browser_dashboard.main import load_nifty_options_context
+    source=inspect.getsource(load_nifty_options_context)
+    assert "snapshot_ts >= latest.ts - interval '45 minutes'" in source
+    assert "snapshot_ts <= latest.ts - interval '20 minutes'" in source
