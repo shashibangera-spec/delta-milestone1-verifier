@@ -788,6 +788,50 @@ def nifty_overview(_username: str = Depends(require_dashboard_auth)):
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Nifty data unavailable: {type(exc).__name__}") from exc
 
+def load_nifty_options_context():
+    from options_oi.nifty_context import build_nifty_context
+    with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                WITH latest AS (SELECT max(snapshot_ts) AS ts FROM options_oi.nifty_chain_snapshots),
+                anchors AS (
+                    SELECT 'current'::text AS label, ts FROM latest
+                    UNION ALL SELECT '30m', (SELECT max(snapshot_ts)
+                        FROM options_oi.nifty_chain_snapshots, latest
+                        WHERE snapshot_ts <= latest.ts - interval '25 minutes')
+                    UNION ALL SELECT 'session_open', (SELECT min(snapshot_ts)
+                        FROM options_oi.nifty_chain_snapshots, latest
+                        WHERE (snapshot_ts AT TIME ZONE 'Asia/Kolkata')::date =
+                              (latest.ts AT TIME ZONE 'Asia/Kolkata')::date)
+                )
+                SELECT a.label,s.snapshot_ts,s.expiry_date,s.strike_price,s.option_type,
+                       s.open_interest,s.change_in_oi,s.implied_volatility,s.last_price,
+                       s.total_traded_volume,s.spot_price,s.expiry_ts
+                FROM anchors a LEFT JOIN options_oi.nifty_chain_snapshots s
+                  ON s.snapshot_ts=a.ts
+                WHERE a.ts IS NOT NULL ORDER BY a.label,s.expiry_ts,s.strike_price
+            """)
+            fetched=cur.fetchall()
+    grouped={"current":[],"30m":[],"session_open":[]}
+    for row in fetched:
+        if row["snapshot_ts"] is not None: grouped[row["label"]].append(dict(row))
+    current=grouped["current"]
+    if not current:
+        return {"status":"UNAVAILABLE","reason":"No NIFTY options snapshots yet",
+                "snapshot_ts":None,"spot_price":None,"metrics":{},"strikes":[],"changes":[]}
+    result=build_nifty_context(current,current[0]["spot_price"],current[0]["snapshot_ts"],
+                               {k:grouped[k] for k in ("30m","session_open")})
+    result["baseline_status"]={k:bool(grouped[k]) for k in ("30m","session_open")}
+    return _json(result)
+
+
+@app.get("/api/nifty-options")
+def nifty_options_overview(_username: str = Depends(require_dashboard_auth)):
+    try:
+        return _cached_json("nifty_options",load_nifty_options_context)
+    except Exception as exc:
+        raise HTTPException(status_code=503,detail=f"NIFTY options unavailable: {type(exc).__name__}") from exc
+
 def _build_options_strike_context(rows, spot_price, snapshot_ts):
     """Build read-only front-expiry options metrics from the existing chain snapshot."""
     import math
@@ -1158,6 +1202,20 @@ small,.muted{color:var(--muted)}.stamp{font:12px ui-monospace,monospace;color:va
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
 .metric{font:600 23px ui-monospace,monospace;margin-top:7px}.sub{font-size:12px;color:var(--muted);margin-top:4px}
 .section{margin-top:14px}.levels{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.options-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:14px 0}
+.options-kpi{padding:12px;border:1px solid var(--line);border-radius:9px;min-width:0}
+.options-kpi small{display:block;color:var(--muted);font-size:11px}
+.options-kpi strong{display:block;margin-top:5px;font:600 18px ui-monospace,monospace;overflow-wrap:anywhere}
+.options-chart-wrap{border-top:1px solid var(--line);padding-top:14px;margin-top:8px}
+.options-chart-wrap h3{font-size:12px;color:var(--muted);letter-spacing:.06em}
+.oi-chart-svg{display:block;width:100%;height:auto;max-height:650px;overflow:visible}
+.oi-call-bar{fill:#58c7dc;opacity:.82}.oi-put-bar{fill:#ff7b86;opacity:.82}
+.oi-zero{stroke:var(--line);stroke-width:1}.oi-strike-label{fill:var(--text);font-size:10px}
+.oi-cmp-line{stroke:#f2c66d;stroke-width:1.6;stroke-dasharray:7 5}
+.oi-cmp-tag{fill:#f2c66d}.oi-cmp-text{fill:#121b28;font-size:11px;font-weight:700}
+.oi-chart-empty{padding:30px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:8px}
+@media(max-width:850px){.options-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 .level{padding:12px;border:1px solid var(--line);border-radius:9px}.level b{display:block;font:600 18px ui-monospace,monospace;margin-top:5px}
 table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:600}
 .scroll{overflow-x:auto}.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:3px 8px;font-size:11px}
@@ -1212,6 +1270,17 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">NIFTY 50 SPOT · Descriptive nearest-level references; no active Playbook triggers</div></div><span class="pill">READ-ONLY</span></div>
  <div class="ladder-metrics" id="nifty-ladder-metrics"></div><div class="ladder-plot" id="nifty-ladder-plot" aria-live="polite"></div>
  <div class="sub ladder-note">Nearest levels are descriptive references only. No NIFTY Playbook trigger or trade-boundary rule is implied.</div>
+</section>
+<section class="panel section" id="nifty-options-context-card">
+ <div class="ladder-heading"><div><h2>NIFTY OPTIONS · LOCAL CHAIN CONTEXT</h2><div class="sub">NSE NIFTY 50 SPOT · Two nearest expiries · ATM ±10 strikes · descriptive only</div></div><span class="pill">READ-ONLY</span></div>
+ <div class="sub" id="nifty-options-status">Waiting for NIFTY option-chain snapshots…</div>
+ <div class="options-kpis" id="nifty-options-kpis">
+  <div class="options-kpi"><small>Local Max Pain</small><strong>N/A</strong></div><div class="options-kpi"><small>Local OI PCR</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>Largest Call OI Wall</small><strong>N/A</strong></div><div class="options-kpi"><small>Largest Put OI Wall</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>OTM ±10 IV Skew</small><strong>N/A</strong></div>
+ </div>
+ <div class="options-chart-wrap"><h3>CALL VS PUT OPEN INTEREST BY STRIKE</h3><div id="nifty-options-chart"><div class="oi-chart-empty">Awaiting NIFTY option snapshots…</div></div><div class="sub">Mirrored Call / Put OI · dashed yellow line marks snapshot CMP · change badges ≥5,000 lots</div></div>
+ <div class="scroll"><table><thead><tr><th>Baseline</th><th>Option</th><th>Strike</th><th>Change in OI (lots)</th></tr></thead><tbody id="nifty-options-changes"><tr><td colspan="4">No comparable snapshot yet</td></tr></tbody></table></div>
 </section>
 <section class="grid">
 <div class="panel"><h2>Latest NIFTY 50 Spot</h2><div class="metric" id="nifty-price">—</div><div class="sub" id="nifty-price-time">Completed 15m Yahoo candle</div></div>
@@ -1312,7 +1381,29 @@ function selectMarket(market){
  document.getElementById('tab-nifty').classList.toggle('active',market==='nifty');
  if(market==='nifty')refreshNifty().catch(e=>{document.getElementById('nifty-developing-status').textContent='Nifty data unavailable: '+e.message});
 }
+async function refreshNiftyOptions(){
+ const status=document.getElementById('nifty-options-status');
+ try{
+  const r=await fetch('/api/nifty-options',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
+  const d=await r.json(),m=d.metrics||{};
+  if(d.status!=='READY'){status.textContent=d.reason||'NIFTY options context unavailable';document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">NIFTY option-chain context unavailable · N/A</div>';return;}
+  const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
+  const card=(label,value)=>'<div class="options-kpi"><small>'+label+'</small><strong>'+value+'</strong></div>';
+  document.getElementById('nifty-options-kpis').innerHTML=card('Local Max Pain',n(m.max_pain))+card('Local OI PCR',n(m.local_pcr))+card('Largest Call OI Wall',n(m.call_oi_wall))+card('Largest Put OI Wall',n(m.put_oi_wall))+card('OTM ±10 IV Skew',m.otm_iv_skew==null?'N/A':(m.otm_iv_skew>0?'+':'')+n(m.otm_iv_skew)+' vol pts');
+  const rows=d.strikes||[],spot=Number(d.spot_price),max=Math.max(1,...rows.flatMap(x=>[Number(x.call_oi)||0,Number(x.put_oi)||0]));
+  if(!rows.length){document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">No strike rows</div>';return;}
+  const top=24,rowH=27,height=top+rows.length*rowH+12;let svg='<svg class="oi-chart-svg" viewBox="0 0 1000 '+height+'" role="img" aria-label="NIFTY Call and Put open interest by strike"><line class="oi-zero" x1="500" y1="18" x2="500" y2="'+(height-8)+'"/>';
+  rows.slice().sort((a,b)=>Number(b.strike_price)-Number(a.strike_price)).forEach((x,i)=>{const y=top+i*rowH+4,c=Number(x.call_oi)||0,p=Number(x.put_oi)||0,cw=c/max*330,pw=p/max*330;svg+='<rect class="oi-call-bar" x="500" y="'+y+'" width="'+cw.toFixed(1)+'" height="17" rx="3"/><rect class="oi-put-bar" x="'+(500-pw).toFixed(1)+'" y="'+y+'" width="'+pw.toFixed(1)+'" height="17" rx="3"/><text class="oi-strike-label" x="500" y="'+(y-2)+'" text-anchor="middle">'+n(x.strike_price)+'</text>';});
+  const lo=Math.min(...rows.map(x=>Number(x.strike_price))),hi=Math.max(...rows.map(x=>Number(x.strike_price))),cmpY=top+(hi-spot)/(hi-lo||1)*(rows.length*rowH);
+  svg+='<line class="oi-cmp-line" x1="18" y1="'+cmpY.toFixed(1)+'" x2="982" y2="'+cmpY.toFixed(1)+'"/><rect class="oi-cmp-tag" x="850" y="'+(cmpY-11).toFixed(1)+'" width="132" height="22" rx="5"/><text class="oi-cmp-text" x="916" y="'+(cmpY+4).toFixed(1)+'" text-anchor="middle">CMP '+n(spot)+'</text></svg>';
+  document.getElementById('nifty-options-chart').innerHTML=svg;
+  const changes=d.changes||[];document.getElementById('nifty-options-changes').innerHTML=changes.map(x=>'<tr><td>'+x.baseline+'</td><td>'+x.option_type+'</td><td>'+n(x.strike_price)+'</td><td>'+n(x.change_in_oi)+'</td></tr>').join('')||'<tr><td colspan="4">No ≥5,000-lot change against available baselines</td></tr>';
+  const b=d.baseline_status||{};status.textContent='Expiry '+d.expiry_date+' · Spot '+n(spot)+' · Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · ~30m '+(b['30m']?'available':'unavailable')+' · Session open '+(b.session_open?'available':'unavailable')+' · IV sample '+m.otm_call_iv_count+'/10 Calls, '+m.otm_put_iv_count+'/10 Puts';
+ }catch(e){status.textContent='NIFTY options context unavailable: '+e.message;}
+}
+async function refreshNiftyOptionsSafe(){refreshNiftyOptions();}
 async function refreshNifty(){
+ refreshNiftyOptionsSafe();
  const r=await fetch('/api/nifty-overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
  const d=await r.json(),p=d.prior||{},v=d.developing||{},cr=d.current_range||{},pr=d.prior_range||{},px=d.latest_price||{}; renderValueLadder('nifty',d.value_ladder);
  document.getElementById('nifty-price').textContent=fmt(px.close);

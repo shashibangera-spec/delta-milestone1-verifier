@@ -67,3 +67,9 @@
 - Piggyback the existing :02/:32 UTC collector cycle using a separate connection and transaction; options failures are logged without affecting PRICE/OI candle collection.
 - Add a read-only BTCUSD dashboard card with current/next expiry PCR, highest OI call/put strikes and descriptive unwind/rebuild comparisons against the ~30m snapshot. Missing baselines remain unavailable.
 - Add offline parsing, selection, settlement-purge, PCR/wall, event-threshold and fail-safe isolation tests. No migration is applied automatically.
+
+## NIFTY 50 SPOT options context suite
+- Add an isolated NSE NIFTY options collector for the nearest two expiries and ATM ±10 strikes, recording CE/PE OI, change in OI, IV, last price, volume, spot, and 15:30 IST expiry settlement.
+- Add a weekday market-hours GitHub Actions collector using the dedicated `NIFTY_OPTIONS_DATABASE_URL` secret and settlement-plus-24-hour retention.
+- Add local descriptive Max Pain, OI PCR, Call/Put OI walls, and OTM ±10 IV skew to the NIFTY 50 SPOT dashboard below its Value Ladder, plus mirrored strike OI and ≥5,000-lot change context.
+- Add offline metrics and expiry parsing tests. The Neon migration remains manual and is not applied by CI.
