@@ -1024,14 +1024,15 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
     assert result.stdout=="&lt;img src=x onerror=alert(1)&gt;"
 
 
-def test_btc_and_nifty_context_charts_use_responsive_45_55_two_column_grid():
+def test_btc_and_nifty_context_charts_use_full_width_stacked_layout():
     from browser_dashboard.main import HTML
 
     assert (
         ".context-chart-grid{display:grid;"
-        "grid-template-columns:minmax(0,45fr) minmax(0,55fr);"
+        "grid-template-columns:minmax(0,1fr);"
     ) in HTML
     assert ".context-chart-grid{display:grid;" in HTML
+    assert "grid-template-columns:minmax(0,45fr) minmax(0,55fr)" not in HTML
     assert "gap:14px;align-items:stretch;margin-top:14px" in HTML
     assert ".ladder-card{overflow:hidden;display:flex;flex-direction:column}" in HTML
     assert ".ladder-plot{width:100%;min-width:0;flex:1;display:flex;flex-direction:column}" in HTML
@@ -1044,11 +1045,6 @@ def test_btc_and_nifty_context_charts_use_responsive_45_55_two_column_grid():
     assert "label_y)*height/baseHeight" in HTML
     assert "new ResizeObserver(entries=>" in HTML
     assert "ladderResizeObserver.observe(plot)" in HTML
-    assert (
-        "@media(max-width:1199px){"
-        ".context-chart-grid{grid-template-columns:minmax(0,1fr)}}"
-    ) in HTML
-
     nifty_start = HTML.index('<div class="context-chart-grid nifty-context-grid">')
     nifty_ladder = HTML.index('id="nifty-value-ladder-card"', nifty_start)
     nifty_options = HTML.index('id="nifty-options-context-card"', nifty_start)
