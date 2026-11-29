@@ -655,14 +655,48 @@ def test_options_front_expiry_call_and_put_gex_walls_use_gamma_oi_and_spot_squar
     assert context["put_gex_wall"] == 90000
 
 
-def test_options_front_expiry_iv_skew_is_otm_call_minus_otm_put_in_percentage_points():
+def test_options_front_expiry_iv_skew_uses_strict_otm_strikes_and_dynamic_put_label():
     from browser_dashboard.main import _build_options_strike_context
 
     rows, snapshot = _sample_front_expiry_option_rows()
+    rows.extend([
+        dict(rows[0], product_id=20, strike_price=80000, mark_iv=4.0),
+        dict(rows[1], product_id=21, strike_price=120000, mark_iv=0.01),
+    ])
     context = _build_options_strike_context(rows, 100000, snapshot)
 
-    assert context["iv_skew"] == pytest.approx(-5.5)
+    assert context["iv_skew"] == pytest.approx(-8.0)
+    assert context["iv_skew_label"] == "Put IV Premium"
     assert context["local_pcr"] == pytest.approx(75 / 70)
+
+
+def test_options_iv_skew_uses_nearest_atm_fallback_when_an_otm_side_is_missing():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    rows = [row for row in rows if not (
+        row["contract_type"] == "put_options" and row["strike_price"] < 100000
+    )]
+    context = _build_options_strike_context(rows, 100000, snapshot)
+
+    assert context["iv_skew"] == pytest.approx(-3.0)
+    assert context["iv_skew_label"] == "Put IV Premium"
+
+
+def test_options_iv_skew_label_handles_call_premium_and_neutral():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    positive = [dict(row, mark_iv=0.8 if row["contract_type"] == "call_options" else 0.4)
+                for row in rows]
+    positive_context = _build_options_strike_context(positive, 100000, snapshot)
+    assert positive_context["iv_skew"] == pytest.approx(40.0)
+    assert positive_context["iv_skew_label"] == "Call IV Premium"
+
+    neutral = [dict(row, mark_iv=0.6) for row in rows]
+    neutral_context = _build_options_strike_context(neutral, 100000, snapshot)
+    assert neutral_context["iv_skew"] == pytest.approx(0.0)
+    assert neutral_context["iv_skew_label"] == "Neutral Skew"
 
 
 def test_options_context_returns_clean_na_when_no_active_expiry_is_available():
