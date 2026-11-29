@@ -637,7 +637,7 @@ def test_open_interest_chart_places_only_significant_change_pills_at_bar_tips():
     assert 'oi-change-pill call' in svg
     assert 'oi-change-pill put' in svg
     assert 'SIGNIFICANT Δ OI BADGES · ≥15 BTC VS ~30m BASELINE' in svg
-    assert svg.count('oi-change-pill') == 4  # two rects and two matching text class names
+    assert svg.count('oi-change-pill') == 2  # one pill for each qualifying side/strike
 
 
 def test_strike_oi_changes_table_filters_at_10_btc_and_uses_top_three_only_when_empty():
