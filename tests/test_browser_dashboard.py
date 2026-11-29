@@ -554,7 +554,8 @@ def test_value_ladder_rendering_is_wired_for_btcusd_and_nifty_responsive_layout(
     assert 'class="leader"' in HTML
     assert "window.matchMedia" in HTML
     assert "width=mobile?360:1000" in HTML
-    assert "height=Math.max(320,Number(model.plot_height)||320)" in HTML
+    assert "baseHeight=Math.max(320,Number(model.plot_height)||320)" in HTML
+    assert "height=Math.max(baseHeight,Math.round((plot.clientHeight||baseHeight)*width/(plot.clientWidth||width)))" in HTML
     assert "mobile?item.label_y_mobile:item.label_y" in HTML
     assert "Nearest Level Above" in HTML
     assert "Nearest Level Below" in HTML
