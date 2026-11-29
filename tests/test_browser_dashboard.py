@@ -1004,3 +1004,30 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
     )
     assert result.returncode==0,result.stderr
     assert result.stdout=="&lt;img src=x onerror=alert(1)&gt;"
+
+
+def test_btc_and_nifty_context_charts_use_responsive_45_55_two_column_grid():
+    from browser_dashboard.main import HTML
+
+    assert (
+        ".context-chart-grid{display:grid;"
+        "grid-template-columns:minmax(0,45fr) minmax(0,55fr);"
+    ) in HTML
+    assert (
+        "@media(max-width:1199px){"
+        ".context-chart-grid{grid-template-columns:minmax(0,1fr)}}"
+    ) in HTML
+
+    nifty_start = HTML.index('<div class="context-chart-grid nifty-context-grid">')
+    nifty_ladder = HTML.index('id="nifty-value-ladder-card"', nifty_start)
+    nifty_options = HTML.index('id="nifty-options-context-card"', nifty_start)
+    nifty_end = HTML.index("</div>", HTML.index("</section>", nifty_options))
+    assert nifty_start < nifty_ladder < nifty_options < nifty_end
+    assert HTML.index('id="nifty-intraday-value-progression"') > nifty_end
+
+    btc_start = HTML.index('<div class="context-chart-grid btc-context-grid">')
+    btc_ladder = HTML.index('id="btc-value-ladder-card"', btc_start)
+    btc_options = HTML.index('id="options-oi-card"', btc_start)
+    btc_end = HTML.index("</div>", HTML.index("</section>", btc_options))
+    assert btc_start < btc_ladder < btc_options < btc_end
+    assert HTML.index('id="subsession-value-progression"') > btc_end

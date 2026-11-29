@@ -1246,6 +1246,9 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){main{padding:12px}.grid{grid-template-columns:1fr 1fr}.metric{font-size:19px}.levels{grid-template-columns:1fr}}
  
+.context-chart-grid{display:grid;grid-template-columns:minmax(0,45fr) minmax(0,55fr);gap:14px;align-items:start;margin-top:14px}
+.context-chart-grid>.panel{min-width:0;margin-top:0}
+@media(max-width:1199px){.context-chart-grid{grid-template-columns:minmax(0,1fr)}}
 .ladder-card{overflow:hidden}.ladder-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
 .ladder-heading h2{margin:0 0 3px}.ladder-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .ladder-metric{min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#0e1723}
@@ -1287,6 +1290,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
 <nav class="tabbar" aria-label="Market dashboard"><button id="tab-btc" class="tab active" type="button">BTCUSD</button><button id="tab-nifty" class="tab" type="button">NIFTY 50 SPOT</button></nav>
 <section id="nifty-view" class="section" hidden>
+<div class="context-chart-grid nifty-context-grid">
 <section class="panel section ladder-card" id="nifty-value-ladder-card" aria-label="NIFTY 50 Spot prior and developing value ladder">
  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">NIFTY 50 SPOT · Descriptive nearest-level references; no active Playbook triggers</div></div><span class="pill">READ-ONLY</span></div>
  <div class="ladder-metrics" id="nifty-ladder-metrics"></div><div class="ladder-plot" id="nifty-ladder-plot" aria-live="polite"></div>
@@ -1303,6 +1307,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="options-chart-wrap"><h3>CALL VS PUT OPEN INTEREST BY STRIKE</h3><div id="nifty-options-chart"><div class="oi-chart-empty">Awaiting NIFTY option snapshots…</div></div><div class="sub">Mirrored Call / Put OI · dashed yellow line marks snapshot CMP · change badges ≥5,000 lots</div></div>
  <div class="scroll"><table><thead><tr><th>Baseline</th><th>Option</th><th>Strike</th><th>Change in OI (lots)</th></tr></thead><tbody id="nifty-options-changes"><tr><td colspan="4">No comparable snapshot yet</td></tr></tbody></table></div>
 </section>
+</div>
 <section class="grid">
 <div class="panel"><h2>Latest NIFTY 50 Spot</h2><div class="metric" id="nifty-price">—</div><div class="sub" id="nifty-price-time">Completed 15m Yahoo candle</div></div>
 <div class="panel"><h2>Prior Session Close Location</h2><div class="metric" id="nifty-close-location">—</div><div class="sub" id="nifty-session-date">—</div></div>
@@ -1319,6 +1324,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <footer>NIFTY 50 Spot · Yahoo Finance ^NSEI · 10-point TPO rows · 70% value area · 09:15–15:30 IST. No OI or BTC data dependency.</footer>
 </section>
 <div id="btc-view">
+<div class="context-chart-grid btc-context-grid">
 <section class="panel section ladder-card" id="btc-value-ladder-card" aria-label="BTCUSD prior and developing value ladder">
  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">BTCUSD · Prior VAH/VAL are Playbook v1.4 boundary references only</div></div><span class="pill">READ-ONLY</span></div>
  <div class="ladder-metrics" id="btc-ladder-metrics"></div><div class="ladder-plot" id="btc-ladder-plot" aria-live="polite"></div>
@@ -1343,6 +1349,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <tbody id="options-oi-expiries"><tr><td colspan="6">Awaiting options snapshots…</td></tr></tbody></table></div>
  <div class="sub">PCR = put OI / call OI in the selected ATM ±6 strike window. Walls are highest observed OI in that same window. Missing comparison snapshots are not inferred.</div>
 </section>
+</div>
 <section class="grid">
  <div class="panel"><h2>Latest BTC price</h2><div class="metric" id="price">—</div><div class="sub" id="price-time">—</div></div>
  <div class="panel"><h2>Causal discovery</h2><div class="metric" id="discovery">—</div><div class="sub">Completed 30m closes only</div></div>
