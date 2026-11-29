@@ -839,7 +839,8 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
     expiry_code = expiry_value.strftime("%d%m%y") if isinstance(expiry_value, (date, datetime)) else front_ts.strftime("%d%m%y")
     by_strike = {}
     call_total = put_total = 0.0
-    call_gex, put_gex, call_iv, put_iv = {}, {}, [], []
+    call_gex, put_gex = {}, {}
+    iv_by_side = {"call_options": [], "put_options": []}
     for row, strike, oi, kind in selected:
         item = by_strike.setdefault(strike, {
             "strike_price": strike, "call_oi_btc": 0.0, "put_oi_btc": 0.0,
@@ -853,16 +854,14 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
             if exposure is not None:
                 item["call_gex"] += exposure
                 call_gex[strike] = call_gex.get(strike, 0.0) + exposure
-            if strike >= spot and iv is not None and iv >= 0:
-                call_iv.append(iv)
         else:
             item["put_oi_btc"] += oi
             put_total += oi
             if exposure is not None:
                 item["put_gex"] += exposure
                 put_gex[strike] = put_gex.get(strike, 0.0) + exposure
-            if strike <= spot and iv is not None and iv >= 0:
-                put_iv.append(iv)
+        if iv is not None and iv >= 0:
+            iv_by_side[kind].append((strike, iv))
 
     candidate_strikes = sorted(by_strike)
     payouts = {}
@@ -872,16 +871,35 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
             for _, strike, oi, kind in selected
         )
     max_pain = min(candidate_strikes, key=lambda strike: (payouts[strike], strike))
-    call_avg = sum(call_iv) / len(call_iv) if call_iv else None
-    put_avg = sum(put_iv) / len(put_iv) if put_iv else None
+
+    # Use the six nearest OTM strikes per side; strict inequalities exclude ATM
+    # and all ITM marks. Fall back to the nearest-to-spot Call IV minus Put IV.
+    otm_calls = sorted(
+        ((strike, iv) for strike, iv in iv_by_side["call_options"] if strike > spot),
+        key=lambda item: (item[0] - spot, item[0]),
+    )[:6]
+    otm_puts = sorted(
+        ((strike, iv) for strike, iv in iv_by_side["put_options"] if strike < spot),
+        key=lambda item: (spot - item[0], -item[0]),
+    )[:6]
+    if otm_calls and otm_puts:
+        call_avg = sum(iv for _, iv in otm_calls) / len(otm_calls)
+        put_avg = sum(iv for _, iv in otm_puts) / len(otm_puts)
+    else:
+        nearest_call = min(iv_by_side["call_options"], key=lambda item: (abs(item[0] - spot), item[0]), default=None)
+        nearest_put = min(iv_by_side["put_options"], key=lambda item: (abs(item[0] - spot), item[0]), default=None)
+        call_avg = nearest_call[1] if nearest_call else None
+        put_avg = nearest_put[1] if nearest_put else None
     scale = 100.0 if call_avg is not None and put_avg is not None and max(abs(call_avg), abs(put_avg)) <= 5 else 1.0
     skew = (call_avg - put_avg) * scale if call_avg is not None and put_avg is not None else None
+    skew_label = ("Call IV Premium" if skew > 0 else "Put IV Premium" if skew < 0 else
+                  "Neutral Skew" if skew == 0 else "IV Skew Unavailable")
     return {
         "status": "READY", "expiry_code": expiry_code, "spot_price": spot,
         "max_pain": max_pain, "local_pcr": put_total / call_total if call_total else None,
         "call_gex_wall": max(call_gex, key=lambda k: (call_gex[k], -k)) if call_gex else None,
         "put_gex_wall": max(put_gex, key=lambda k: (put_gex[k], -k)) if put_gex else None,
-        "iv_skew": skew,
+        "iv_skew": skew, "iv_skew_label": skew_label,
         "strikes": [by_strike[k] for k in sorted(by_strike, reverse=True)],
     }
 
@@ -1261,7 +1279,7 @@ async function refreshOptionsOi(){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('options-oi-expiries').innerHTML='<tr><td colspan="6">Unavailable</td></tr>';
    document.getElementById('options-oi-events').innerHTML='<tr><td colspan="6">No comparable snapshot data</td></tr>';
-   document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · Call IV Premium'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
+   document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · IV Skew Unavailable'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
    document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
    return;
   }
@@ -1275,7 +1293,7 @@ async function refreshOptionsOi(){
    kpiValue('Local BTC OI PCR',strikeContext.local_pcr===null||strikeContext.local_pcr===undefined?'N/A':Number(strikeContext.local_pcr).toFixed(2))+
    kpiValue('Call GEX Wall',usd(strikeContext.call_gex_wall))+
    kpiValue('Put GEX Wall',usd(strikeContext.put_gex_wall))+
-   kpiValue('IV Skew · Call IV Premium',skew);
+   kpiValue('IV Skew · '+(strikeContext.iv_skew_label||'IV Skew Unavailable'),skew);
   document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
    '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
   status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
