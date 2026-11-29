@@ -27,3 +27,23 @@ stop the collector's options subtask, then revoke the read-only grants and drop
 only `options_oi.btc_chain_snapshots` and `options_oi` using the commented
 rollback statements in the migration. Do not drop or modify `research` or
 `amt_engine` objects.
+
+## NIFTY 50 SPOT options context snapshots
+The isolated `options_oi.nifty_chain_snapshots` table stores the nearest two NSE
+expiries and ATM ±10 listed strikes for CE/PE (up to 84 rows per snapshot).
+Fields preserve NSE open interest, change in OI, implied volatility, last price,
+traded volume, spot, and expiry settlement timestamp.
+
+Apply `migrations/20261129_nifty_options_oi.sql` manually to `amt_research`
+on collector branch `br-lingering-grass-ao07mgrx` only after PR CI is green.
+The migration grants SELECT on this table to existing `amt_dashboard_ro`.
+The dashboard reads it through the existing read-only `SOURCE_DATABASE_URL`;
+the collector uses the dedicated `NIFTY_OPTIONS_DATABASE_URL` secret.
+
+Expiry settlement is 15:30 IST (10:00 UTC). The collector removes rows where
+`expiry_ts < snapshot_ts - interval '24 hours'` in the save transaction.
+The workflow schedule is weekdays at 09:15, 09:45, …, 15:15 and 15:30 IST.
+The manual dispatch is guarded by the same NSE market-hours check.
+
+Dashboard metrics (local max pain, PCR, OI walls, OTM ±10 IV skew) are
+descriptive chain summaries, not directional or execution signals.
