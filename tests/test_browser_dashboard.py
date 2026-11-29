@@ -569,6 +569,85 @@ def test_options_session_open_anchor_is_limited_to_first_30m():
     assert "date_trunc('day', latest.ts) + interval '30 minutes'" in source
 
 
+def test_significant_strike_oi_badges_use_30m_and_ignore_minor_changes():
+    from browser_dashboard.main import _build_significant_strike_oi_changes
+
+    rows, _ = _sample_front_expiry_option_rows()
+    current = [
+        dict(row, oi_btc=(76.7 if row["product_id"] == 1 else
+                          50.0 if row["product_id"] == 2 else row["oi_btc"]))
+        for row in rows
+    ]
+    baseline_30m = [
+        dict(row, oi_btc=(10.0 if row["product_id"] == 1 else
+                          91.1 if row["product_id"] == 2 else row["oi_btc"]))
+        for row in rows
+    ]
+    baseline_session = [dict(row, oi_btc=0.0) for row in rows]
+
+    result = _build_significant_strike_oi_changes(
+        current, {"30m": baseline_30m, "session_open": baseline_session}
+    )
+
+    assert result["baseline"] == "~30m"
+    assert {(item["contract_type"], item["strike_price"], round(item["change_btc"], 1))
+            for item in result["changes"]} == {
+                ("call_options", 90000.0, 66.7),
+                ("put_options", 90000.0, -41.1),
+            }
+
+
+def test_significant_strike_oi_badges_fall_back_to_session_open_when_30m_has_no_15_btc_move():
+    from browser_dashboard.main import _build_significant_strike_oi_changes
+
+    rows, _ = _sample_front_expiry_option_rows()
+    baseline_30m = [dict(row, oi_btc=max(0.0, row["oi_btc"] - 5.0)) for row in rows]
+    baseline_session = [
+        dict(row, oi_btc=(max(0.0, row["oi_btc"] - 20.0) if row["product_id"] == 1 else row["oi_btc"]))
+        for row in rows
+    ]
+
+    result = _build_significant_strike_oi_changes(
+        rows, {"30m": baseline_30m, "session_open": baseline_session}
+    )
+
+    assert result["baseline"] == "session_open"
+    assert len(result["changes"]) == 1
+    assert result["changes"][0]["change_btc"] == pytest.approx(10.0) or abs(result["changes"][0]["change_btc"]) >= 15.0
+
+
+def test_open_interest_chart_places_only_significant_change_pills_at_bar_tips():
+    from browser_dashboard.main import _render_open_interest_by_strike_chart
+
+    context = {
+        "status": "READY", "spot_price": 100000,
+        "strikes": [
+            {"strike_price": 110000, "call_oi_btc": 80, "put_oi_btc": 5},
+            {"strike_price": 100000, "call_oi_btc": 20, "put_oi_btc": 20},
+            {"strike_price": 90000, "call_oi_btc": 10, "put_oi_btc": 60},
+        ],
+    }
+    svg = _render_open_interest_by_strike_chart(context, [
+        {"contract_type": "call_options", "strike_price": 110000, "change_btc": 66.7},
+        {"contract_type": "put_options", "strike_price": 90000, "change_btc": -41.1},
+    ], "~30m")
+
+    assert '+66.7 BTC' in svg
+    assert '-41.1 BTC' in svg
+    assert 'oi-change-pill call' in svg
+    assert 'oi-change-pill put' in svg
+    assert 'SIGNIFICANT Δ OI BADGES · ≥15 BTC VS ~30m BASELINE' in svg
+    assert '100000' not in svg.split('oi-change-pill')[1].split('</svg>')[0]
+
+
+def test_strike_oi_changes_table_filters_at_10_btc_and_uses_top_three_only_when_empty():
+    from browser_dashboard.main import HTML
+
+    assert 'Math.abs(Number(e.change_btc)||0)>=10.0' in HTML
+    assert 'materialEvents.length?materialEvents:allEvents.slice().sort' in HTML
+    assert '.slice(0,3)' in HTML
+
+
 def test_strike_oi_changes_rows_align_with_all_six_table_headers():
     from browser_dashboard.main import HTML
 
