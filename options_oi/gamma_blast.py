@@ -29,6 +29,11 @@ def _utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
+def _json_dump(value: Any) -> str:
+    """Serialize Decimal/date evidence without losing the collector snapshot."""
+    return json.dumps(value, default=str)
+
+
 def fee_usd(qty: float, premium: float, spot: float) -> float:
     """Approx Delta India taker fee per leg, including 18% GST."""
     if min(qty, premium, spot) < 0 or not all(map(math.isfinite, (qty, premium, spot))):
@@ -302,7 +307,7 @@ def evaluate_shadow_cycle(conn, snapshot_ts: datetime, spot: float,
             (expiry_date,entry_candle_time,entry_ts,risk_usd,status,decision_reason,evidence)
             VALUES (%s,%s,%s,1.00,'NO_TRADE',%s,%s::jsonb)
             ON CONFLICT (entry_candle_time) DO NOTHING""",
-            (expiry_day, candle_open, snapshot_ts, reason, json.dumps(evidence or {})))
+            (expiry_day, candle_open, snapshot_ts, reason, _json_dump(evidence or {})))
         conn.commit()
         return {"action": "NO_ENTRY", "reason": reason}
 
@@ -399,7 +404,7 @@ def evaluate_shadow_cycle(conn, snapshot_ts: datetime, spot: float,
         ON CONFLICT DO NOTHING RETURNING id""",
         (expiry_day, candle_open, snapshot_ts, decision["side"], row["product_id"], row["symbol"],
          row["contract_type"], row["strike_price"], decision["entry_price"], decision["qty"],
-         decision["qty"], RISK_USD, decision["entry_fee_usd"], spot, json.dumps(evidence),
+         decision["qty"], RISK_USD, decision["entry_fee_usd"], spot, _json_dump(evidence),
          decision["entry_price"], snapshot_ts, initial_mark_r, json.dumps(initial_history))).fetchone()
     if not inserted:
         return {"action": "DAY_CAP_OR_ALREADY_EVALUATED"}
