@@ -889,14 +889,43 @@ def test_open_interest_by_strike_horizontal_chart_renders_sorted_bars_and_exact_
     assert chart.index('110,000') < chart.index('100,000') < chart.index('90,000')
 
 
-def test_btc_options_visuals_are_wired_above_the_expiry_summary_table():
+def test_btc_and_nifty_options_oi_use_side_summary_cards_without_expiry_table():
     from browser_dashboard.main import HTML
 
     assert 'id="options-oi-kpis"' in HTML
     assert 'id="options-oi-strike-chart"' in HTML
-    assert HTML.index('id="options-oi-kpis"') < HTML.index('id="options-oi-expiries"')
+    assert 'id="btc-oi-expiry-layout"' in HTML
+    assert 'id="btc-front-expiry-summary"' in HTML
+    assert 'id="btc-next-expiry-summary"' in HTML
+    assert 'id="nifty-oi-expiry-layout"' in HTML
+    assert 'id="nifty-front-expiry-summary"' in HTML
+    assert 'id="nifty-next-expiry-summary"' in HTML
+    assert 'id="options-oi-expiries"' not in HTML
+    assert 'options-oi-expiries' not in HTML
     assert 'data.strike_chart_svg' in HTML
     assert 'Call OI (green) and Put OI (red)' in HTML
+    assert "renderBtcExpiry('btc-front-expiry-summary','Active Expiry',expiryRows[0])" in HTML
+    assert "renderBtcExpiry('btc-next-expiry-summary','Next Expiry',expiryRows[1])" in HTML
+    assert "renderNiftyExpirySummaries(d,m)" in HTML
+    assert "Next-expiry rows are not included in this read-only payload." in HTML
+
+
+def test_expiry_summary_cards_show_all_six_required_fields():
+    from browser_dashboard.main import HTML
+
+    for label in (
+        "Active Expiry", "Next Expiry", "Call OI", "Put OI", "Put / Call",
+        "Largest Call OI", "Largest Put OI",
+    ):
+        assert label in HTML
+    assert "expirySummaryHtml(title,expiry,callOi,putOi,ratio,callWall,putWall" in HTML
+
+
+def test_expiry_summary_layout_uses_three_columns_at_1024px_and_stacks_below():
+    from browser_dashboard.main import HTML
+
+    assert ".oi-expiry-layout{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2.4fr) minmax(150px,1fr)" in HTML
+    assert "@media(max-width:1023px){.oi-expiry-layout{grid-template-columns:minmax(0,1fr)}" in HTML
 
 
 def test_options_gex_walls_are_na_when_gamma_is_missing():
@@ -1000,7 +1029,7 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
         "escHtml(x.baseline)", "escHtml(x.option_type)",
         "escHtml(s.session)", "escHtml(s.value_step)",
         "escHtml(model.market)", "escHtml(label)",
-        "escHtml(e.expiry_date)", "escHtml(t.symbol)",
+        "escHtml(expiry||'N/A')", "escHtml(t.symbol)",
         "escHtml(t.expiry_date)", "escHtml(t.side)", "escHtml(t.status)",
         "escHtml(t.exit_reason||'—')", "escHtml(t.pattern)",
         "escHtml(t.discovery_state)", "escHtml(t.oi_class)",
