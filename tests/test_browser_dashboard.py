@@ -579,3 +579,37 @@ def test_strike_oi_changes_rows_align_with_all_six_table_headers():
     assert headers in HTML
     assert "'<tr><td>'+e.baseline+'</td><td>'+e.contract_type.replace('_options','').toUpperCase()+'</td><td>'+fmt(e.strike_price)+'</td><td>'+e.kind+'</td><td>'+fmt(e.change_btc)+'</td><td>'" in HTML
     assert "No strike crossed the descriptive unwind/rebuild thresholds, or comparison snapshots are unavailable.</td></tr>" in HTML
+
+
+def test_btc_prior_us_overnight_uses_previous_utc_date_candles():
+    from browser_dashboard.main import _calculate_subsession_value_progression
+
+    session_date = date(2026, 11, 29)
+    rows = [
+        {
+            "candle_time": datetime(2026, 11, 28, 20, 0, tzinfo=timezone.utc)
+                + timedelta(minutes=30 * index),
+            "open_value": 90000 + index,
+            "high_value": 90100 + index,
+            "low_value": 89900 + index,
+            "close_value": 90050 + index,
+        }
+        for index in range(8)
+    ]
+    now = datetime(2026, 11, 29, 6, 0, tzinfo=timezone.utc)
+
+    result = _calculate_subsession_value_progression(rows, session_date, now)
+
+    overnight = result[0]
+    assert overnight["sub_session"] == "Prior US Overnight (20:00–00:00 UTC / 01:30–05:30 IST)"
+    assert overnight["candles"] == 8
+    assert overnight["open"] == 90000
+    assert overnight["close"] == 90057
+
+
+def test_load_overview_passes_unfiltered_price_history_to_subsession_calculator():
+    import inspect
+    from browser_dashboard import main
+
+    source = inspect.getsource(main.load_overview)
+    assert "_calculate_subsession_value_progression(\n            latest_price_rows, session_start.date(), now" in source
