@@ -13,8 +13,8 @@ from typing import Any
 RISK_USD = 1.0
 OI_REBUILD_BTC = 15.0
 STRIKE_STEP = 200.0
-ENTRY_START = time(8, 30)
-ENTRY_END = time(11, 15)
+EXPIRY_WINDOW_START = time(12, 0)
+PRE_SETTLEMENT_CUTOFF = time(11, 15)
 PARTIAL_R = 4.0
 FINAL_R = 10.0
 FORCE_EXIT = time(11, 32)
@@ -128,9 +128,19 @@ def breakout_side(close: float, prior_vah: float | None, prior_val: float | None
     return None
 
 
-def entry_window(signal_close: datetime) -> bool:
-    t = _utc(signal_close).time().replace(tzinfo=None)
-    return ENTRY_START <= t <= ENTRY_END
+def expiry_day_for_snapshot(snapshot_ts: datetime) -> date:
+    """The 12:00 UTC snapshot boundary rolls to the next daily expiry date."""
+    return (_utc(snapshot_ts) + timedelta(hours=12)).date()
+
+
+def entry_window(signal_close: datetime, expiry: date) -> bool:
+    """Allow entries from prior-day 12:00 UTC through expiry-day 11:15 UTC."""
+    close = _utc(signal_close)
+    window_start = datetime.combine(
+        expiry - timedelta(days=1), EXPIRY_WINDOW_START, tzinfo=timezone.utc)
+    window_end = datetime.combine(
+        expiry, PRE_SETTLEMENT_CUTOFF, tzinfo=timezone.utc)
+    return window_start <= close <= window_end
 
 
 def candidate_strikes(rows: list[dict[str, Any]], side: str, spot: float,
@@ -170,7 +180,7 @@ def entry_decision(*, signal_close: datetime, expiry: date, spot: float,
                    chain_rows: list[dict[str, Any]],
                    baselines: dict[int, dict[str, dict[str, Any]]]) -> dict[str, Any] | None:
     signal_close = _utc(signal_close)
-    if not entry_window(signal_close) or expiry != signal_close.date():
+    if not entry_window(signal_close, expiry):
         return None
     side = breakout_side(close, prior_vah, prior_val, dvah, dval)
     if side is None or europe_step != ("VALUE STEPPED UP" if side == "CALL" else "VALUE STEPPED DOWN"):
@@ -276,7 +286,7 @@ def evaluate_shadow_cycle(conn, snapshot_ts: datetime, spot: float,
                           chain_rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Evaluate/mark once per saved options snapshot using the existing DB connection."""
     snapshot_ts = _utc(snapshot_ts)
-    expiry_day = snapshot_ts.date()
+    expiry_day = expiry_day_for_snapshot(snapshot_ts)
     active = conn.execute("""SELECT * FROM options_oi.gamma_blast_shadow_trades
                              WHERE status='OPEN' ORDER BY entry_ts LIMIT 1 FOR UPDATE""").fetchone()
     if active:
@@ -294,7 +304,7 @@ def evaluate_shadow_cycle(conn, snapshot_ts: datetime, spot: float,
         return {"action": "NO_PRICE_CANDLE"}
     candle_open = _utc(candle_row["candle_time"])
     signal_close = candle_open + timedelta(minutes=30)
-    if not entry_window(signal_close) or expiry_day != signal_close.date():
+    if not entry_window(signal_close, expiry_day):
         return {"action": "OUTSIDE_ENTRY_WINDOW"}
     existing_eval = conn.execute("""SELECT 1 FROM options_oi.gamma_blast_shadow_trades
                                     WHERE entry_candle_time=%s LIMIT 1""",
@@ -317,7 +327,8 @@ def evaluate_shadow_cycle(conn, snapshot_ts: datetime, spot: float,
     if day_trade:
         return no_trade("ONE_TRADE_PER_EXPIRY_DAY_CAP")
 
-    session_start = datetime.combine(expiry_day, time(0), tzinfo=timezone.utc)
+    session_day = signal_close.date()
+    session_start = datetime.combine(session_day, time(0), tzinfo=timezone.utc)
     prior_start = session_start - timedelta(days=1)
     prior_rows = conn.execute("""SELECT candle_time,low_value,high_value
         FROM research.delta_candles WHERE source='delta_india' AND symbol='BTCUSD'
@@ -348,13 +359,13 @@ def evaluate_shadow_cycle(conn, snapshot_ts: datetime, spot: float,
     if not oi_bar:
         return no_trade("NO_FUTURES_OI_BAR")
 
-    session_start = datetime.combine(expiry_day, time(0), tzinfo=timezone.utc)
+    session_start = datetime.combine(session_day, time(0), tzinfo=timezone.utc)
     price_rows = conn.execute("""SELECT candle_time,low_value,high_value
         FROM research.delta_candles WHERE source='delta_india' AND symbol='BTCUSD'
           AND series_type='PRICE' AND resolution='30m'
           AND candle_time >= %s AND candle_time <= %s ORDER BY candle_time""",
         (session_start, candle_open)).fetchall()
-    step, progression = europe_value_step([dict(r) for r in price_rows], expiry_day, candle_open)
+    step, progression = europe_value_step([dict(r) for r in price_rows], session_day, candle_open)
     baselines = {}
     for label, condition in (
         ("30m", "snapshot_ts <= %s - interval '25 minutes'"),
