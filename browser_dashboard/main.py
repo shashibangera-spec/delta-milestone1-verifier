@@ -846,7 +846,7 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
             "strike_price": strike, "call_oi_btc": 0.0, "put_oi_btc": 0.0,
             "call_gex": 0.0, "put_gex": 0.0,
         })
-        gamma, iv = num(row.get("gamma")), num(row.get("mark_iv"))
+        gamma, iv, delta = num(row.get("gamma")), num(row.get("mark_iv")), num(row.get("delta"))
         exposure = gamma * oi * spot * spot if gamma is not None and gamma >= 0 else None
         if kind == "call_options":
             item["call_oi_btc"] += oi
@@ -861,7 +861,7 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
                 item["put_gex"] += exposure
                 put_gex[strike] = put_gex.get(strike, 0.0) + exposure
         if iv is not None and iv >= 0:
-            iv_by_side[kind].append((strike, iv))
+            iv_by_side[kind].append((strike, iv, delta))
 
     candidate_strikes = sorted(by_strike)
     payouts = {}
@@ -872,34 +872,69 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
         )
     max_pain = min(candidate_strikes, key=lambda strike: (payouts[strike], strike))
 
-    # Use the six nearest OTM strikes per side; strict inequalities exclude ATM
-    # and all ITM marks. Fall back to the nearest-to-spot Call IV minus Put IV.
-    otm_calls = sorted(
-        ((strike, iv) for strike, iv in iv_by_side["call_options"] if strike > spot),
-        key=lambda item: (item[0] - spot, item[0]),
-    )[:6]
-    otm_puts = sorted(
-        ((strike, iv) for strike, iv in iv_by_side["put_options"] if strike < spot),
-        key=lambda item: (spot - item[0], -item[0]),
-    )[:6]
-    if otm_calls and otm_puts:
-        call_avg = sum(iv for _, iv in otm_calls) / len(otm_calls)
-        put_avg = sum(iv for _, iv in otm_puts) / len(otm_puts)
+    # Prefer a standardized 25-delta risk reversal. Interpolate mark_iv in
+    # absolute-delta space and never extrapolate beyond the observed chain.
+    def interpolate_25d(side_rows):
+        valid = sorted(
+            ((abs(delta), iv) for _, iv, delta in side_rows
+             if delta is not None and iv is not None and delta != 0 and iv >= 0),
+            key=lambda item: item[0],
+        )
+        if not valid:
+            return None
+        exact = [iv for delta, iv in valid if math.isclose(delta, 0.25, abs_tol=1e-9)]
+        if exact:
+            return exact[0]
+        lower = [(delta, iv) for delta, iv in valid if delta < 0.25]
+        upper = [(delta, iv) for delta, iv in valid if delta > 0.25]
+        if not lower or not upper:
+            return None
+        low_delta, low_iv = max(lower, key=lambda item: item[0])
+        high_delta, high_iv = min(upper, key=lambda item: item[0])
+        if high_delta == low_delta:
+            return None
+        weight = (0.25 - low_delta) / (high_delta - low_delta)
+        return low_iv + weight * (high_iv - low_iv)
+
+    call_25d = interpolate_25d(iv_by_side["call_options"])
+    put_25d = interpolate_25d(iv_by_side["put_options"])
+    skew_method = "25_DELTA"
+    if call_25d is None or put_25d is None:
+        # Fallback: mean of up to six nearest strictly OTM marks on each side.
+        otm_calls = sorted(
+            ((strike, iv) for strike, iv, _ in iv_by_side["call_options"] if strike > spot),
+            key=lambda item: (item[0] - spot, item[0]),
+        )[:6]
+        otm_puts = sorted(
+            ((strike, iv) for strike, iv, _ in iv_by_side["put_options"] if strike < spot),
+            key=lambda item: (spot - item[0], -item[0]),
+        )[:6]
+        call_25d = (sum(iv for _, iv in otm_calls) / len(otm_calls)) if otm_calls else None
+        put_25d = (sum(iv for _, iv in otm_puts) / len(otm_puts)) if otm_puts else None
+        skew_method = "OTM_6_FALLBACK"
+
+    def vol_points(value):
+        # Delta snapshots store IV as a decimal fraction (e.g. 0.27);
+        # tolerate percentage-point fixtures/sources (e.g. 27.0) as well.
+        return value * 100.0 if value is not None and abs(value) <= 5 else value
+
+    call_vol = vol_points(call_25d)
+    put_vol = vol_points(put_25d)
+    skew = call_vol - put_vol if call_vol is not None and put_vol is not None else None
+    if skew is None:
+        skew_label = "IV Skew Unavailable"
+    elif skew_method == "OTM_6_FALLBACK":
+        skew_label = ("OTM ±6 Call IV Premium" if skew > 0 else "OTM ±6 Put IV Premium" if skew < 0 else
+                      "Neutral OTM ±6 Skew")
     else:
-        nearest_call = min(iv_by_side["call_options"], key=lambda item: (abs(item[0] - spot), item[0]), default=None)
-        nearest_put = min(iv_by_side["put_options"], key=lambda item: (abs(item[0] - spot), item[0]), default=None)
-        call_avg = nearest_call[1] if nearest_call else None
-        put_avg = nearest_put[1] if nearest_put else None
-    scale = 100.0 if call_avg is not None and put_avg is not None and max(abs(call_avg), abs(put_avg)) <= 5 else 1.0
-    skew = (call_avg - put_avg) * scale if call_avg is not None and put_avg is not None else None
-    skew_label = ("Call IV Premium" if skew > 0 else "Put IV Premium" if skew < 0 else
-                  "Neutral Skew" if skew == 0 else "IV Skew Unavailable")
+        skew_label = ("25Δ Call IV Premium" if skew > 0 else "25Δ Put IV Premium" if skew < 0 else
+                      "Neutral 25Δ Skew")
     return {
         "status": "READY", "expiry_code": expiry_code, "spot_price": spot,
         "max_pain": max_pain, "local_pcr": put_total / call_total if call_total else None,
         "call_gex_wall": max(call_gex, key=lambda k: (call_gex[k], -k)) if call_gex else None,
         "put_gex_wall": max(put_gex, key=lambda k: (put_gex[k], -k)) if put_gex else None,
-        "iv_skew": skew, "iv_skew_label": skew_label,
+        "iv_skew": skew, "iv_skew_label": skew_label, "iv_skew_method": skew_method,
         "strikes": [by_strike[k] for k in sorted(by_strike, reverse=True)],
     }
 
@@ -1134,7 +1169,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="options-kpi"><small>Local BTC OI PCR</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>Call GEX Wall</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>Put GEX Wall</small><strong>N/A</strong></div>
-  <div class="options-kpi"><small>IV Skew · Call IV Premium</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>IV Skew · 25Δ Risk Reversal</small><strong>N/A</strong></div>
  </div>
  <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3>
   <div id="options-oi-strike-chart" aria-live="polite"><div class="oi-chart-empty">Awaiting options snapshots…</div></div>
@@ -1287,7 +1322,7 @@ async function refreshOptionsOi(){
   const strikeContext=data.strike_context||{};
   const kpiValue=(label,value)=>'<div class="options-kpi"><small>'+label+'</small><strong>'+value+'</strong></div>';
   const usd=value=>value===null||value===undefined?'N/A':'$'+fmt(value);
-  const skew=strikeContext.iv_skew===null||strikeContext.iv_skew===undefined?'N/A':(strikeContext.iv_skew>0?'+':'')+Number(strikeContext.iv_skew).toFixed(2)+'%';
+  const skew=strikeContext.iv_skew===null||strikeContext.iv_skew===undefined?'N/A':(strikeContext.iv_skew>0?'+':'')+Number(strikeContext.iv_skew).toFixed(2)+' vol pts';
   document.getElementById('options-oi-kpis').innerHTML=
    kpiValue('Max Pain',usd(strikeContext.max_pain))+
    kpiValue('Local BTC OI PCR',strikeContext.local_pcr===null||strikeContext.local_pcr===undefined?'N/A':Number(strikeContext.local_pcr).toFixed(2))+
