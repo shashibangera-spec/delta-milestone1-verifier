@@ -62,7 +62,7 @@ def normalize_ticker(row: dict[str, Any]) -> dict[str, Any]:
         "delta": _number(greeks.get("delta"), "greeks.delta"),
         "gamma": _number(greeks.get("gamma"), "greeks.gamma"),
         "volume_btc": _number(row.get("volume"), "volume"),
-        "last_price": _number((quotes.get("last_price") if quotes.get("last_price") is not None else row.get("last_price")), "last_price"),
+        "last_price": _number((quotes.get("last_price") if quotes.get("last_price") is not None else (row.get("last_price") if row.get("last_price") is not None else row.get("close"))), "last_price/close"),
     }
 
 

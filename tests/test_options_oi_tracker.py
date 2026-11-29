@@ -92,3 +92,6 @@ def test_ticker_last_price_is_read_from_quotes_or_top_level():
     row["quotes"].pop("last_price")
     row["last_price"] = "0.13"
     assert normalize_ticker(row)["last_price"] == 0.13
+    row.pop("last_price")
+    row["close"] = 0.14
+    assert normalize_ticker(row)["last_price"] == 0.14
