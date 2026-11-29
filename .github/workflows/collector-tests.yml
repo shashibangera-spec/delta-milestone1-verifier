@@ -6,6 +6,8 @@ on:
     paths:
       - "continuous_collector.py"
       - "options_oi_tracker.py"
+      - "options_oi/**"
+      - "scripts/check_dashboard_js.py"
       - "migrations/**"
       - "oi_metrics.py"
       - "browser_dashboard/**"
@@ -42,5 +44,7 @@ jobs:
           pip install -r requirements.txt
           pip install -r browser_dashboard/requirements.txt
           python -m pip install pytest==8.3.4
+      - name: Check embedded dashboard JavaScript
+        run: python scripts/check_dashboard_js.py
       - name: Run repository unit tests
         run: python -m pytest -q --ignore=tests/test_v17_writer_integration.py

@@ -19,7 +19,7 @@ approved collector-branch host and `amt_dashboard_ro` identity.
 Rows are sampled for the nearest two upcoming expiries and ATM +/- six listed
 strikes per expiry and option type (up to 52 rows). `expiry_ts` is 12:00 UTC on
 the symbol's DDMMYY date. The retention predicate is
-`expiry_ts < snapshot_ts - interval '24 hours'`, i.e. settlement plus 24 hours.
+`expiry_ts < snapshot_ts - interval '14 days'`, i.e. settlement plus 24 hours.
 
 ## Rollback
 No automatic rollback is performed. If rollback is separately approved, first
@@ -47,3 +47,37 @@ The manual dispatch is guarded by the same NSE market-hours check.
 
 Dashboard metrics (local max pain, PCR, OI walls, OTM ±10 IV skew) are
 descriptive chain summaries, not directional or execution signals.
+
+## Playbook Options-Gamma v0.1 — isolated shadow ledger
+
+Apply `migrations/20261129_gamma_blast_shadow.sql` manually to database
+`amt_research` on collector branch `br-lingering-grass-ao07mgrx` only after
+PR CI is green. The migration adds nullable `last_price` to the existing BTC
+chain snapshot table (the option premium is required for debit-ticket sizing)
+and creates the single isolated `options_oi.gamma_blast_shadow_trades` ledger.
+It grants schema USAGE and table SELECT to the existing `amt_dashboard_ro`
+role. It does not create roles or modify Playbook v1.4, AMT Engine, or NIFTY
+objects.
+
+The evaluator runs after the BTC chain snapshot is committed, inside the
+existing collector's :02/:32 UTC cycle and same database connection. Evaluator
+errors are isolated from core PRICE/OI and chain persistence. It uses the
+previous complete UTC day's 48 confirmed PRICE candles for prior VA, today's
+contiguous completed prefix for live developing VA, the completed Europe
+sub-session profile step, same-bar Futures OI expansion, and the 0-DTE strike
+OI rebuild. A unique expiry_date and unique entry_candle_time enforce the
+one-trade-per-UTC-expiry-day cap and idempotency. No extra wake-up, scheduler,
+or compute is introduced.
+
+Each ticket's premium debit is $1.00 before fees (qty = $1 / option premium).
+The approximate fee model per leg is the lesser of 0.03% of spot notional and
+10% of premium notional, plus 18% GST on that fee. Entry fee is charged once
+on the full quantity; exit fees apply to each partial/final close. Therefore
+all-in loss can be slightly greater than the nominal $1 premium risk. These
+are explicit research estimates, not a claim of exact exchange billing.
+
+The dashboard card reads only this ledger through the existing source-branch
+read-only `SOURCE_DATABASE_URL`. The feature is strictly shadow-only:
+`$0` real capital and no live orders.
+
+No-trade evaluation outcomes are also idempotently recorded in the same ledger with status `NO_TRADE`; they do not consume the daily trade cap. A partial unique index limits `OPEN`/`CLOSED` trades to one per expiry date, while the unique entry candle key prevents duplicate evaluations.

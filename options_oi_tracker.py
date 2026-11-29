@@ -62,6 +62,7 @@ def normalize_ticker(row: dict[str, Any]) -> dict[str, Any]:
         "delta": _number(greeks.get("delta"), "greeks.delta"),
         "gamma": _number(greeks.get("gamma"), "greeks.gamma"),
         "volume_btc": _number(row.get("volume"), "volume"),
+        "last_price": _number((quotes.get("last_price") if quotes.get("last_price") is not None else row.get("last_price")), "last_price"),
     }
 
 
@@ -143,19 +144,20 @@ def save_snapshot(conn, snapshot_ts: datetime, spot_price: float,
                 """INSERT INTO options_oi.btc_chain_snapshots
                    (snapshot_ts,product_id,symbol,expiry_date,expiry_ts,contract_type,
                     strike_price,oi_btc,oi_usd,oi_change_6h_usd,mark_iv,delta,gamma,
-                    volume_btc,spot_price)
-                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    volume_btc,spot_price,last_price)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                    ON CONFLICT (snapshot_ts,product_id) DO UPDATE SET
                      symbol=EXCLUDED.symbol,expiry_date=EXCLUDED.expiry_date,
                      expiry_ts=EXCLUDED.expiry_ts,contract_type=EXCLUDED.contract_type,
                      strike_price=EXCLUDED.strike_price,oi_btc=EXCLUDED.oi_btc,
                      oi_usd=EXCLUDED.oi_usd,oi_change_6h_usd=EXCLUDED.oi_change_6h_usd,
                      mark_iv=EXCLUDED.mark_iv,delta=EXCLUDED.delta,gamma=EXCLUDED.gamma,
-                     volume_btc=EXCLUDED.volume_btc,spot_price=EXCLUDED.spot_price""",
+                     volume_btc=EXCLUDED.volume_btc,spot_price=EXCLUDED.spot_price,
+                     last_price=EXCLUDED.last_price""",
                 (snapshot_ts, row["product_id"], row["symbol"], row["expiry_date"],
                  row["expiry_ts"], row["contract_type"], row["strike_price"],
                  row["oi_btc"], row["oi_usd"], row["oi_change_6h_usd"], row["mark_iv"],
-                 row["delta"], row["gamma"], row["volume_btc"], spot_price))
+                 row["delta"], row["gamma"], row["volume_btc"], spot_price, row["last_price"]))
         conn.commit()
         return len(selected_rows)
     except Exception:
@@ -174,6 +176,16 @@ def collect_options_snapshot(database_url: str, *, fetcher=fetch_options_payload
     connect = connector or psycopg.connect
     with connect(database_url, connect_timeout=20, row_factory=dict_row) as conn:
         count = save_snapshot(conn, snapshot_ts, spot, selected)
+        # Run only after the chain snapshot is durable; isolated failure cannot undo it.
+        try:
+            from options_oi.gamma_blast import evaluate_shadow_cycle
+            with conn.cursor() as cur:
+                cur.execute("SELECT product_id,symbol,expiry_date,expiry_ts,contract_type,strike_price,oi_btc,last_price,spot_price FROM options_oi.btc_chain_snapshots WHERE snapshot_ts=%s", (snapshot_ts,))
+                chain_rows = cur.fetchall()
+            evaluate_shadow_cycle(conn, snapshot_ts, spot, [dict(row) for row in chain_rows])
+        except Exception as exc:
+            conn.rollback()
+            print(json.dumps({"event":"gamma_blast_shadow_error","error":str(exc)[:500]}), flush=True)
     return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot, "rows_saved": count}
 
 
