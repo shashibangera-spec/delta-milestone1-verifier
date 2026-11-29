@@ -959,3 +959,48 @@ def test_gamma_blast_recent_shadow_log_displays_entry_time_in_ist_and_utc():
     assert " IST / '+hhmm(utc)+' UTC'" in HTML
     assert '<td colspan="10">Loading shadow ledger…</td>' in HTML
     assert 'colspan="10">No shadow trades logged yet' in HTML
+
+
+def test_btc_options_baselines_use_bounded_30m_and_1h_windows():
+    import inspect
+    from browser_dashboard.main import load_options_oi_context
+    source=inspect.getsource(load_options_oi_context)
+    assert "snapshot_ts >= latest.ts - interval '45 minutes'" in source
+    assert "snapshot_ts <= latest.ts - interval '20 minutes'" in source
+    assert "snapshot_ts >= latest.ts - interval '80 minutes'" in source
+    assert "snapshot_ts <= latest.ts - interval '50 minutes'" in source
+
+
+def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
+    import re
+    import shutil
+    import subprocess
+    from browser_dashboard.main import HTML
+
+    assert "function escHtml(value)" in HTML
+    for fragment in (
+        "escHtml(x.baseline)", "escHtml(x.option_type)",
+        "escHtml(s.session)", "escHtml(s.value_step)",
+        "escHtml(model.market)", "escHtml(label)",
+        "escHtml(e.expiry_date)", "escHtml(t.symbol)",
+        "escHtml(t.expiry_date)", "escHtml(t.side)", "escHtml(t.status)",
+        "escHtml(t.exit_reason||'—')", "escHtml(t.pattern)",
+        "escHtml(t.discovery_state)", "escHtml(t.oi_class)",
+        "escHtml(s.sub_session)",
+    ):
+        assert fragment in HTML, fragment
+
+    node=shutil.which("node")
+    assert node is not None, "Node.js is required for the dashboard escaping regression"
+    script_match=re.search(r"<script>(.*?)</script>",HTML,re.S)
+    assert script_match, "Dashboard inline script must exist"
+    script=script_match.group(1)
+    start=script.index("function escHtml(value){")
+    end=script.index("\nfunction ladderNumber",start)
+    helper=script[start:end]
+    result=subprocess.run(
+        [node,"-e",helper+";process.stdout.write(escHtml('<img src=x onerror=alert(1)>'))"],
+        text=True,capture_output=True,check=False,
+    )
+    assert result.returncode==0,result.stderr
+    assert result.stdout=="&lt;img src=x onerror=alert(1)&gt;"

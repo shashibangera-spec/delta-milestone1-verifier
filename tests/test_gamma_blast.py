@@ -172,10 +172,65 @@ def test_europe_profile_step_uses_completed_subsession_and_fails_closed():
                      "low_value": 60000, "high_value": 60100})
     rows.append({"candle_time": start + timedelta(hours=8),
                  "low_value": 61000, "high_value": 61100})
-    step, evidence = europe_value_step(rows, DAY, start + timedelta(hours=8))
+    assert europe_value_step(rows, DAY, start + timedelta(hours=8))[0] == "UNAVAILABLE"
+    rows.append({"candle_time": start + timedelta(hours=8, minutes=30),
+                 "low_value": 61000, "high_value": 61100})
+    step, evidence = europe_value_step(rows, DAY, start + timedelta(hours=8, minutes=30))
     assert step == "VALUE STEPPED UP"
-    assert evidence["europe_bars"] == 1
+    assert evidence["europe_bars"] == 2
     assert europe_value_step(rows[:10], DAY, start + timedelta(hours=8))[0] == "UNAVAILABLE"
+
+
+def test_missing_current_contract_records_stale_mark_without_refresh_or_exit():
+    conn = FakeConn()
+    trade = {
+        "id": "trade-stale", "expiry_date": DAY,
+        "expiry_ts": datetime(2026, 11, 29, 12, tzinfo=UTC),
+        "product_id": 1, "entry_price": 0.1, "qty": 10.0, "remaining_qty": 10.0,
+        "entry_fee_usd": 0.01, "spot_price": 60000, "peak_r": 0,
+        "partial_qty": 0, "partial_net_r": 0, "realized_net_r": 0,
+        "last_mark_price": 0.58, "last_mark_ts": datetime(2026, 11, 29, 9, tzinfo=UTC),
+        "mark_history": [], "exit_history": [],
+    }
+    _mark_open_trade(conn, trade, datetime(2026, 11, 29, 10, 0, tzinfo=UTC), [], 60000)
+    assert "SET mark_history" in conn.sql
+    assert "last_mark_ts" not in conn.sql and "last_mark_price" not in conn.sql
+    assert conn.params[1] == "trade-stale"
+    history = json.loads(conn.params[0])
+    assert history[-1]["event"] == "STALE_MARK"
+    assert history[-1]["mark"] is None
+    assert history[-1]["reason"] == "CONTRACT_ABSENT_FROM_CURRENT_ROWS"
+
+
+def test_missing_current_contract_at_1132_forces_exit_without_target_or_partial():
+    conn = FakeConn()
+    trade = {
+        "id": "trade-stale-force", "expiry_date": DAY,
+        "expiry_ts": datetime(2026, 11, 29, 12, tzinfo=UTC),
+        "product_id": 1, "entry_price": 0.1, "qty": 10.0, "remaining_qty": 10.0,
+        "entry_fee_usd": 0.01, "spot_price": 60000, "peak_r": 0,
+        "partial_qty": 0, "partial_net_r": 0, "realized_net_r": 0,
+        "last_mark_price": 0.58, "last_mark_ts": datetime(2026, 11, 29, 9, tzinfo=UTC),
+        "mark_history": [], "exit_history": [],
+    }
+    _mark_open_trade(conn, trade, datetime(2026, 11, 29, 11, 32, tzinfo=UTC), [], 60000)
+    assert "status='CLOSED'" in conn.sql
+    assert "PRE_SETTLEMENT_11_32_UTC" in conn.sql
+    assert "last_mark_ts" not in conn.sql and "last_mark_price" not in conn.sql
+    assert conn.params[0] > 0
+    events = json.loads(conn.params[4])
+    assert events[-1]["reason"] == "PRE_SETTLEMENT_11_32_UTC"
+    assert events[-1]["mark_quality"] == "STALE_LAST_KNOWN"
+    history = json.loads(conn.params[5])
+    assert history[-1]["event"] == "STALE_MARK"
+
+
+def test_gamma_30m_baseline_query_rejects_stale_anchors():
+    import inspect
+    from options_oi.gamma_blast import evaluate_shadow_cycle
+    source = inspect.getsource(evaluate_shadow_cycle)
+    assert "snapshot_ts >= %s - interval '45 minutes'" in source
+    assert "snapshot_ts <= %s - interval '20 minutes'" in source
 
 
 def test_database_constraints_enforce_one_trade_per_day_and_idempotency():

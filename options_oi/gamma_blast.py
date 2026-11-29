@@ -103,7 +103,7 @@ def europe_value_step(rows: list[dict[str, Any]], session_day: date,
                    for i, row in enumerate(items))
     if len(asia) != 16 or not contiguous(asia, start):
         return "UNAVAILABLE", {"asia_bars": len(asia), "europe_bars": len(europe)}
-    if len(europe) < 1 or not contiguous(europe, eu_start):
+    if len(europe) < 2 or not contiguous(europe, eu_start):
         return "UNAVAILABLE", {"asia_bars": len(asia), "europe_bars": len(europe)}
     ap, ep = _profile(asia), _profile(europe)
     if ap is None or ep is None:
@@ -218,18 +218,79 @@ def _mark_open_trade(conn, trade: dict[str, Any], snapshot_ts: datetime,
                      current_rows: list[dict[str, Any]], spot: float) -> None:
     snapshot_ts = _utc(snapshot_ts)
     forced_ts = datetime.combine(trade["expiry_date"], FORCE_EXIT, tzinfo=timezone.utc)
-    mark_ts = forced_ts if snapshot_ts >= forced_ts else snapshot_ts
     row = next((r for r in current_rows if int(r["product_id"]) == int(trade["product_id"])), None)
-    mark = float(row["last_price"]) if row and row.get("last_price") is not None and float(row["last_price"]) > 0 else (
-        float(trade["last_mark_price"]) if trade.get("last_mark_price") is not None else None)
+    mark = None
+    if row is not None and row.get("last_price") is not None:
+        try:
+            candidate = float(row["last_price"])
+            if math.isfinite(candidate) and candidate > 0:
+                mark = candidate
+        except (TypeError, ValueError):
+            mark = None
+
     if mark is None:
-        if snapshot_ts >= datetime.combine(trade["expiry_date"], time(12), tzinfo=timezone.utc):
+        # A missing contract or unusable quote is not a fresh observation.
+        # Keep the last real mark timestamp/price untouched and record the gap.
+        history = list(trade.get("mark_history") or [])
+        history.append({
+            "ts": snapshot_ts.isoformat(),
+            "event": "STALE_MARK",
+            "reason": "CONTRACT_ABSENT_FROM_CURRENT_ROWS" if row is None else "CURRENT_QUOTE_UNAVAILABLE",
+            "product_id": int(trade["product_id"]),
+            "mark": None,
+        })
+        history_json = json.dumps(history[-48:])
+        if snapshot_ts < forced_ts:
             conn.execute("""UPDATE options_oi.gamma_blast_shadow_trades
-                            SET status='CLOSED',exit_ts=%s,exit_price=last_mark_price,
-                                exit_reason='SETTLEMENT_FALLBACK_NO_FRESH_MARK',
-                                current_r=realized_net_r,updated_at=now()
-                            WHERE id=%s AND status='OPEN'""", (trade["expiry_ts"], trade["id"]))
+                SET mark_history=%s::jsonb,updated_at=now()
+                WHERE id=%s AND status='OPEN'""", (history_json, trade["id"]))
+            return
+
+        # At/after 11:32 UTC only the scheduled time exit is permitted.
+        # A prior mark may be used as the forced-exit accounting price, but is
+        # never promoted to a new mark and can never trigger a target/partial.
+        stale_price = trade.get("last_mark_price")
+        if stale_price is not None:
+            stale_price = float(stale_price)
+            if math.isfinite(stale_price) and stale_price > 0:
+                entry, qty = float(trade["entry_price"]), float(trade["qty"])
+                remaining = float(trade["remaining_qty"])
+                entry_fee = float(trade["entry_fee_usd"])
+                allocated = entry_fee * remaining / qty
+                net, gross, exit_fee = _exit_cashflow(entry, stale_price, remaining, spot, allocated)
+                realized = float(trade.get("realized_net_r") or 0) + net / RISK_USD
+                events = list(trade.get("exit_history") or [])
+                events.append({
+                    "qty": remaining, "price": stale_price, "net_r": net / RISK_USD,
+                    "gross_usd": gross, "entry_fee_usd": allocated, "exit_fee_usd": exit_fee,
+                    "reason": "PRE_SETTLEMENT_11_32_UTC", "ts": forced_ts.isoformat(),
+                    "mark_quality": "STALE_LAST_KNOWN",
+                })
+                conn.execute("""UPDATE options_oi.gamma_blast_shadow_trades
+                    SET status='CLOSED',remaining_qty=0,realized_net_r=%s,current_r=%s,
+                        exit_ts=%s,exit_price=%s,exit_reason='PRE_SETTLEMENT_11_32_UTC',
+                        exit_history=%s::jsonb,mark_history=%s::jsonb,updated_at=now()
+                    WHERE id=%s AND status='OPEN'""",
+                    (realized, realized, forced_ts, stale_price, json.dumps(events),
+                     history_json, trade["id"]))
+                return
+
+        # No usable mark exists: retain the original settlement fallback at 12:00 UTC.
+        settlement_ts = datetime.combine(trade["expiry_date"], time(12), tzinfo=timezone.utc)
+        if snapshot_ts >= settlement_ts:
+            conn.execute("""UPDATE options_oi.gamma_blast_shadow_trades
+                SET status='CLOSED',exit_ts=%s,exit_price=last_mark_price,
+                    exit_reason='SETTLEMENT_FALLBACK_NO_FRESH_MARK',
+                    current_r=realized_net_r,mark_history=%s::jsonb,updated_at=now()
+                WHERE id=%s AND status='OPEN'""",
+                (trade["expiry_ts"], history_json, trade["id"]))
+        else:
+            conn.execute("""UPDATE options_oi.gamma_blast_shadow_trades
+                SET mark_history=%s::jsonb,updated_at=now()
+                WHERE id=%s AND status='OPEN'""", (history_json, trade["id"]))
         return
+
+    mark_ts = forced_ts if snapshot_ts >= forced_ts else snapshot_ts
     entry, qty = float(trade["entry_price"]), float(trade["qty"])
     entry_fee = float(trade["entry_fee_usd"])
     remaining = float(trade["remaining_qty"])
@@ -240,7 +301,7 @@ def _mark_open_trade(conn, trade: dict[str, Any], snapshot_ts: datetime,
     history.append({"ts": mark_ts.isoformat(), "mark": mark, "current_r": mark_r})
     partial_qty = float(trade["partial_qty"] or 0)
     partial_net = float(trade["partial_net_r"] or 0)
-    realized = float(trade["realized_net_r"] or 0)
+    realized = float(trade.get("realized_net_r") or 0)
     last_reason = None
 
     def close_piece(piece_qty, price, reason):
@@ -372,8 +433,10 @@ def evaluate_shadow_cycle(conn, snapshot_ts: datetime, spot: float,
         ("session_open", "snapshot_ts = (SELECT min(snapshot_ts) FROM options_oi.btc_chain_snapshots WHERE snapshot_ts::date=%s)"),
     ):
         if label == "30m":
-            anchor = conn.execute("SELECT max(snapshot_ts) AS ts FROM options_oi.btc_chain_snapshots WHERE snapshot_ts <= %s - interval '25 minutes'",
-                                  (snapshot_ts,)).fetchone()["ts"]
+            anchor = conn.execute("""SELECT max(snapshot_ts) AS ts FROM options_oi.btc_chain_snapshots
+                WHERE snapshot_ts >= %s - interval '45 minutes'
+                  AND snapshot_ts <= %s - interval '20 minutes'""",
+                (snapshot_ts, snapshot_ts)).fetchone()["ts"]
         else:
             anchor = conn.execute("SELECT min(snapshot_ts) AS ts FROM options_oi.btc_chain_snapshots WHERE snapshot_ts >= %s AND snapshot_ts < %s",
                                   (session_start, session_start + timedelta(days=1))).fetchone()["ts"]

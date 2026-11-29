@@ -798,7 +798,8 @@ def load_nifty_options_context():
                     SELECT 'current'::text AS label, ts FROM latest
                     UNION ALL SELECT '30m', (SELECT max(snapshot_ts)
                         FROM options_oi.nifty_chain_snapshots, latest
-                        WHERE snapshot_ts <= latest.ts - interval '25 minutes')
+                        WHERE snapshot_ts >= latest.ts - interval '45 minutes'
+                          AND snapshot_ts <= latest.ts - interval '20 minutes')
                     UNION ALL SELECT 'session_open', (SELECT min(snapshot_ts)
                         FROM options_oi.nifty_chain_snapshots, latest
                         WHERE (snapshot_ts AT TIME ZONE 'Asia/Kolkata')::date =
@@ -1114,9 +1115,11 @@ def load_options_oi_context():
                 anchors AS (
                     SELECT 'current'::text AS label, ts FROM latest
                     UNION ALL SELECT '30m', (SELECT max(snapshot_ts) FROM options_oi.btc_chain_snapshots, latest
-                                              WHERE snapshot_ts <= latest.ts - interval '30 minutes')
+                                              WHERE snapshot_ts >= latest.ts - interval '45 minutes'
+                                                AND snapshot_ts <= latest.ts - interval '20 minutes')
                     UNION ALL SELECT '1h', (SELECT max(snapshot_ts) FROM options_oi.btc_chain_snapshots, latest
-                                            WHERE snapshot_ts <= latest.ts - interval '1 hour')
+                                            WHERE snapshot_ts >= latest.ts - interval '80 minutes'
+                                              AND snapshot_ts <= latest.ts - interval '50 minutes')
                     UNION ALL SELECT 'session_open', (SELECT min(snapshot_ts) FROM options_oi.btc_chain_snapshots, latest
                         WHERE snapshot_ts >= date_trunc('day', latest.ts)
                           AND snapshot_ts < date_trunc('day', latest.ts) + interval '30 minutes'
@@ -1396,7 +1399,7 @@ async function refreshNiftyOptions(){
   const d=await r.json(),m=d.metrics||{};
   if(d.status!=='READY'){status.textContent=d.reason||'NIFTY options context unavailable';document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">NIFTY option-chain context unavailable · N/A</div>';return;}
   const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
-  const card=(label,value)=>'<div class="options-kpi"><small>'+label+'</small><strong>'+value+'</strong></div>';
+  const card=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
   document.getElementById('nifty-options-kpis').innerHTML=card('Local Max Pain',n(m.max_pain))+card('Local OI PCR',n(m.local_pcr))+card('Largest Call OI Wall',n(m.call_oi_wall))+card('Largest Put OI Wall',n(m.put_oi_wall))+card('OTM ±10 IV Skew',m.otm_iv_skew==null?'N/A':(m.otm_iv_skew>0?'+':'')+n(m.otm_iv_skew)+' vol pts');
   const rows=d.strikes||[],spot=Number(d.spot_price),max=Math.max(1,...rows.flatMap(x=>[Number(x.call_oi)||0,Number(x.put_oi)||0]));
   if(!rows.length){document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">No strike rows</div>';return;}
@@ -1405,7 +1408,7 @@ async function refreshNiftyOptions(){
   const lo=Math.min(...rows.map(x=>Number(x.strike_price))),hi=Math.max(...rows.map(x=>Number(x.strike_price))),cmpY=top+(hi-spot)/(hi-lo||1)*(rows.length*rowH);
   svg+='<line class="oi-cmp-line" x1="18" y1="'+cmpY.toFixed(1)+'" x2="982" y2="'+cmpY.toFixed(1)+'"/><rect class="oi-cmp-tag" x="850" y="'+(cmpY-11).toFixed(1)+'" width="132" height="22" rx="5"/><text class="oi-cmp-text" x="916" y="'+(cmpY+4).toFixed(1)+'" text-anchor="middle">CMP '+n(spot)+'</text></svg>';
   document.getElementById('nifty-options-chart').innerHTML=svg;
-  const changes=d.changes||[];document.getElementById('nifty-options-changes').innerHTML=changes.map(x=>'<tr><td>'+x.baseline+'</td><td>'+x.option_type+'</td><td>'+n(x.strike_price)+'</td><td>'+n(x.change_in_oi)+'</td></tr>').join('')||'<tr><td colspan="4">No ≥5,000-lot change against available baselines</td></tr>';
+  const changes=d.changes||[];document.getElementById('nifty-options-changes').innerHTML=changes.map(x=>'<tr><td>'+escHtml(x.baseline)+'</td><td>'+escHtml(x.option_type)+'</td><td>'+n(x.strike_price)+'</td><td>'+n(x.change_in_oi)+'</td></tr>').join('')||'<tr><td colspan="4">No ≥5,000-lot change against available baselines</td></tr>';
   const b=d.baseline_status||{};status.textContent='Expiry '+d.expiry_date+' · Spot '+n(spot)+' · Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · ~30m '+(b['30m']?'available':'unavailable')+' · Session open '+(b.session_open?'available':'unavailable')+' · IV sample '+m.otm_call_iv_count+'/10 Calls, '+m.otm_put_iv_count+'/10 Puts';
  }catch(e){status.textContent='NIFTY options context unavailable: '+e.message;}
 }
@@ -1433,18 +1436,19 @@ async function refreshNifty(){
  document.getElementById('nifty-prior-structure-status').className='sub structure-status '+(nps.status==='BROKEN'?'red':nps.status==='INTACT'?'green':'amber');
  const progression=d.intraday_value_progression||[];
  document.getElementById('nifty-intraday-value-progression').innerHTML=progression.map(s=>
-  '<tr><td>'+s.session+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+s.value_step+'</td></tr>'
+  '<tr><td>'+escHtml(s.session)+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+escHtml(s.value_step)+'</td></tr>'
  ).join('')||'<tr><td colspan="10">No completed NSE brackets available</td></tr>';
 }
 
 
+function escHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function ladderNumber(v){return v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});}
 const ladderModels={};
 function renderValueLadder(prefix,model){
  ladderModels[prefix]=model;
  const metrics=document.getElementById(prefix+'-ladder-metrics'),plot=document.getElementById(prefix+'-ladder-plot');
  if(!model||model.cmp===null||model.cmp===undefined){metrics.innerHTML='<div class="ladder-metric cmp"><small>LIVE CMP</small><strong>N/A</strong></div><div class="ladder-metric"><small>Nearest Level Above</small><strong>N/A</strong></div><div class="ladder-metric"><small>Nearest Level Below</small><strong>N/A</strong></div>';plot.innerHTML='<div class="ladder-empty">Value ladder unavailable — source CMP is not available.</div>';return;}
- const metric=(label,item,kind)=>'<div class="ladder-metric '+kind+'"><small>'+label+'</small><strong>'+ (item?ladderNumber(item.level):'N/A')+'</strong><div class="detail">'+(item?((item.points>0?'+':'')+ladderNumber(item.points)+' pts · '+ladderNumber(item.percent)+'%'):'No level available')+'</div></div>';
+ const metric=(label,item,kind)=>'<div class="ladder-metric '+escHtml(kind)+'"><small>'+escHtml(label)+'</small><strong>'+ (item?ladderNumber(item.level):'N/A')+'</strong><div class="detail">'+(item?((item.points>0?'+':'')+ladderNumber(item.points)+' pts · '+ladderNumber(item.percent)+'%'):'No level available')+'</div></div>';
  metrics.innerHTML='<div class="ladder-metric cmp"><small>LIVE CMP</small><strong>'+ladderNumber(model.cmp)+'</strong><div class="detail">Latest available source price</div></div>'+
   metric('Nearest Level Above',model.nearest_above,'above')+metric('Nearest Level Below',model.nearest_below,'below');
  const mobile=window.matchMedia('(max-width:767px)').matches,width=mobile?360:1000,height=Math.max(320,Number(model.plot_height)||320),leftX=mobile?8:24,rightX=mobile?352:976,axisX=mobile?180:500,dividerLeft=mobile?120:333,dividerRight=mobile?240:667,top=34,bottom=height-24;
@@ -1452,7 +1456,7 @@ function renderValueLadder(prefix,model){
  let lo=Math.min(...values),hi=Math.max(...values),span=hi-lo,pad=Math.max(span*.08,Math.abs(hi)*.0005,1e-6);lo-=pad;hi+=pad;
  const y=value=>bottom-((Number(value)-lo)/(hi-lo))*(bottom-top);
  const laneTitles='<text class="lane-title" x="'+leftX+'" y="20">'+(mobile?'PRIOR':'PRIOR VALUE')+'</text><text class="lane-title" x="'+axisX+'" y="20" text-anchor="middle">'+(mobile?'PRICE AXIS':'SHARED PRICE AXIS')+'</text><text class="lane-title" x="'+rightX+'" y="20" text-anchor="end">'+(mobile?'LIVE DEV':'LIVE DEVELOPING VALUE')+'</text>';
- let svg='<svg class="ladder-svg" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+model.market+' price-proportional prior and developing value ladder">';
+ let svg='<svg class="ladder-svg" viewBox="0 0 '+width+' '+height+'" role="img" aria-label="'+escHtml(model.market)+' price-proportional prior and developing value ladder">';
  svg+=laneTitles+'<line x1="'+dividerLeft+'" y1="28" x2="'+dividerLeft+'" y2="'+(height-10)+'" stroke="#243247"/><line x1="'+dividerRight+'" y1="28" x2="'+dividerRight+'" y2="'+(height-10)+'" stroke="#243247"/><line class="axis" x1="'+axisX+'" y1="30" x2="'+axisX+'" y2="'+(height-12)+'"/>';
  for(let t=0;t<7;t++){let yy=top+(bottom-top)*t/6;svg+='<line class="axis-tick" x1="'+(axisX-7)+'" y1="'+yy+'" x2="'+(axisX+7)+'" y2="'+yy+'"/>';}
  const prior=model.levels.filter(x=>x.lane==='prior'&&x.value!==null).sort((a,b)=>a.y-b.y);
@@ -1462,7 +1466,7 @@ function renderValueLadder(prefix,model){
   svg+='<line class="'+lineClass+'" x1="'+x1+'" y1="'+yy+'" x2="'+x2+'" y2="'+yy+'"/>';
   if(Math.abs(labelY-yy)>1)svg+='<path class="leader" d="M '+x2+' '+yy+' L '+(isPrior?dividerLeft-10:dividerRight+10)+' '+labelY+'"/>';
   const tx=isPrior?leftX:rightX,anchor=isPrior?'start':'end',label=item.label+(model.playbook_boundaries&&(item.key==='prior_vah'||item.key==='prior_val')?' · V1.4':'');
-  svg+='<text class="level-label" x="'+tx+'" y="'+(labelY-3)+'" text-anchor="'+anchor+'">'+label+'</text><text class="level-price" x="'+tx+'" y="'+(labelY+13)+'" text-anchor="'+anchor+'">'+ladderNumber(item.value)+'</text>';
+  svg+='<text class="level-label" x="'+tx+'" y="'+(labelY-3)+'" text-anchor="'+anchor+'">'+escHtml(label)+'</text><text class="level-price" x="'+tx+'" y="'+(labelY+13)+'" text-anchor="'+anchor+'">'+ladderNumber(item.value)+'</text>';
  }
  for(const lane of ['prior','developing']){
   const missing=model.levels.filter(x=>x.lane===lane&&(x.value===null||x.value===undefined));
@@ -1492,7 +1496,7 @@ async function refreshOptionsOi(){
   }
   const times=data.snapshot_times||{};
   const strikeContext=data.strike_context||{};
-  const kpiValue=(label,value)=>'<div class="options-kpi"><small>'+label+'</small><strong>'+value+'</strong></div>';
+  const kpiValue=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
   const usd=value=>value===null||value===undefined?'N/A':'$'+fmt(value);
   const skew=strikeContext.iv_skew===null||strikeContext.iv_skew===undefined?'N/A':(strikeContext.iv_skew>0?'+':'')+Number(strikeContext.iv_skew).toFixed(2)+' vol pts';
   document.getElementById('options-oi-kpis').innerHTML=
@@ -1514,7 +1518,7 @@ async function refreshOptionsOi(){
   const oi=v=>v===null||v===undefined?'—':fmt(v);
   document.getElementById('options-oi-expiries').innerHTML=(data.expiries||[]).map(e=>{
    const c=e.top_call_walls&&e.top_call_walls[0],p=e.top_put_walls&&e.top_put_walls[0];
-   return '<tr><td>'+e.expiry_date+'</td><td>'+oi(e.pcr.call_oi_btc)+'</td><td>'+oi(e.pcr.put_oi_btc)+'</td><td>'+pcr(e.pcr.put_call_ratio)+'</td>'+
+   return '<tr><td>'+escHtml(e.expiry_date)+'</td><td>'+oi(e.pcr.call_oi_btc)+'</td><td>'+oi(e.pcr.put_oi_btc)+'</td><td>'+pcr(e.pcr.put_call_ratio)+'</td>'+
     '<td>'+(c?fmt(c.strike_price)+' · '+oi(c.oi_btc):'—')+'</td><td>'+(p?fmt(p.strike_price)+' · '+oi(p.oi_btc):'—')+'</td></tr>';
   }).join('')||'<tr><td colspan="6">No current expiry rows</td></tr>';
  }catch(e){
@@ -1544,10 +1548,10 @@ async function refreshGammaBlast(){
    active.side+' '+active.symbol+' · '+active.status+' · mark '+n(active.last_mark_price)+' · current '+n(active.current_r)+'R · peak '+n(active.peak_r)+'R':
    (data.reason||'No active shadow ticket'))+' · '+(data.notice||'SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS');
   document.getElementById('gamma-blast-recent').innerHTML=(data.recent||[]).map(t=>
-   '<tr><td>'+t.expiry_date+'</td><td>'+fmtGammaEntryTime(t.entry_ts||t.entry_candle_ts)+'</td><td>'+t.side+'</td><td>'+t.symbol+'</td><td>'+t.status+'</td>'+
+   '<tr><td>'+escHtml(t.expiry_date)+'</td><td>'+fmtGammaEntryTime(t.entry_ts||t.entry_candle_ts)+'</td><td>'+escHtml(t.side)+'</td><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.status)+'</td>'+
    '<td>'+n(t.entry_price)+'</td><td>'+n(t.last_mark_price)+'</td>'+
    '<td>'+n(t.current_r)+'R / '+n(t.peak_r)+'R</td><td>'+n(t.realized_net_r)+'R</td>'+
-   '<td>'+(t.exit_reason||'—')+'</td></tr>'
+   '<td>'+escHtml(t.exit_reason||'—')+'</td></tr>'
   ).join('')||'<tr><td colspan="10">No shadow trades logged yet</td></tr>';
  }catch(e){status.textContent='Gamma Blast shadow ledger unavailable: '+e.message+' · SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS';}
 }
@@ -1587,11 +1591,11 @@ async function refresh(){
 
  const progression=d.subsession_value_progression||[];
  document.getElementById('subsession-value-progression').innerHTML=progression.map(s=>
-  '<tr><td>'+s.sub_session+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+s.value_step+'</td></tr>'
+  '<tr><td>'+escHtml(s.sub_session)+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+escHtml(s.value_step)+'</td></tr>'
  ).join('')||'<tr><td colspan="10">No completed candles available for today</td></tr>';
  const trades=sh.trades||[];const open=trades.filter(t=>t.status==='OPEN').length;const total=trades.filter(t=>t.realized_r!==null).reduce((a,t)=>a+Number(t.realized_r),0);
  const totals=sh.totals||{};document.getElementById('shadow-r').textContent=Number(totals.realized_r||0).toFixed(2)+'R';document.getElementById('shadow-state').textContent+=' · '+(totals.open_trades||0)+' open · '+(totals.total_trades||0)+' total trades';
- document.getElementById('trades').innerHTML=trades.length?trades.map(t=>'<tr><td>'+t.session_date+'</td><td>'+t.pattern+'</td><td>'+t.side+'</td><td>'+t.status+'</td><td>'+fmt(t.entry_price)+'</td><td>'+fmt(t.stop_price)+'</td><td>'+fmt(t.target_price)+'</td><td>'+t.discovery_state+'</td><td>'+t.oi_class+'</td><td>'+ (t.exit_reason||'—')+'</td><td>'+ (t.realized_r===null?'—':Number(t.realized_r).toFixed(2)+'R')+'</td></tr>').join(''):'<tr><td colspan="11">No shadow trades logged yet</td></tr>';
+ document.getElementById('trades').innerHTML=trades.length?trades.map(t=>'<tr><td>'+escHtml(t.session_date)+'</td><td>'+escHtml(t.pattern)+'</td><td>'+escHtml(t.side)+'</td><td>'+escHtml(t.status)+'</td><td>'+fmt(t.entry_price)+'</td><td>'+fmt(t.stop_price)+'</td><td>'+fmt(t.target_price)+'</td><td>'+escHtml(t.discovery_state)+'</td><td>'+escHtml(t.oi_class)+'</td><td>'+ escHtml(t.exit_reason||'—')+'</td><td>'+ (t.realized_r===null?'—':Number(t.realized_r).toFixed(2)+'R')+'</td></tr>').join(''):'<tr><td colspan="11">No shadow trades logged yet</td></tr>';
 }
 document.getElementById('tab-btc').addEventListener('click',()=>selectMarket('btc'));document.getElementById('tab-nifty').addEventListener('click',()=>selectMarket('nifty'));
 const REFRESH_INTERVAL_MS=60000;
