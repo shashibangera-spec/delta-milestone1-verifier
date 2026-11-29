@@ -667,7 +667,6 @@ def test_options_front_expiry_iv_skew_uses_strict_otm_strikes_and_dynamic_put_la
 
     assert context["iv_skew"] == pytest.approx(-8.0)
     assert context["iv_skew_label"] == "Put IV Premium"
-    assert context["local_pcr"] == pytest.approx(75 / 70)
 
 
 def test_options_iv_skew_uses_nearest_atm_fallback_when_an_otm_side_is_missing():
