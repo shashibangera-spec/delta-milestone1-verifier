@@ -1260,7 +1260,7 @@ async function refreshOptionsOi(){
   if(data.status!=='READY'){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('options-oi-expiries').innerHTML='<tr><td colspan="6">Unavailable</td></tr>';
-   document.getElementById('options-oi-events').innerHTML='<tr><td colspan="5">No comparable snapshot data</td></tr>';
+   document.getElementById('options-oi-events').innerHTML='<tr><td colspan="6">No comparable snapshot data</td></tr>';
    document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · Call IV Premium'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
    document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
    return;
@@ -1268,8 +1268,19 @@ async function refreshOptionsOi(){
   const times=data.snapshot_times||{};
   const strikeContext=data.strike_context||{};
   const kpiValue=(label,value)=>'<div class="options-kpi"><small>'+label+'</small><strong>'+value+'</strong></div>';
-  const usd=value=>value===null||value===undefined?'N/A':'  const kpiValue=(label,value)=>'<div class="options-kpi"><small>'+label+'</small><strong>'+value+'</strong></div>';
-  const usd=value=>value===null||value===undefined?'N/A':'
+  const usd=value=>value===null||value===undefined?'N/A':'$'+fmt(value);
+  const skew=strikeContext.iv_skew===null||strikeContext.iv_skew===undefined?'N/A':(strikeContext.iv_skew>0?'+':'')+Number(strikeContext.iv_skew).toFixed(2)+'%';
+  document.getElementById('options-oi-kpis').innerHTML=
+   kpiValue('Max Pain',usd(strikeContext.max_pain))+
+   kpiValue('Local BTC OI PCR',strikeContext.local_pcr===null||strikeContext.local_pcr===undefined?'N/A':Number(strikeContext.local_pcr).toFixed(2))+
+   kpiValue('Call GEX Wall',usd(strikeContext.call_gex_wall))+
+   kpiValue('Put GEX Wall',usd(strikeContext.put_gex_wall))+
+   kpiValue('IV Skew · Call IV Premium',skew);
+  document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
+   '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
+  status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
+   ' · ~30m '+(times['30m']?'available':'unavailable')+' · ~1h '+(times['1h']?'available':'unavailable')+
+   ' · Session Open '+(times.session_open?'available':'unavailable')+' · Spot '+fmt(data.spot_price);
   const pcr=v=>v===null||v===undefined?'—':Number(v).toFixed(3);
   const oi=v=>v===null||v===undefined?'—':fmt(v);
   document.getElementById('options-oi-expiries').innerHTML=(data.expiries||[]).map(e=>{
