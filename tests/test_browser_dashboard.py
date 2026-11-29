@@ -613,3 +613,116 @@ def test_load_overview_passes_unfiltered_price_history_to_subsession_calculator(
 
     source = inspect.getsource(main.load_overview)
     assert "_calculate_subsession_value_progression(\n            latest_price_rows, session_start.date(), now" in source
+
+
+def _sample_front_expiry_option_rows():
+    expiry = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+    snapshot = datetime(2026, 11, 29, 10, 0, tzinfo=timezone.utc)
+    specs = [
+        (90000, "call_options", 10, 0.001, 0.50),
+        (90000, "put_options", 50, 0.002, 0.60),
+        (100000, "call_options", 20, 0.002, 0.55),
+        (100000, "put_options", 20, 0.003, 0.58),
+        (110000, "call_options", 40, 0.004, 0.52),
+        (110000, "put_options", 5, 0.001, 0.65),
+    ]
+    rows = [{
+        "product_id": index, "snapshot_ts": snapshot, "expiry_ts": expiry,
+        "expiry_date": date(2026, 11, 29), "strike_price": strike,
+        "contract_type": kind, "oi_btc": oi, "gamma": gamma, "mark_iv": mark_iv,
+    } for index, (strike, kind, oi, gamma, mark_iv) in enumerate(specs, start=1)]
+    return rows, snapshot
+
+
+def test_options_front_expiry_max_pain_uses_nonnegative_intrinsic_payout():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    context = _build_options_strike_context(rows, 100000, snapshot)
+
+    assert context["status"] == "READY"
+    assert context["expiry_code"] == "291126"
+    assert context["max_pain"] == 100000
+
+
+def test_options_front_expiry_call_and_put_gex_walls_use_gamma_oi_and_spot_squared():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    context = _build_options_strike_context(rows, 100000, snapshot)
+
+    assert context["call_gex_wall"] == 110000
+    assert context["put_gex_wall"] == 90000
+
+
+def test_options_front_expiry_iv_skew_is_otm_call_minus_otm_put_in_percentage_points():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    context = _build_options_strike_context(rows, 100000, snapshot)
+
+    assert context["iv_skew"] == pytest.approx(-5.5)
+    assert context["local_pcr"] == pytest.approx(75 / 70)
+
+
+def test_options_context_returns_clean_na_when_no_active_expiry_is_available():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    expired = [dict(row, expiry_ts=snapshot - timedelta(minutes=1)) for row in rows]
+    context = _build_options_strike_context(expired, 100000, snapshot)
+
+    assert context["status"] == "UNAVAILABLE"
+    assert context["max_pain"] is None
+    assert context["local_pcr"] is None
+    assert context["strikes"] == []
+
+
+def test_open_interest_by_strike_horizontal_chart_renders_sorted_bars_and_exact_cmp():
+    from browser_dashboard.main import _build_options_strike_context, _render_open_interest_by_strike_chart
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    context = _build_options_strike_context(rows, 97500, snapshot)
+    chart = _render_open_interest_by_strike_chart(context)
+
+    assert 'class="oi-chart-svg"' in chart
+    assert 'class="oi-call-bar"' in chart
+    assert 'class="oi-put-bar"' in chart
+    assert 'class="oi-cmp-line"' in chart
+    assert 'CMP $97,500' in chart
+    assert chart.index('110,000') < chart.index('100,000') < chart.index('90,000')
+
+
+def test_btc_options_visuals_are_wired_above_the_expiry_summary_table():
+    from browser_dashboard.main import HTML
+
+    assert 'id="options-oi-kpis"' in HTML
+    assert 'id="options-oi-strike-chart"' in HTML
+    assert HTML.index('id="options-oi-kpis"') < HTML.index('id="options-oi-expiries"')
+    assert 'data.strike_chart_svg' in HTML
+    assert 'Call OI (green) and Put OI (red)' in HTML
+
+
+def test_options_gex_walls_are_na_when_gamma_is_missing():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    without_gamma = [dict(row, gamma=None) for row in rows]
+    context = _build_options_strike_context(without_gamma, 100000, snapshot)
+
+    assert context["call_gex_wall"] is None
+    assert context["put_gex_wall"] is None
+
+
+def test_options_context_selects_nearest_active_expiry_only():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    farther = [dict(row, product_id=row["product_id"] + 100,
+                    expiry_ts=row["expiry_ts"] + timedelta(days=7),
+                    expiry_date=date(2026, 12, 6), strike_price=row["strike_price"] + 1000)
+               for row in rows]
+    context = _build_options_strike_context(rows + farther, 100000, snapshot)
+
+    assert context["expiry_code"] == "291126"
+    assert [row["strike_price"] for row in context["strikes"]] == [110000, 100000, 90000]

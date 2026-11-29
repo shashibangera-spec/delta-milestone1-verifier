@@ -788,6 +788,159 @@ def nifty_overview(_username: str = Depends(require_dashboard_auth)):
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Nifty data unavailable: {type(exc).__name__}") from exc
 
+def _build_options_strike_context(rows, spot_price, snapshot_ts):
+    """Build read-only front-expiry options metrics from the existing chain snapshot."""
+    import math
+
+    def num(value):
+        try:
+            value = float(value)
+            return value if math.isfinite(value) else None
+        except (TypeError, ValueError):
+            return None
+
+    spot = num(spot_price)
+    unavailable = {
+        "status": "UNAVAILABLE", "expiry_code": None, "spot_price": spot,
+        "max_pain": None, "local_pcr": None, "call_gex_wall": None,
+        "put_gex_wall": None, "iv_skew": None, "strikes": [],
+    }
+    if spot is None or spot <= 0 or snapshot_ts is None:
+        return unavailable
+    snapshot_ts = snapshot_ts.astimezone(timezone.utc)
+    active = []
+    for row in rows or []:
+        expiry_ts = row.get("expiry_ts")
+        if expiry_ts is None:
+            continue
+        if expiry_ts.tzinfo is None:
+            expiry_ts = expiry_ts.replace(tzinfo=timezone.utc)
+        expiry_ts = expiry_ts.astimezone(timezone.utc)
+        if expiry_ts > snapshot_ts:
+            active.append((expiry_ts, row))
+    if not active:
+        return unavailable
+    front_ts = min(item[0] for item in active)
+    selected = []
+    for expiry_ts, row in active:
+        if expiry_ts != front_ts:
+            continue
+        strike, oi = num(row.get("strike_price")), num(row.get("oi_btc"))
+        kind = row.get("contract_type")
+        if strike is None or oi is None or strike <= 0 or oi < 0:
+            continue
+        if kind not in ("call_options", "put_options"):
+            continue
+        selected.append((row, strike, oi, kind))
+    if not selected:
+        return unavailable
+
+    expiry_value = next((r.get("expiry_date") for r, _, _, _ in selected if r.get("expiry_date") is not None), None)
+    expiry_code = expiry_value.strftime("%d%m%y") if isinstance(expiry_value, (date, datetime)) else front_ts.strftime("%d%m%y")
+    by_strike = {}
+    call_total = put_total = 0.0
+    call_gex, put_gex, call_iv, put_iv = {}, {}, [], []
+    for row, strike, oi, kind in selected:
+        item = by_strike.setdefault(strike, {
+            "strike_price": strike, "call_oi_btc": 0.0, "put_oi_btc": 0.0,
+            "call_gex": 0.0, "put_gex": 0.0,
+        })
+        gamma, iv = num(row.get("gamma")), num(row.get("mark_iv"))
+        exposure = gamma * oi * spot * spot if gamma is not None and gamma >= 0 else None
+        if kind == "call_options":
+            item["call_oi_btc"] += oi
+            call_total += oi
+            if exposure is not None:
+                item["call_gex"] += exposure
+                call_gex[strike] = call_gex.get(strike, 0.0) + exposure
+            if strike >= spot and iv is not None and iv >= 0:
+                call_iv.append(iv)
+        else:
+            item["put_oi_btc"] += oi
+            put_total += oi
+            if exposure is not None:
+                item["put_gex"] += exposure
+                put_gex[strike] = put_gex.get(strike, 0.0) + exposure
+            if strike <= spot and iv is not None and iv >= 0:
+                put_iv.append(iv)
+
+    candidate_strikes = sorted(by_strike)
+    payouts = {}
+    for settlement in candidate_strikes:
+        payouts[settlement] = sum(
+            (max(settlement - strike, 0.0) if kind == "call_options" else max(strike - settlement, 0.0)) * oi
+            for _, strike, oi, kind in selected
+        )
+    max_pain = min(candidate_strikes, key=lambda strike: (payouts[strike], strike))
+    call_avg = sum(call_iv) / len(call_iv) if call_iv else None
+    put_avg = sum(put_iv) / len(put_iv) if put_iv else None
+    scale = 100.0 if call_avg is not None and put_avg is not None and max(abs(call_avg), abs(put_avg)) <= 5 else 1.0
+    skew = (call_avg - put_avg) * scale if call_avg is not None and put_avg is not None else None
+    return {
+        "status": "READY", "expiry_code": expiry_code, "spot_price": spot,
+        "max_pain": max_pain, "local_pcr": put_total / call_total if call_total else None,
+        "call_gex_wall": max(call_gex, key=lambda k: (call_gex[k], -k)) if call_gex else None,
+        "put_gex_wall": max(put_gex, key=lambda k: (put_gex[k], -k)) if put_gex else None,
+        "iv_skew": skew,
+        "strikes": [by_strike[k] for k in sorted(by_strike, reverse=True)],
+    }
+
+
+def _render_open_interest_by_strike_chart(context):
+    """Render a responsive SVG of front-expiry Call/Put OI with a precise CMP line."""
+    import html
+    import math
+
+    context = context or {}
+    rows = context.get("strikes") or []
+    spot = context.get("spot_price")
+    try:
+        spot = float(spot)
+        if not math.isfinite(spot):
+            spot = None
+    except (TypeError, ValueError):
+        spot = None
+    if context.get("status") != "READY" or not rows or spot is None:
+        return '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>'
+    data = []
+    for row in rows:
+        try:
+            data.append((float(row["strike_price"]), max(0.0, float(row.get("call_oi_btc") or 0)),
+                         max(0.0, float(row.get("put_oi_btc") or 0))))
+        except (KeyError, TypeError, ValueError):
+            continue
+    data.sort(key=lambda x: x[0], reverse=True)
+    if not data:
+        return '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>'
+    top, bottom, row_h, center = 42.0, 22.0, 32.0, 500.0
+    height = top + len(data) * row_h + bottom
+    max_oi = max([v for _, c, p in data for v in (c, p)] + [1.0])
+    low = min([x[0] for x in data] + [spot])
+    high = max([x[0] for x in data] + [spot])
+    if high == low:
+        high += 1
+        low -= 1
+
+    def y(price):
+        return top + (high - price) / (high - low) * (height - top - bottom)
+
+    svg = ['<svg class="oi-chart-svg" viewBox="0 0 1000 ' + str(height) +
+           '" role="img" aria-label="Open interest by strike, calls green, puts red, dashed CMP reference">']
+    svg.append('<line class="oi-zero" x1="500" y1="30" x2="500" y2="' + str(height-bottom) + '"/>')
+    for strike, calls, puts in data:
+        yy, bh = y(strike), 18.0
+        cw, pw = calls / max_oi * 410.0, puts / max_oi * 410.0
+        svg.append('<rect class="oi-call-bar" x="500" y="{:.2f}" width="{:.2f}" height="18" rx="3"/>'.format(yy-bh/2, cw))
+        svg.append('<rect class="oi-put-bar" x="{:.2f}" y="{:.2f}" width="{:.2f}" height="18" rx="3"/>'.format(500-pw, yy-bh/2, pw))
+        svg.append('<text class="oi-strike-label" x="500" y="{:.2f}" text-anchor="middle">{}</text>'.format(yy-7, html.escape("{:,.0f}".format(strike))))
+    cmp_y = y(spot)
+    svg.append('<line class="oi-cmp-line" x1="18" y1="{:.2f}" x2="982" y2="{:.2f}"/>'.format(cmp_y, cmp_y))
+    svg.append('<rect class="oi-cmp-tag" x="850" y="{:.2f}" width="132" height="22" rx="5"/>'.format(cmp_y-12))
+    svg.append('<text class="oi-cmp-text" x="916" y="{:.2f}" text-anchor="middle">CMP {}</text>'.format(cmp_y+4, html.escape("$" + "{:,.0f}".format(spot))))
+    svg.append('<text class="oi-axis-label" x="500" y="18" text-anchor="middle">PUT OI ← · CALL OI →</text></svg>')
+    return ''.join(svg)
+
+
 def load_options_oi_context():
     """Read options snapshots from the collector branch using its read-only identity."""
     from options_oi_tracker import build_options_context
@@ -824,11 +977,15 @@ def load_options_oi_context():
             timestamps[label] = row["snapshot_ts"]
     current = grouped["current"]
     if not current:
+        empty_context = _build_options_strike_context([], None, None)
         return {"status": "UNAVAILABLE", "reason": "No options snapshots available",
-                "expiries": [], "events": [], "snapshot_times": timestamps}
+                "expiries": [], "events": [], "snapshot_times": timestamps,
+                "strike_context": empty_context, "strike_chart_svg": _render_open_interest_by_strike_chart(empty_context)}
     model = build_options_context(current, {k: grouped[k] for k in ("30m", "1h", "session_open")})
+    strike_context = _build_options_strike_context(current, current[0]["spot_price"], current[0]["snapshot_ts"])
     return _json({"status": "READY", **model, "snapshot_times": timestamps,
-                  "spot_price": current[0]["spot_price"]})
+                  "spot_price": current[0]["spot_price"], "strike_context": strike_context,
+                  "strike_chart_svg": _render_open_interest_by_strike_chart(strike_context)})
 
 
 @app.get("/api/options-oi")
@@ -899,6 +1056,24 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 .ladder-svg .leader{stroke:#71839b;stroke-width:1;fill:none}.ladder-svg .cmp-line{stroke:var(--green);stroke-width:3.5}.ladder-svg .cmp-label{fill:#062d22;stroke:var(--green);stroke-width:1}
 .ladder-svg .cmp-text{fill:#d8fff0;font-size:14px;font-weight:800}.ladder-svg .axis{stroke:#a8b8cb;stroke-width:2}.ladder-svg .axis-tick{stroke:#a8b8cb;stroke-width:1.5}
 .ladder-note{margin-top:9px}.ladder-empty{padding:20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:9px}
+ .options-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:12px 0}
+ .options-kpi{min-width:0;padding:10px 11px;border:1px solid var(--line);border-radius:9px;background:#0e1723}
+ .options-kpi small{display:block;color:var(--muted);font-size:10px;letter-spacing:.06em;text-transform:uppercase}
+ .options-kpi strong{display:block;margin-top:4px;font:650 clamp(14px,1.5vw,19px) ui-monospace,monospace;overflow-wrap:anywhere}
+ .options-chart-wrap{margin:14px 0 18px;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}
+ .options-chart-wrap h3{margin:0 0 8px;color:var(--muted);font-size:11px;letter-spacing:.08em}
+ .oi-chart-svg{display:block;width:100%;height:auto;min-width:0;overflow:visible}
+ .oi-chart-svg text{font-family:Inter,ui-sans-serif,system-ui,sans-serif}
+ .oi-zero{stroke:#65758b;stroke-width:1;opacity:.6}
+ .oi-call-bar{fill:#52d6a1;opacity:.88}.oi-put-bar{fill:#ff7b86;opacity:.88}
+ .oi-strike-label{fill:#f3f6fb;font-size:12px;font-weight:700;paint-order:stroke;stroke:#0e1723;stroke-width:4px}
+ .oi-cmp-line{stroke:#f2c66d;stroke-width:2;stroke-dasharray:7 5}
+ .oi-cmp-tag{fill:#3a2d13;stroke:#f2c66d;stroke-width:1}
+ .oi-cmp-text{fill:#ffe3a1;font-size:12px;font-weight:800}
+ .oi-axis-label{fill:var(--muted);font-size:11px;font-weight:650}
+ .oi-chart-empty{padding:18px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:8px}
+ @media(max-width:900px){.options-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+ @media(max-width:560px){.options-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.options-kpi{padding:8px}.options-kpi strong{font-size:14px}.options-chart-wrap{padding:7px}}
 @media(max-width:767px){main{padding:10px}.ladder-card{padding:10px}.ladder-heading{gap:6px}.ladder-heading h2{font-size:11px}.ladder-heading .sub{font-size:10px}.ladder-metrics{gap:5px}.ladder-metric{padding:7px 6px}.ladder-metric small{font-size:9px;line-height:1.25}.ladder-metric strong{font-size:clamp(11px,3.2vw,15px)}.ladder-metric .detail{font-size:9px;line-height:1.3}.ladder-svg .lane-title{font-size:12px}.ladder-svg .level-label{font-size:12px}.ladder-svg .level-price{font-size:11px}.ladder-svg .cmp-text{font-size:13px}}
 @media(max-width:390px){.ladder-metric{padding:6px 4px}.ladder-metric strong{font-size:11px}.ladder-metric .detail{font-size:8px}}
 </style></head>
@@ -936,6 +1111,17 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="ladder-heading"><div><h2>OPTIONS OI · EXPIRY & STRIKE CONTEXT</h2>
  <div class="sub">Delta India live chain snapshots · descriptive OI context only; not directional or execution signals</div></div><span class="pill">READ-ONLY</span></div>
  <div class="sub" id="options-oi-status">Loading options chain snapshot…</div>
+ <div class="options-kpis" id="options-oi-kpis" aria-label="Front expiry options context">
+  <div class="options-kpi"><small>Max Pain</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>Local BTC OI PCR</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>Call GEX Wall</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>Put GEX Wall</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>IV Skew · Call IV Premium</small><strong>N/A</strong></div>
+ </div>
+ <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3>
+  <div id="options-oi-strike-chart" aria-live="polite"><div class="oi-chart-empty">Awaiting options snapshots…</div></div>
+  <div class="sub">Front expiry · Call OI (green) and Put OI (red); dashed yellow line marks exact snapshot CMP.</div>
+ </div>
  <div class="scroll"><table><thead><tr><th>Expiry</th><th>Call OI (BTC)</th><th>Put OI (BTC)</th><th>Put / Call</th><th>Largest Call OI</th><th>Largest Put OI</th></tr></thead>
  <tbody id="options-oi-expiries"><tr><td colspan="6">Awaiting options snapshots…</td></tr></tbody></table></div>
  <h3>STRIKE OI CHANGES VS ~30M BASELINE</h3>
@@ -1074,10 +1260,120 @@ async function refreshOptionsOi(){
   if(data.status!=='READY'){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('options-oi-expiries').innerHTML='<tr><td colspan="6">Unavailable</td></tr>';
-   document.getElementById('options-oi-events').innerHTML='<tr><td colspan="5">No comparable snapshot data</td></tr>';
+   document.getElementById('options-oi-events').innerHTML='<tr><td colspan="6">No comparable snapshot data</td></tr>';
+   document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · Call IV Premium'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
+   document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
    return;
   }
   const times=data.snapshot_times||{};
+  const strikeContext=data.strike_context||{};
+  const kpiValue=(label,value)=>'<div class="options-kpi"><small>'+label+'</small><strong>'+value+'</strong></div>';
+  const usd=value=>value===null||value===undefined?'N/A':'$'+fmt(value);
+  const skew=strikeContext.iv_skew===null||strikeContext.iv_skew===undefined?'N/A':(strikeContext.iv_skew>0?'+':'')+Number(strikeContext.iv_skew).toFixed(2)+'%';
+  document.getElementById('options-oi-kpis').innerHTML=
+   kpiValue('Max Pain',usd(strikeContext.max_pain))+
+   kpiValue('Local BTC OI PCR',strikeContext.local_pcr===null||strikeContext.local_pcr===undefined?'N/A':Number(strikeContext.local_pcr).toFixed(2))+
+   kpiValue('Call GEX Wall',usd(strikeContext.call_gex_wall))+
+   kpiValue('Put GEX Wall',usd(strikeContext.put_gex_wall))+
+   kpiValue('IV Skew · Call IV Premium',skew);
+  document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
+   '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
+  status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
+   ' · ~30m '+(times['30m']?'available':'unavailable')+' · ~1h '+(times['1h']?'available':'unavailable')+
+   ' · Session Open '+(times.session_open?'available':'unavailable')+' · Spot '+fmt(data.spot_price);
+  const pcr=v=>v===null||v===undefined?'—':Number(v).toFixed(3);
+  const oi=v=>v===null||v===undefined?'—':fmt(v);
+  document.getElementById('options-oi-expiries').innerHTML=(data.expiries||[]).map(e=>{
+   const c=e.top_call_walls&&e.top_call_walls[0],p=e.top_put_walls&&e.top_put_walls[0];
+   return '<tr><td>'+e.expiry_date+'</td><td>'+oi(e.pcr.call_oi_btc)+'</td><td>'+oi(e.pcr.put_oi_btc)+'</td><td>'+pcr(e.pcr.put_call_ratio)+'</td>'+
+    '<td>'+(c?fmt(c.strike_price)+' · '+oi(c.oi_btc):'—')+'</td><td>'+(p?fmt(p.strike_price)+' · '+oi(p.oi_btc):'—')+'</td></tr>';
+  }).join('')||'<tr><td colspan="6">No current expiry rows</td></tr>';
+  document.getElementById('options-oi-events').innerHTML=(data.events||[]).map(e=>
+   '<tr><td>'+e.baseline+'</td><td>'+e.contract_type.replace('_options','').toUpperCase()+'</td><td>'+fmt(e.strike_price)+'</td><td>'+e.kind+'</td><td>'+fmt(e.change_btc)+'</td><td>'+(e.change_pct===null?'—':fmt(e.change_pct)+'%')+'</td></tr>'
+  ).join('')||'<tr><td colspan="6">No strike crossed the descriptive unwind/rebuild thresholds, or comparison snapshots are unavailable.</td></tr>';
+ }catch(e){
+  status.textContent='Options OI unavailable: '+e.message;
+ }
+}
+async function refresh(){
+ const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
+ const d=await r.json();refreshOptionsOi();const p=d.profile||{},v=d.developing||{},l=d.live||{},sh=d.shadow||{};
+ renderValueLadder('btc',d.value_ladder);
+ document.getElementById('asof').textContent='UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19);
+ const px=l.price||{};document.getElementById('price').textContent=fmt(px.close_value);
+ document.getElementById('price-time').textContent=px.candle_time?'Candle '+new Date(px.candle_time).toISOString().slice(0,16)+' UTC':'No live candle';
+ const dis=document.getElementById('discovery');dis.textContent=l.discovery||'UNKNOWN';dis.className='metric '+cls(l.discovery);
+ const oi=l.oi||{};const oiEl=document.getElementById('oi-class');oiEl.textContent=oi.class||'UNKNOWN';oiEl.className='metric '+cls(oi.class);
+ document.getElementById('oi-delta').textContent=oi.delta===null?'OI unavailable':'Δ '+fmt(oi.delta)+' BTC';
+ document.getElementById('vah').textContent=fmt((d.prior_profile||{}).vah_upper);document.getElementById('poc').textContent=fmt((d.prior_profile||{}).poc_lower)+'–'+fmt((d.prior_profile||{}).poc_upper);document.getElementById('val').textContent=fmt((d.prior_profile||{}).val_lower);
+ document.getElementById('profile-meta').textContent=p.session_date?'Developing session '+p.session_date+' · '+p.profile_status+' · '+p.observed_bars+'/48 candles · prior reference '+((d.prior_profile||{}).session_date||'unavailable'):'No V1.7 session profile';
+ document.getElementById('developing-progress').textContent=v.progress||'0/48';
+ document.getElementById('dvah').textContent=fmt(v.dvah);document.getElementById('dpoc').textContent=fmt(v.dpoc_lower)+'–'+fmt(v.dpoc_upper);document.getElementById('dval').textContent=fmt(v.dval);
+ const developingStatus=v.status==='READY'?'Computed from '+(v.candle_count||0)+' completed 30m candles · V1.7 $50-bin TPO. Visual aid only; separate from frozen Prior Reference VAH/POC/VAL used by Playbook v1.4.':(v.status||'LIVE DEVELOPING PROFILE UNAVAILABLE')+' · No developing levels displayed. Visual aid only; Playbook v1.4 continues to use frozen Prior Reference VAH/POC/VAL.';
+ document.getElementById('developing-meta').textContent=developingStatus;
+ const state=sh.state||{};document.getElementById('shadow-state').textContent=state.shadow_started_at?'Started '+new Date(state.shadow_started_at).toISOString().slice(0,16)+' · baseline '+fmt(state.starting_realized_r)+'R':'Shadow migration not applied';
+ const auction=d.auction_context||{};
+ document.getElementById('auction-close').textContent=auction.close_location||'Unavailable';
+ document.getElementById('auction-migration').textContent=auction.value_migration||'Unavailable';
+ document.getElementById('auction-swing').textContent=auction.swing_structure||'Unavailable';
+ document.getElementById('auction-date').textContent=auction.session_date?'Completed auction '+auction.session_date+' UTC · descriptive, non-predictive':'Completed auction context unavailable';
+ const liveSwing=auction.live_intraday_swing||{};
+ const currentRange=liveSwing.current_range, priorRange=liveSwing.prior_range;
+ const priorStatus=liveSwing.prior_structure_status||{}, inflection=priorStatus.inflection||{};
+ const liveSwingText=currentRange&&priorRange
+  ? 'LIVE INTRADAY SWING VS PRIOR DAY · LIVE RANGE · '+(liveSwing.label||'Unavailable')+' · Current '+fmt(currentRange.low)+' – '+fmt(currentRange.high)+' vs prior '+fmt(priorRange.low)+' – '+fmt(priorRange.high)+' · '+(liveSwing.completed_candles||0)+' completed candles'
+  : 'LIVE INTRADAY RANGE · '+(liveSwing.label||'Unavailable')+' · Range comparison unavailable';
+ const statusText=(priorStatus.label||'PRIOR STRUCTURE UNAVAILABLE')+(inflection.price_name?' · '+inflection.price_name+' '+fmt(inflection.price)+' · '+inflection.value_name+' '+fmt(inflection.value):'');
+ document.getElementById('live-swing-vs-prior').textContent=liveSwingText;
+ const btcStatusNode=document.getElementById('btc-prior-structure-status');
+ btcStatusNode.textContent=statusText;
+ btcStatusNode.className='sub structure-status '+(priorStatus.status==='BROKEN'?'red':priorStatus.status==='INTACT'?'green':'amber');
+
+ document.getElementById('subsessions').innerHTML=(auction.subsessions||[]).map((s,i)=>{
+  const range=s.range?fmt(s.range.low)+' – '+fmt(s.range.high):'Not started';
+  const label=['Asia · 00:00–08:00','Europe · 08:00–13:30','US · 13:30–00:00'][i];
+  return '<div class="level"><small>'+label+' UTC</small><b>'+range+'</b><div class="sub">'+(s.development||'Unavailable')+'</div></div>';
+ }).join('');
+ const progression=d.subsession_value_progression||[];
+ document.getElementById('subsession-value-progression').innerHTML=progression.map(s=>
+  '<tr><td>'+s.sub_session+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+s.value_step+'</td></tr>'
+ ).join('')||'<tr><td colspan="10">No completed candles available for today</td></tr>';
+ const trades=sh.trades||[];const open=trades.filter(t=>t.status==='OPEN').length;const total=trades.filter(t=>t.realized_r!==null).reduce((a,t)=>a+Number(t.realized_r),0);
+ const totals=sh.totals||{};document.getElementById('shadow-r').textContent=Number(totals.realized_r||0).toFixed(2)+'R';document.getElementById('shadow-state').textContent+=' · '+(totals.open_trades||0)+' open · '+(totals.total_trades||0)+' total trades';
+ document.getElementById('trades').innerHTML=trades.length?trades.map(t=>'<tr><td>'+t.session_date+'</td><td>'+t.pattern+'</td><td>'+t.side+'</td><td>'+t.status+'</td><td>'+fmt(t.entry_price)+'</td><td>'+fmt(t.stop_price)+'</td><td>'+fmt(t.target_price)+'</td><td>'+t.discovery_state+'</td><td>'+t.oi_class+'</td><td>'+ (t.exit_reason||'—')+'</td><td>'+ (t.realized_r===null?'—':Number(t.realized_r).toFixed(2)+'R')+'</td></tr>').join(''):'<tr><td colspan="11">No shadow trades logged yet</td></tr>';
+}
+document.getElementById('tab-btc').addEventListener('click',()=>selectMarket('btc'));document.getElementById('tab-nifty').addEventListener('click',()=>selectMarket('nifty'));
+const REFRESH_INTERVAL_MS=60000;
+let refreshTimer=null;
+function refreshActiveMarket(){
+ if(document.hidden)return;
+ if(activeMarket==='btc')refresh().catch(()=>{});
+ else refreshNifty().catch(()=>{});
+}
+function stopRefreshTimer(){
+ if(refreshTimer!==null){clearInterval(refreshTimer);refreshTimer=null;}
+}
+function startRefreshTimer(){
+ stopRefreshTimer();
+ if(document.hidden)return;
+ refreshTimer=setInterval(refreshActiveMarket,REFRESH_INTERVAL_MS);
+}
+if(!document.hidden)refresh().catch(e=>{document.getElementById('asof').textContent='Data unavailable: '+e.message});
+startRefreshTimer();
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){stopRefreshTimer();return;}
+ refreshActiveMarket();
+ startRefreshTimer();
+});
+const skew=strikeContext.iv_skew===null||strikeContext.iv_skew===undefined?'N/A':(strikeContext.iv_skew>0?'+':'')+Number(strikeContext.iv_skew).toFixed(2)+'%';
+  document.getElementById('options-oi-kpis').innerHTML=
+   kpiValue('Max Pain',usd(strikeContext.max_pain))+
+   kpiValue('Local BTC OI PCR',strikeContext.local_pcr===null||strikeContext.local_pcr===undefined?'N/A':Number(strikeContext.local_pcr).toFixed(2))+
+   kpiValue('Call GEX Wall',usd(strikeContext.call_gex_wall))+
+   kpiValue('Put GEX Wall',usd(strikeContext.put_gex_wall))+
+   kpiValue('IV Skew · Call IV Premium',skew);
+  document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
+   '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
   status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
    ' · ~30m '+(times['30m']?'available':'unavailable')+' · ~1h '+(times['1h']?'available':'unavailable')+
    ' · Session Open '+(times.session_open?'available':'unavailable')+' · Spot '+fmt(data.spot_price);
