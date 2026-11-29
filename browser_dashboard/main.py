@@ -846,19 +846,21 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
             "call_gex": 0.0, "put_gex": 0.0,
         })
         gamma, iv = num(row.get("gamma")), num(row.get("mark_iv"))
-        exposure = max(0.0, gamma or 0.0) * oi * spot * spot
+        exposure = gamma * oi * spot * spot if gamma is not None and gamma >= 0 else None
         if kind == "call_options":
             item["call_oi_btc"] += oi
             call_total += oi
-            item["call_gex"] += exposure
-            call_gex[strike] = call_gex.get(strike, 0.0) + exposure
+            if exposure is not None:
+                item["call_gex"] += exposure
+                call_gex[strike] = call_gex.get(strike, 0.0) + exposure
             if strike >= spot and iv is not None and iv >= 0:
                 call_iv.append(iv)
         else:
             item["put_oi_btc"] += oi
             put_total += oi
-            item["put_gex"] += exposure
-            put_gex[strike] = put_gex.get(strike, 0.0) + exposure
+            if exposure is not None:
+                item["put_gex"] += exposure
+                put_gex[strike] = put_gex.get(strike, 0.0) + exposure
             if strike <= spot and iv is not None and iv >= 0:
                 put_iv.append(iv)
 
