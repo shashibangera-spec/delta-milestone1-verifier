@@ -669,7 +669,7 @@ def test_options_front_expiry_iv_skew_uses_strict_otm_strikes_and_dynamic_put_la
     assert context["iv_skew_label"] == "Put IV Premium"
 
 
-def test_options_iv_skew_uses_nearest_atm_fallback_when_an_otm_side_is_missing():
+def test_options_iv_skew_fallback_is_unavailable_when_an_otm_side_is_missing():
     from browser_dashboard.main import _build_options_strike_context
 
     rows, snapshot = _sample_front_expiry_option_rows()
@@ -678,24 +678,75 @@ def test_options_iv_skew_uses_nearest_atm_fallback_when_an_otm_side_is_missing()
     )]
     context = _build_options_strike_context(rows, 100000, snapshot)
 
-    assert context["iv_skew"] == pytest.approx(-3.0)
-    assert context["iv_skew_label"] == "Put IV Premium"
+    assert context["iv_skew"] is None
+    assert context["iv_skew_method"] == "OTM_6_FALLBACK"
+    assert context["iv_skew_label"] == "25Δ IV Skew Unavailable"
+
+
+def test_options_iv_skew_interpolates_absolute_25_delta_and_reports_vol_points():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    rows = [
+        dict(row, delta=delta, mark_iv=iv)
+        for row, delta, iv in zip(rows, (0.20, -0.20, 0.30, -0.30, 0.40, -0.40),
+                                  (0.20, 0.30, 0.30, 0.50, 0.40, 0.70))
+    ]
+    context = _build_options_strike_context(rows, 100000, snapshot)
+
+    assert context["iv_skew"] == pytest.approx(-10.0)
+    assert context["iv_skew_method"] == "25_DELTA"
+    assert context["iv_skew_label"] == "25Δ Put IV Premium"
+
+
+def test_options_iv_skew_uses_otm_six_average_when_25_delta_is_not_bracketed():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    rows.extend([
+        dict(rows[0], product_id=20, strike_price=80000, mark_iv=4.0, delta=0.05),
+        dict(rows[1], product_id=21, strike_price=120000, mark_iv=0.01, delta=-0.05),
+    ])
+    context = _build_options_strike_context(rows, 100000, snapshot)
+
+    assert context["iv_skew"] == pytest.approx(-8.0)
+    assert context["iv_skew_method"] == "OTM_6_FALLBACK"
+    assert context["iv_skew_label"] == "25Δ Put IV Premium"
 
 
 def test_options_iv_skew_label_handles_call_premium_and_neutral():
     from browser_dashboard.main import _build_options_strike_context
 
     rows, snapshot = _sample_front_expiry_option_rows()
-    positive = [dict(row, mark_iv=0.8 if row["contract_type"] == "call_options" else 0.4)
-                for row in rows]
+    positive = [
+        dict(row, delta=(0.20 if row["contract_type"] == "call_options" else -0.20),
+             mark_iv=(0.8 if row["contract_type"] == "call_options" else 0.4))
+        for row in rows
+    ]
+    positive = [
+        dict(row, delta=(0.20 if row["contract_type"] == "call_options" else -0.30))
+        for row in positive
+    ]
+    # Add a second delta point on each side to bracket 25Δ.
+    positive.extend([
+        dict(positive[0], product_id=30, delta=0.30),
+        dict(positive[1], product_id=31, delta=-0.20),
+    ])
     positive_context = _build_options_strike_context(positive, 100000, snapshot)
     assert positive_context["iv_skew"] == pytest.approx(40.0)
-    assert positive_context["iv_skew_label"] == "Call IV Premium"
+    assert positive_context["iv_skew_label"] == "25Δ Call IV Premium"
 
-    neutral = [dict(row, mark_iv=0.6) for row in rows]
+    neutral = [
+        dict(row, delta=(0.20 if row["contract_type"] == "call_options" else -0.30), mark_iv=0.6)
+        for row in rows
+    ]
+    neutral.extend([
+        dict(neutral[0], product_id=32, delta=0.30),
+        dict(neutral[1], product_id=33, delta=-0.20),
+    ])
     neutral_context = _build_options_strike_context(neutral, 100000, snapshot)
     assert neutral_context["iv_skew"] == pytest.approx(0.0)
-    assert neutral_context["iv_skew_label"] == "Neutral Skew"
+    assert neutral_context["iv_skew_label"] == "Neutral 25Δ Skew"
 
 
 def test_options_context_returns_clean_na_when_no_active_expiry_is_available():
@@ -745,6 +796,24 @@ def test_options_gex_walls_are_na_when_gamma_is_missing():
 
     assert context["call_gex_wall"] is None
     assert context["put_gex_wall"] is None
+
+
+def test_options_front_expiry_excludes_expiry_at_snapshot_timestamp():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    settled = [dict(row, expiry_ts=snapshot) for row in rows]
+    next_expiry = [
+        dict(row, product_id=row["product_id"] + 100,
+             expiry_ts=snapshot + timedelta(days=1),
+             expiry_date=date(2026, 11, 30))
+        for row in rows
+    ]
+    context = _build_options_strike_context(settled + next_expiry, 100000, snapshot)
+
+    assert context["status"] == "READY"
+    assert context["expiry_code"] == "301126"
+    assert [row["strike_price"] for row in context["strikes"]] == [110000, 100000, 90000]
 
 
 def test_options_context_selects_nearest_active_expiry_only():
