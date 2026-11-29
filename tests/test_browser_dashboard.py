@@ -265,12 +265,21 @@ def test_live_v17_developing_profile_rejects_invalid_ohlc():
     assert result["dvah"] is None
 
 
-def test_developing_value_card_disclaims_playbook_reference_replacement():
+def test_duplicate_amt_summary_cards_are_removed_and_value_ladder_remains():
     from browser_dashboard.main import HTML
-    assert "LIVE DEVELOPING VALUE" in HTML
-    assert "CURRENT SESSION" in HTML
-    assert "frozen Prior Reference VAH/POC/VAL" in HTML
-    assert "used by Playbook v1.4" in HTML
+
+    assert "AMT structure — latest complete V1.7 session" not in HTML
+    assert "LIVE DEVELOPING VALUE · CURRENT SESSION" not in HTML
+    for element_id in (
+        'id="vah"', 'id="poc"', 'id="val"',
+        'id="profile-meta"', 'id="developing-progress"',
+        'id="dvah"', 'id="dpoc"', 'id="dval"', 'id="developing-meta"',
+    ):
+        assert element_id not in HTML
+
+    assert 'id="btc-value-ladder-card"' in HTML
+    assert "VALUE LADDER · PRIOR VS LIVE DEVELOPING" in HTML
+    assert "renderValueLadder('btc',d.value_ladder)" in HTML
 
 
 @pytest.mark.parametrize(

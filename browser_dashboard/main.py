@@ -1346,22 +1346,6 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="panel"><h2>Live OI class</h2><div class="metric" id="oi-class">—</div><div class="sub" id="oi-delta">—</div></div>
  <div class="panel"><h2>Shadow ledger</h2><div class="metric" id="shadow-r">0.0R</div><div class="sub" id="shadow-state">—</div></div>
 </section>
-<section class="panel section"><h2>AMT structure — latest complete V1.7 session</h2>
- <div class="levels">
-  <div class="level"><small>Prior VAH / current profile</small><b id="vah">—</b></div>
-  <div class="level"><small>Prior POC</small><b id="poc">—</b></div>
-  <div class="level"><small>Prior VAL</small><b id="val">—</b></div>
- </div>
- <div class="sub" id="profile-meta">—</div>
-</section>
-<section class="panel section"><h2>LIVE DEVELOPING VALUE · CURRENT SESSION (<span id="developing-progress">0/48</span> CANDLES)</h2>
- <div class="levels">
-  <div class="level"><small>dVAH</small><b id="dvah">—</b></div>
-  <div class="level"><small>dPOC</small><b id="dpoc">—</b></div>
-  <div class="level"><small>dVAL</small><b id="dval">—</b></div>
- </div>
- <div class="sub" id="developing-meta">Live intraday visual aid only · separate from frozen Prior Reference VAH/POC/VAL used by Playbook v1.4.</div>
-</section>
 <section class="panel section"><h2>Prior Completed Auction · 00:00–00:00 UTC / 05:30–05:30 IST</h2>
  <div class="levels">
   <div class="level"><small>Close Location</small><b id="auction-close">—</b></div>
@@ -1574,7 +1558,7 @@ async function refreshGammaBlast(){
 }
 async function refresh(){
  const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();refreshOptionsOi();refreshGammaBlast();const p=d.profile||{},v=d.developing||{},l=d.live||{},sh=d.shadow||{};
+ const d=await r.json();refreshOptionsOi();refreshGammaBlast();const l=d.live||{},sh=d.shadow||{};
  renderValueLadder('btc',d.value_ladder);
  document.getElementById('asof').textContent='UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19);
  const px=l.price||{};document.getElementById('price').textContent=fmt(px.close_value);
@@ -1582,12 +1566,12 @@ async function refresh(){
  const dis=document.getElementById('discovery');dis.textContent=l.discovery||'UNKNOWN';dis.className='metric '+cls(l.discovery);
  const oi=l.oi||{};const oiEl=document.getElementById('oi-class');oiEl.textContent=oi.class||'UNKNOWN';oiEl.className='metric '+cls(oi.class);
  document.getElementById('oi-delta').textContent=oi.delta===null?'OI unavailable':'Δ '+fmt(oi.delta)+' BTC';
- document.getElementById('vah').textContent=fmt((d.prior_profile||{}).vah_upper);document.getElementById('poc').textContent=fmt((d.prior_profile||{}).poc_lower)+'–'+fmt((d.prior_profile||{}).poc_upper);document.getElementById('val').textContent=fmt((d.prior_profile||{}).val_lower);
- document.getElementById('profile-meta').textContent=p.session_date?'Developing session '+p.session_date+' · '+p.profile_status+' · '+p.observed_bars+'/48 candles · prior reference '+((d.prior_profile||{}).session_date||'unavailable'):'No V1.7 session profile';
- document.getElementById('developing-progress').textContent=v.progress||'0/48';
- document.getElementById('dvah').textContent=fmt(v.dvah);document.getElementById('dpoc').textContent=fmt(v.dpoc_lower)+'–'+fmt(v.dpoc_upper);document.getElementById('dval').textContent=fmt(v.dval);
- const developingStatus=v.status==='READY'?'Computed from '+(v.candle_count||0)+' completed 30m candles · V1.7 $50-bin TPO. Visual aid only; separate from frozen Prior Reference VAH/POC/VAL used by Playbook v1.4.':(v.status||'LIVE DEVELOPING PROFILE UNAVAILABLE')+' · No developing levels displayed. Visual aid only; Playbook v1.4 continues to use frozen Prior Reference VAH/POC/VAL.';
- document.getElementById('developing-meta').textContent=developingStatus;
+ 
+ 
+ 
+ 
+ 
+ 
  const state=sh.state||{};document.getElementById('shadow-state').textContent=state.shadow_started_at?'Started '+new Date(state.shadow_started_at).toISOString().slice(0,16)+' · baseline '+fmt(state.starting_realized_r)+'R':'Shadow migration not applied';
  const auction=d.auction_context||{};
  document.getElementById('auction-close').textContent=auction.close_location||'Unavailable';
