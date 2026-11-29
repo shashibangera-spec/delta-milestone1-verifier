@@ -81,3 +81,12 @@
 - Track 30-minute marks, +4R 50% partial exits, +10R / 11:32 UTC final exits, and estimated taker fees plus GST in net R.
 - Add a read-only BTCUSD shadow ledger card and offline trigger, risk, fee, lifecycle, schema-boundary, and embedded JavaScript syntax tests.
 - Strictly shadow-only: $0 real capital, no order placement. No Playbook v1.4, AMT Engine, or NIFTY behavior is changed. Migration is manual and not run by CI.
+
+
+## Gamma mark integrity, OI baseline freshness, dashboard escaping, and NIFTY close grace
+- Record missing/invalid current Gamma contract marks as STALE_MARK without refreshing the last-mark timestamp or allowing stale target/partial exits; the 11:32 UTC scheduled exit remains the only pre-settlement stale-mark exit.
+- Bound BTC Gamma and dashboard OI comparison anchors to explicit ~30m (20–45 minute age) and ~1h (50–80 minute age) windows; bound NIFTY ~30m context identically.
+- Require at least two contiguous Europe candles before classifying a value step.
+- HTML-escape dynamic dashboard strings before inserting them into innerHTML.
+- Extend the NIFTY weekday collector close guard through 15:35 IST to absorb GitHub Actions scheduler jitter.
+- Add offline regression coverage; no Playbook v1.4 or AMT Engine signal logic, schema, migration, or production data changes.
