@@ -1,0 +1,35 @@
+name: NSE NIFTY option-chain read-only probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nse-option-chain-readonly-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Inspect NSE public NIFTY option-chain API
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install probe dependency
+        run: python -m pip install "requests>=2.32,<3"
+
+      - name: Run read-only NSE probe
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python scripts/probe_nse_option_chain.py
