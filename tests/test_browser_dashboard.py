@@ -640,24 +640,15 @@ def test_open_interest_chart_places_only_significant_change_pills_at_bar_tips():
     assert svg.count('oi-change-pill') == 2  # one pill for each qualifying side/strike
 
 
-def test_strike_oi_changes_table_filters_at_10_btc_and_uses_top_three_only_when_empty():
+def test_strike_oi_changes_are_displayed_only_as_chart_bar_tip_badges():
     from browser_dashboard.main import HTML
 
-    assert 'Math.abs(Number(e.change_btc)||0)>=10.0' in HTML
-    assert 'materialEvents.length?materialEvents:allEvents.slice().sort' in HTML
-    assert '.slice(0,3)' in HTML
-
-
-def test_strike_oi_changes_rows_align_with_all_six_table_headers():
-    from browser_dashboard.main import HTML
-
-    headers = (
-        "<th>Baseline</th><th>Contract</th><th>Strike</th>"
-        "<th>Observation</th><th>Δ OI (BTC)</th><th>Δ OI (%)</th>"
-    )
-    assert headers in HTML
-    assert "'<tr><td>'+e.baseline+'</td><td>'+e.contract_type.replace('_options','').toUpperCase()+'</td><td>'+fmt(e.strike_price)+'</td><td>'+e.kind+'</td><td>'+fmt(e.change_btc)+'</td><td>'" in HTML
-    assert "No strike crossed the descriptive unwind/rebuild thresholds, or comparison snapshots are unavailable.</td></tr>" in HTML
+    assert 'id="options-oi-strike-chart"' in HTML
+    assert 'Badges show |Δ OI| ≥15.0 BTC vs ' in HTML
+    assert 'STRIKE OI CHANGES VS ~30M BASELINE' not in HTML
+    assert 'options-oi-events' not in HTML
+    assert 'tableEvents' not in HTML
+    assert 'materialEvents' not in HTML
 
 
 def test_btc_prior_us_overnight_uses_previous_utc_date_candles():
