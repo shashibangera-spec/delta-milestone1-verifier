@@ -1338,9 +1338,6 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  </div>
  <div class="scroll"><table><thead><tr><th>Expiry</th><th>Call OI (BTC)</th><th>Put OI (BTC)</th><th>Put / Call</th><th>Largest Call OI</th><th>Largest Put OI</th></tr></thead>
  <tbody id="options-oi-expiries"><tr><td colspan="6">Awaiting options snapshots…</td></tr></tbody></table></div>
- <h3>STRIKE OI CHANGES VS ~30M BASELINE</h3>
- <div class="scroll"><table><thead><tr><th>Baseline</th><th>Contract</th><th>Strike</th><th>Observation</th><th>Δ OI (BTC)</th><th>Δ OI (%)</th></tr></thead>
- <tbody id="options-oi-events"><tr><td colspan="6">Awaiting comparable snapshots…</td></tr></tbody></table></div>
  <div class="sub">PCR = put OI / call OI in the selected ATM ±6 strike window. Walls are highest observed OI in that same window. Missing comparison snapshots are not inferred.</div>
 </section>
 <section class="grid">
@@ -1510,8 +1507,7 @@ async function refreshOptionsOi(){
   if(data.status!=='READY'){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('options-oi-expiries').innerHTML='<tr><td colspan="6">Unavailable</td></tr>';
-   document.getElementById('options-oi-events').innerHTML='<tr><td colspan="6">No comparable snapshot data</td></tr>';
-   document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · IV Skew Unavailable'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
+    document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · IV Skew Unavailable'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
    document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
    return;
   }
@@ -1542,12 +1538,6 @@ async function refreshOptionsOi(){
    return '<tr><td>'+e.expiry_date+'</td><td>'+oi(e.pcr.call_oi_btc)+'</td><td>'+oi(e.pcr.put_oi_btc)+'</td><td>'+pcr(e.pcr.put_call_ratio)+'</td>'+
     '<td>'+(c?fmt(c.strike_price)+' · '+oi(c.oi_btc):'—')+'</td><td>'+(p?fmt(p.strike_price)+' · '+oi(p.oi_btc):'—')+'</td></tr>';
   }).join('')||'<tr><td colspan="6">No current expiry rows</td></tr>';
-  const allEvents=data.events||[];
-  const materialEvents=allEvents.filter(e=>Math.abs(Number(e.change_btc)||0)>=10.0);
-  const tableEvents=materialEvents.length?materialEvents:allEvents.slice().sort((a,b)=>Math.abs(Number(b.change_btc)||0)-Math.abs(Number(a.change_btc)||0)).slice(0,3);
-  document.getElementById('options-oi-events').innerHTML=tableEvents.map(e=>
-   '<tr><td>'+e.baseline+'</td><td>'+e.contract_type.replace('_options','').toUpperCase()+'</td><td>'+fmt(e.strike_price)+'</td><td>'+e.kind+'</td><td>'+fmt(e.change_btc)+'</td><td>'+(e.change_pct===null?'—':fmt(e.change_pct)+'%')+'</td></tr>'
-  ).join('')||'<tr><td colspan="6">No strike crossed the descriptive unwind/rebuild thresholds, or comparison snapshots are unavailable.</td></tr>';
  }catch(e){
   status.textContent='Options OI unavailable: '+e.message;
  }
