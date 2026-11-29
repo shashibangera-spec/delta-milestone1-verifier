@@ -603,7 +603,7 @@ def test_significant_strike_oi_badges_fall_back_to_session_open_when_30m_has_no_
     rows, _ = _sample_front_expiry_option_rows()
     baseline_30m = [dict(row, oi_btc=max(0.0, row["oi_btc"] - 5.0)) for row in rows]
     baseline_session = [
-        dict(row, oi_btc=(max(0.0, row["oi_btc"] - 20.0) if row["product_id"] == 1 else row["oi_btc"]))
+        dict(row, oi_btc=(0.0 if row["product_id"] == 3 else row["oi_btc"]))
         for row in rows
     ]
 
@@ -613,7 +613,7 @@ def test_significant_strike_oi_badges_fall_back_to_session_open_when_30m_has_no_
 
     assert result["baseline"] == "session_open"
     assert len(result["changes"]) == 1
-    assert result["changes"][0]["change_btc"] == pytest.approx(10.0) or abs(result["changes"][0]["change_btc"]) >= 15.0
+    assert result["changes"][0]["change_btc"] == pytest.approx(20.0)
 
 
 def test_open_interest_chart_places_only_significant_change_pills_at_bar_tips():
@@ -637,7 +637,7 @@ def test_open_interest_chart_places_only_significant_change_pills_at_bar_tips():
     assert 'oi-change-pill call' in svg
     assert 'oi-change-pill put' in svg
     assert 'SIGNIFICANT Δ OI BADGES · ≥15 BTC VS ~30m BASELINE' in svg
-    assert '100000' not in svg.split('oi-change-pill')[1].split('</svg>')[0]
+    assert svg.count('oi-change-pill') == 4  # two rects and two matching text class names
 
 
 def test_strike_oi_changes_table_filters_at_10_btc_and_uses_top_three_only_when_empty():
