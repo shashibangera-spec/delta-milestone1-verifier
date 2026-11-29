@@ -1353,12 +1353,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="level"><small>Swing Structure</small><b id="auction-swing">—</b></div>
  </div><div class="sub" id="auction-date">Descriptive context only · compares the latest two completed auctions</div>
 </section>
-<section class="panel section"><h2>Sub-Session Development · UTC</h2>
- <div class="levels" id="subsessions">
-  <div class="level"><small>Asia · 00:00–08:00</small><b>—</b><div class="sub">Range / extension</div></div>
-  <div class="level"><small>Europe · 08:00–13:30</small><b>—</b><div class="sub">Range / extension</div></div>
-  <div class="level"><small>US · 13:30–00:00</small><b>—</b><div class="sub">Range / extension</div></div>
- </div>
+<section class="panel section">
  <h3>SUB-SESSION VALUE PROGRESSION (UTC / IST)</h3>
  <div class="scroll"><table><thead><tr><th>Sub-Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead><tbody id="subsession-value-progression"><tr><td colspan="10">Loading today’s completed candles…</td></tr></tbody></table></div>
  <div class="sub" id="live-swing-vs-prior">Live intraday swing vs prior completed auction: awaiting completed candles</div><div class="sub structure-status amber" id="btc-prior-structure-status">PRIOR STRUCTURE UNAVAILABLE</div>
@@ -1590,11 +1585,6 @@ async function refresh(){
  btcStatusNode.textContent=statusText;
  btcStatusNode.className='sub structure-status '+(priorStatus.status==='BROKEN'?'red':priorStatus.status==='INTACT'?'green':'amber');
 
- document.getElementById('subsessions').innerHTML=(auction.subsessions||[]).map((s,i)=>{
-  const range=s.range?fmt(s.range.low)+' – '+fmt(s.range.high):'Not started';
-  const label=['Asia · 00:00–08:00','Europe · 08:00–13:30','US · 13:30–00:00'][i];
-  return '<div class="level"><small>'+label+' UTC</small><b>'+range+'</b><div class="sub">'+(s.development||'Unavailable')+'</div></div>';
- }).join('');
  const progression=d.subsession_value_progression||[];
  document.getElementById('subsession-value-progression').innerHTML=progression.map(s=>
   '<tr><td>'+s.sub_session+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+s.value_step+'</td></tr>'
