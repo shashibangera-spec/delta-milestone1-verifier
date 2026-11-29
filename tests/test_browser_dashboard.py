@@ -1022,7 +1022,7 @@ def test_btc_and_nifty_context_charts_use_responsive_45_55_two_column_grid():
     # the card vertically without non-uniformly scaling its text glyphs.
     assert "baseHeight=Math.max(320,Number(model.plot_height)||320)" in HTML
     assert "height=Math.max(baseHeight,Math.round((plot.clientHeight||baseHeight)*width/(plot.clientWidth||width)))" in HTML
-    assert "preserveAspectRatio=\\\"xMidYMid meet\\\"" in HTML
+    assert 'preserveAspectRatio="xMidYMid meet"' in HTML
     assert "label_y)*height/baseHeight" in HTML
     assert "new ResizeObserver(entries=>" in HTML
     assert "ladderResizeObserver.observe(plot)" in HTML
