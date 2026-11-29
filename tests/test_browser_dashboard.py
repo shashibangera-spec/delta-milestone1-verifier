@@ -1013,6 +1013,11 @@ def test_btc_and_nifty_context_charts_use_responsive_45_55_two_column_grid():
         ".context-chart-grid{display:grid;"
         "grid-template-columns:minmax(0,45fr) minmax(0,55fr);"
     ) in HTML
+    assert ".context-chart-grid{display:grid;" in HTML
+    assert "gap:14px;align-items:stretch;margin-top:14px" in HTML
+    assert ".ladder-card{overflow:hidden;display:flex;flex-direction:column}" in HTML
+    assert ".ladder-plot{width:100%;min-width:0;flex:1;display:flex;flex-direction:column}" in HTML
+    assert ".ladder-svg{display:block;width:100%;height:100%;min-height:320px;flex:1;overflow:visible}" in HTML
     assert (
         "@media(max-width:1199px){"
         ".context-chart-grid{grid-template-columns:minmax(0,1fr)}}"
