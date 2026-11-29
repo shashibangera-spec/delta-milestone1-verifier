@@ -1016,7 +1016,7 @@ def _render_open_interest_by_strike_chart(context, oi_changes=None, baseline_lab
     data.sort(key=lambda x: x[0], reverse=True)
     if not data:
         return '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>'
-    top, bottom, row_h, center = 42.0, 22.0, 32.0, 500.0
+    top, bottom, row_h, center = 56.0, 22.0, 32.0, 500.0
     height = top + len(data) * row_h + bottom
     max_oi = max([v for _, c, p in data for v in (c, p)] + [1.0])
     low = min([x[0] for x in data] + [spot])
