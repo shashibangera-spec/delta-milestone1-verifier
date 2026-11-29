@@ -701,3 +701,28 @@ def test_btc_options_visuals_are_wired_above_the_expiry_summary_table():
     assert HTML.index('id="options-oi-kpis"') < HTML.index('id="options-oi-expiries"')
     assert 'data.strike_chart_svg' in HTML
     assert 'Call OI (green) and Put OI (red)' in HTML
+
+
+def test_options_gex_walls_are_na_when_gamma_is_missing():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    without_gamma = [dict(row, gamma=None) for row in rows]
+    context = _build_options_strike_context(without_gamma, 100000, snapshot)
+
+    assert context["call_gex_wall"] is None
+    assert context["put_gex_wall"] is None
+
+
+def test_options_context_selects_nearest_active_expiry_only():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    farther = [dict(row, product_id=row["product_id"] + 100,
+                    expiry_ts=row["expiry_ts"] + timedelta(days=7),
+                    expiry_date=date(2026, 12, 6), strike_price=row["strike_price"] + 1000)
+               for row in rows]
+    context = _build_options_strike_context(rows + farther, 100000, snapshot)
+
+    assert context["expiry_code"] == "291126"
+    assert [row["strike_price"] for row in context["strikes"]] == [110000, 100000, 90000]
