@@ -40,14 +40,16 @@ def test_payload_timestamp_is_microseconds():
     assert ts.tzinfo is not None and spot == 59418.1 and rows == []
 
 
-def test_settlement_based_purge_uses_expiry_plus_24_hours():
+def test_settlement_based_purge_uses_expiry_plus_14_days():
     class Fake:
         def __init__(self): self.sql = self.params = None
         def execute(self, sql, params): self.sql, self.params = sql, params
     fake = Fake()
     now = datetime(2026, 11, 30, 13, tzinfo=timezone.utc)
     purge_expired_rows(fake, now)
-    assert "expiry_ts < %s - interval '24 hours'" in fake.sql
+    assert "DELETE FROM options_oi.btc_chain_snapshots" in fake.sql
+    assert "expiry_ts < %s - interval '14 days'" in fake.sql
+    assert "24 hours" not in fake.sql
     assert fake.params == (now,)
 
 
