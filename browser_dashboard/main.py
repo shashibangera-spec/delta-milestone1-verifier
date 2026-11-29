@@ -1258,10 +1258,10 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 .ladder-metric.cmp strong{color:var(--green)}.ladder-metric.above strong{color:var(--amber)}.ladder-metric.below strong{color:var(--cyan)}
 .ladder-plot{width:100%;min-width:0;flex:1;display:flex;flex-direction:column}.ladder-svg{display:block;width:100%;height:100%;min-height:320px;flex:1;overflow:visible}
 .ladder-svg text{font-family:Inter,ui-sans-serif,system-ui,sans-serif}.ladder-svg .lane-title{fill:var(--muted);font-size:13px;font-weight:700;letter-spacing:.04em}
-.ladder-svg .level-label{fill:var(--text);font-size:13px;font-weight:650}.ladder-svg .level-price{fill:var(--muted);font:12px ui-monospace,monospace}
+.ladder-svg .level-label{fill:var(--text);font-size:14px;font-weight:700}.ladder-svg .level-price{fill:var(--text);font-family:ui-monospace,monospace;font-size:16px;font-weight:700}
 .ladder-svg .prior-line{stroke:#8394ad;stroke-width:1.2;stroke-dasharray:4 4;opacity:.8}.ladder-svg .dev-line{stroke:var(--cyan);stroke-width:1.3;stroke-dasharray:3 4;opacity:.9}
 .ladder-svg .leader{stroke:#71839b;stroke-width:1;fill:none}.ladder-svg .cmp-line{stroke:var(--green);stroke-width:3.5}.ladder-svg .cmp-label{fill:#062d22;stroke:var(--green);stroke-width:1}
-.ladder-svg .cmp-text{fill:#d8fff0;font-size:14px;font-weight:800}.ladder-svg .axis{stroke:#a8b8cb;stroke-width:2}.ladder-svg .axis-tick{stroke:#a8b8cb;stroke-width:1.5}
+.ladder-svg .cmp-text{fill:#d8fff0;font-size:15px;font-weight:800}.ladder-svg .axis{stroke:#a8b8cb;stroke-width:2}.ladder-svg .axis-tick{stroke:#a8b8cb;stroke-width:1.5}
 .ladder-note{margin-top:9px}.ladder-empty{padding:20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:9px}
  .options-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:12px 0}
  .options-kpi{min-width:0;padding:10px 11px;border:1px solid var(--line);border-radius:9px;background:#0e1723}
@@ -1283,7 +1283,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  .oi-chart-empty{padding:18px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:8px}
  @media(max-width:900px){.options-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
  @media(max-width:560px){.options-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.options-kpi{padding:8px}.options-kpi strong{font-size:14px}.options-chart-wrap{padding:7px}}
-@media(max-width:767px){main{padding:10px}.ladder-card{padding:10px}.ladder-heading{gap:6px}.ladder-heading h2{font-size:11px}.ladder-heading .sub{font-size:10px}.ladder-metrics{gap:5px}.ladder-metric{padding:7px 6px}.ladder-metric small{font-size:9px;line-height:1.25}.ladder-metric strong{font-size:clamp(11px,3.2vw,15px)}.ladder-metric .detail{font-size:9px;line-height:1.3}.ladder-svg .lane-title{font-size:12px}.ladder-svg .level-label{font-size:12px}.ladder-svg .level-price{font-size:11px}.ladder-svg .cmp-text{font-size:13px}}
+@media(max-width:767px){main{padding:10px}.ladder-card{padding:10px}.ladder-heading{gap:6px}.ladder-heading h2{font-size:11px}.ladder-heading .sub{font-size:10px}.ladder-metrics{gap:5px}.ladder-metric{padding:7px 6px}.ladder-metric small{font-size:9px;line-height:1.25}.ladder-metric strong{font-size:clamp(11px,3.2vw,15px)}.ladder-metric .detail{font-size:9px;line-height:1.3}.ladder-svg .lane-title{font-size:12px}.ladder-svg .level-label{font-size:13px}.ladder-svg .level-price{font-size:15px}.ladder-svg .cmp-text{font-size:15px}}
 @media(max-width:390px){.ladder-metric{padding:6px 4px}.ladder-metric strong{font-size:11px}.ladder-metric .detail{font-size:8px}}
 </style></head>
 <body><main>

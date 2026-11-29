@@ -562,6 +562,23 @@ def test_value_ladder_rendering_is_wired_for_btcusd_and_nifty_responsive_layout(
     assert "No NIFTY Playbook trigger" in HTML
 
 
+def test_value_ladder_level_labels_prices_and_live_cmp_use_readable_typography():
+    from browser_dashboard.main import HTML
+
+    # Both BTCUSD and NIFTY use the shared renderer and these shared SVG styles.
+    assert ".ladder-svg .level-label{fill:var(--text);font-size:14px;font-weight:700}" in HTML
+    assert (
+        ".ladder-svg .level-price{fill:var(--text);font-family:ui-monospace,monospace;"
+        "font-size:16px;font-weight:700}"
+    ) in HTML
+    assert ".ladder-svg .cmp-text{fill:#d8fff0;font-size:15px;font-weight:800}" in HTML
+    assert ".ladder-svg .level-label{font-size:13px}" in HTML
+    assert ".ladder-svg .level-price{font-size:15px}" in HTML
+    assert ".ladder-svg .cmp-text{font-size:15px}" in HTML
+    assert "renderValueLadder('btc',d.value_ladder)" in HTML
+    assert "renderValueLadder('nifty',d.value_ladder)" in HTML
+
+
 def test_value_ladder_renderer_explicitly_prints_missing_prior_and_developing_levels_as_na():
     from browser_dashboard.main import HTML
 
