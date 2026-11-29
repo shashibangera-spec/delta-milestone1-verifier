@@ -1261,7 +1261,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 .ladder-svg .level-label{fill:var(--text);font-size:14px;font-weight:700}.ladder-svg .level-price{fill:var(--text);font-family:ui-monospace,monospace;font-size:16px;font-weight:700}
 .ladder-svg .prior-line{stroke:#8394ad;stroke-width:1.2;stroke-dasharray:4 4;opacity:.8}.ladder-svg .dev-line{stroke:var(--cyan);stroke-width:1.3;stroke-dasharray:3 4;opacity:.9}
 .ladder-svg .leader{stroke:#71839b;stroke-width:1;fill:none}.ladder-svg .cmp-line{stroke:var(--green);stroke-width:3.5}.ladder-svg .cmp-label{fill:#062d22;stroke:var(--green);stroke-width:1}
-.ladder-svg .cmp-text{fill:#d8fff0;font-size:14px;font-weight:800}.ladder-svg .axis{stroke:#a8b8cb;stroke-width:2}.ladder-svg .axis-tick{stroke:#a8b8cb;stroke-width:1.5}
+.ladder-svg .cmp-text{fill:#d8fff0;font-size:15px;font-weight:800}.ladder-svg .axis{stroke:#a8b8cb;stroke-width:2}.ladder-svg .axis-tick{stroke:#a8b8cb;stroke-width:1.5}
 .ladder-note{margin-top:9px}.ladder-empty{padding:20px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:9px}
  .options-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:12px 0}
  .options-kpi{min-width:0;padding:10px 11px;border:1px solid var(--line);border-radius:9px;background:#0e1723}
