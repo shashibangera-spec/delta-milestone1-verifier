@@ -1246,9 +1246,8 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){main{padding:12px}.grid{grid-template-columns:1fr 1fr}.metric{font-size:19px}.levels{grid-template-columns:1fr}}
  
-.context-chart-grid{display:grid;grid-template-columns:minmax(0,45fr) minmax(0,55fr);gap:14px;align-items:stretch;margin-top:14px}
+.context-chart-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:stretch;margin-top:14px}
 .context-chart-grid>.panel{min-width:0;margin-top:0}
-@media(max-width:1199px){.context-chart-grid{grid-template-columns:minmax(0,1fr)}}
 .ladder-card{overflow:hidden;display:flex;flex-direction:column}.ladder-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
 .ladder-heading h2{margin:0 0 3px}.ladder-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .ladder-metric{min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#0e1723}
