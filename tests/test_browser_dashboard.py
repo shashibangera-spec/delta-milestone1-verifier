@@ -983,8 +983,10 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
         "escHtml(s.session)", "escHtml(s.value_step)",
         "escHtml(model.market)", "escHtml(label)",
         "escHtml(e.expiry_date)", "escHtml(t.symbol)",
+        "escHtml(t.expiry_date)", "escHtml(t.side)", "escHtml(t.status)",
         "escHtml(t.exit_reason||'—')", "escHtml(t.pattern)",
         "escHtml(t.discovery_state)", "escHtml(t.oi_class)",
+        "escHtml(s.sub_session)",
     ):
         assert fragment in HTML, fragment
 
@@ -994,7 +996,7 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
     assert script_match, "Dashboard inline script must exist"
     script=script_match.group(1)
     start=script.index("function escHtml(value){")
-    end=script.index("\n}",start)+2
+    end=script.index("\nfunction ladderNumber",start)
     helper=script[start:end]
     result=subprocess.run(
         [node,"-e",helper+";process.stdout.write(escHtml('<img src=x onerror=alert(1)>'))"],
