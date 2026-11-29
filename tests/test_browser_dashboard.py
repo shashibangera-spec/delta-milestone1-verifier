@@ -567,3 +567,15 @@ def test_options_session_open_anchor_is_limited_to_first_30m():
 
     source = inspect.getsource(main.load_options_oi_context)
     assert "date_trunc('day', latest.ts) + interval '30 minutes'" in source
+
+
+def test_strike_oi_changes_rows_align_with_all_six_table_headers():
+    from browser_dashboard.main import HTML
+
+    headers = (
+        "<th>Baseline</th><th>Contract</th><th>Strike</th>"
+        "<th>Observation</th><th>Δ OI (BTC)</th><th>Δ OI (%)</th>"
+    )
+    assert headers in HTML
+    assert "'<tr><td>'+e.baseline+'</td><td>'+e.contract_type.replace('_options','').toUpperCase()+'</td><td>'+fmt(e.strike_price)+'</td><td>'+e.kind+'</td><td>'+fmt(e.change_btc)+'</td><td>'" in HTML
+    assert "No strike crossed the descriptive unwind/rebuild thresholds, or comparison snapshots are unavailable.</td></tr>" in HTML

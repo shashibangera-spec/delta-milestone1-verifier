@@ -1089,7 +1089,7 @@ async function refreshOptionsOi(){
     '<td>'+(c?fmt(c.strike_price)+' · '+oi(c.oi_btc):'—')+'</td><td>'+(p?fmt(p.strike_price)+' · '+oi(p.oi_btc):'—')+'</td></tr>';
   }).join('')||'<tr><td colspan="6">No current expiry rows</td></tr>';
   document.getElementById('options-oi-events').innerHTML=(data.events||[]).map(e=>
-   '<tr><td>'+e.contract_type.replace('_options','').toUpperCase()+'</td><td>'+fmt(e.strike_price)+'</td><td>'+e.kind+'</td><td>'+fmt(e.change_btc)+'</td><td>'+(e.change_pct===null?'—':fmt(e.change_pct)+'%')+'</td></tr>'
+   '<tr><td>'+e.baseline+'</td><td>'+e.contract_type.replace('_options','').toUpperCase()+'</td><td>'+fmt(e.strike_price)+'</td><td>'+e.kind+'</td><td>'+fmt(e.change_btc)+'</td><td>'+(e.change_pct===null?'—':fmt(e.change_pct)+'%')+'</td></tr>'
   ).join('')||'<tr><td colspan="6">No strike crossed the descriptive unwind/rebuild thresholds, or comparison snapshots are unavailable.</td></tr>';
  }catch(e){
   status.textContent='Options OI unavailable: '+e.message;
