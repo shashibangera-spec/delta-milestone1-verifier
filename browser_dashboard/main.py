@@ -1440,7 +1440,13 @@ async function refreshNiftyOptions(){
  try{
   const r=await fetch('/api/nifty-options',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
   const d=await r.json(),m=d.metrics||{};
-  if(d.status!=='READY'){status.textContent=d.reason||'NIFTY options context unavailable';document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">NIFTY option-chain context unavailable · N/A</div>';return;}
+  if(d.status!=='READY'){
+   status.textContent=d.reason||'NIFTY options context unavailable';
+   document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">NIFTY option-chain context unavailable · N/A</div>';
+   document.getElementById('nifty-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);
+   document.getElementById('nifty-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','Not supplied',null,null,null,null,null,true);
+   return;
+  }
   const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
   renderNiftyExpirySummaries(d,m);
   const card=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
@@ -1454,7 +1460,7 @@ async function refreshNiftyOptions(){
   document.getElementById('nifty-options-chart').innerHTML=svg;
   const changes=d.changes||[];document.getElementById('nifty-options-changes').innerHTML=changes.map(x=>'<tr><td>'+escHtml(x.baseline)+'</td><td>'+escHtml(x.option_type)+'</td><td>'+n(x.strike_price)+'</td><td>'+n(x.change_in_oi)+'</td></tr>').join('')||'<tr><td colspan="4">No ≥5,000-lot change against available baselines</td></tr>';
   const b=d.baseline_status||{};status.textContent='Expiry '+d.expiry_date+' · Spot '+n(spot)+' · Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · ~30m '+(b['30m']?'available':'unavailable')+' · Session open '+(b.session_open?'available':'unavailable')+' · IV sample '+m.otm_call_iv_count+'/10 Calls, '+m.otm_put_iv_count+'/10 Puts';
- }catch(e){status.textContent='NIFTY options context unavailable: '+e.message;}
+ }catch(e){status.textContent='NIFTY options context unavailable: '+e.message;document.getElementById('nifty-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);document.getElementById('nifty-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','Not supplied',null,null,null,null,null,true);}
 }
 async function refreshNiftyOptionsSafe(){refreshNiftyOptions();}
 async function refreshNifty(){
@@ -1540,8 +1546,6 @@ async function refreshOptionsOi(){
    document.getElementById('btc-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','N/A',null,null,null,null,null,true);
     document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · IV Skew Unavailable'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
    document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
-   document.getElementById('btc-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);
-   document.getElementById('btc-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','N/A',null,null,null,null,null,true);
    return;
   }
   const times=data.snapshot_times||{};
