@@ -1,8 +1,10 @@
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+import json
 
 from options_oi.gamma_blast import (
     breakout_side, entry_decision, entry_window, fee_usd, net_mark_r,
-    candidate_strikes, oi_fuel, _mark_open_trade, europe_value_step,
+    candidate_strikes, oi_fuel, _mark_open_trade, europe_value_step, _json_dump,
 )
 from pathlib import Path
 
@@ -165,3 +167,10 @@ def test_database_constraints_enforce_one_trade_per_day_and_idempotency():
     assert "ON CONFLICT DO NOTHING" in module
     assert "create_order" not in module.lower()
     assert "place_order" not in module.lower()
+
+
+def test_decimal_evidence_is_json_serializable():
+    payload = json.loads(_json_dump({"prior_vah": Decimal("60100.00"),
+                                     "signal_ts": datetime(2026, 11, 29, 9, tzinfo=UTC)}))
+    assert payload["prior_vah"] == "60100.00"
+    assert payload["signal_ts"].startswith("2026-11-29T09:00:00")
