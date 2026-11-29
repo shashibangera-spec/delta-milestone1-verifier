@@ -27,12 +27,18 @@ def fetch_chain(session,expiry):
     if spot is None:raise RuntimeError("NSE response missing underlyingValue")
     return float(spot),data
 
+def _within_market_hours(local):
+    """NSE weekday collection window with a five-minute scheduler grace period."""
+    local_time = local.time().replace(tzinfo=None)
+    return local.weekday() < 5 and time(9,15) <= local_time <= time(15,35)
+
+
 def collect():
     url=os.environ.get("NIFTY_OPTIONS_DATABASE_URL")
     if not url:raise RuntimeError("NIFTY_OPTIONS_DATABASE_URL is required")
     now=datetime.now(timezone.utc); local=now.astimezone(IST)
-    if local.weekday()>=5 or not (time(9,15)<=local.time().replace(tzinfo=None)<=time(15,30)):
-        raise RuntimeError("Only NSE weekdays 09:15–15:30 IST are permitted")
+    if not _within_market_hours(local):
+        raise RuntimeError("Only NSE weekdays 09:15–15:35 IST are permitted")
     session=requests.Session(); session.headers.update(HEADERS)
     try:
         warm=session.get(BASE+"/option-chain",timeout=20); warm.raise_for_status()
