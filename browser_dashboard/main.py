@@ -1246,17 +1246,17 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 @media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){main{padding:12px}.grid{grid-template-columns:1fr 1fr}.metric{font-size:19px}.levels{grid-template-columns:1fr}}
  
-.context-chart-grid{display:grid;grid-template-columns:minmax(0,45fr) minmax(0,55fr);gap:14px;align-items:start;margin-top:14px}
+.context-chart-grid{display:grid;grid-template-columns:minmax(0,45fr) minmax(0,55fr);gap:14px;align-items:stretch;margin-top:14px}
 .context-chart-grid>.panel{min-width:0;margin-top:0}
 @media(max-width:1199px){.context-chart-grid{grid-template-columns:minmax(0,1fr)}}
-.ladder-card{overflow:hidden}.ladder-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.ladder-card{overflow:hidden;display:flex;flex-direction:column}.ladder-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
 .ladder-heading h2{margin:0 0 3px}.ladder-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .ladder-metric{min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#0e1723}
 .ladder-metric small{display:block;font-size:10px;letter-spacing:.07em;text-transform:uppercase}
 .ladder-metric strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}
 .ladder-metric .detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 .ladder-metric.cmp strong{color:var(--green)}.ladder-metric.above strong{color:var(--amber)}.ladder-metric.below strong{color:var(--cyan)}
-.ladder-plot{width:100%;min-width:0}.ladder-svg{display:block;width:100%;height:auto;overflow:visible}
+.ladder-plot{width:100%;min-width:0;flex:1;display:flex;flex-direction:column}.ladder-svg{display:block;width:100%;height:100%;min-height:320px;flex:1;overflow:visible}
 .ladder-svg text{font-family:Inter,ui-sans-serif,system-ui,sans-serif}.ladder-svg .lane-title{fill:var(--muted);font-size:13px;font-weight:700;letter-spacing:.04em}
 .ladder-svg .level-label{fill:var(--text);font-size:13px;font-weight:650}.ladder-svg .level-price{fill:var(--muted);font:12px ui-monospace,monospace}
 .ladder-svg .prior-line{stroke:#8394ad;stroke-width:1.2;stroke-dasharray:4 4;opacity:.8}.ladder-svg .dev-line{stroke:var(--cyan);stroke-width:1.3;stroke-dasharray:3 4;opacity:.9}
