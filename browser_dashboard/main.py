@@ -1229,6 +1229,17 @@ small,.muted{color:var(--muted)}.stamp{font:12px ui-monospace,monospace;color:va
 .options-kpi strong{display:block;margin-top:5px;font:600 18px ui-monospace,monospace;overflow-wrap:anywhere}
 .options-chart-wrap{border-top:1px solid var(--line);padding-top:14px;margin-top:8px}
 .options-chart-wrap h3{font-size:12px;color:var(--muted);letter-spacing:.06em}
+.oi-expiry-layout{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,2.4fr) minmax(150px,1fr);gap:12px;align-items:stretch;margin-top:10px}
+.oi-expiry-summary{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0b1420;display:flex;flex-direction:column;gap:8px}
+.oi-expiry-summary h4{font-size:11px;letter-spacing:.07em;color:var(--muted);margin:0;text-transform:uppercase}
+.oi-expiry-summary .expiry-date{font:650 15px ui-monospace,monospace;overflow-wrap:anywhere}
+.oi-expiry-summary dl{display:grid;grid-template-columns:1fr;gap:7px;margin:0}
+.oi-expiry-summary dl div{display:flex;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding-top:6px}
+.oi-expiry-summary dt{font-size:10px;color:var(--muted)}
+.oi-expiry-summary dd{margin:0;font:600 12px ui-monospace,monospace;text-align:right;overflow-wrap:anywhere}
+.oi-expiry-summary.next{border-style:dashed}
+.oi-expiry-layout .options-chart-wrap{margin:0;min-width:0}
+@media(max-width:1023px){.oi-expiry-layout{grid-template-columns:minmax(0,1fr)}.oi-expiry-summary{min-height:0}.oi-expiry-summary dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .oi-chart-svg{display:block;width:100%;height:auto;max-height:650px;overflow:visible}
 .oi-call-bar{fill:#58c7dc;opacity:.82}.oi-put-bar{fill:#ff7b86;opacity:.82}
 .oi-zero{stroke:var(--line);stroke-width:1}.oi-strike-label{fill:var(--text);font-size:10px}
@@ -1303,7 +1314,11 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="options-kpi"><small>Largest Call OI Wall</small><strong>N/A</strong></div><div class="options-kpi"><small>Largest Put OI Wall</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>OTM ±10 IV Skew</small><strong>N/A</strong></div>
  </div>
- <div class="options-chart-wrap"><h3>CALL VS PUT OPEN INTEREST BY STRIKE</h3><div id="nifty-options-chart"><div class="oi-chart-empty">Awaiting NIFTY option snapshots…</div></div><div class="sub">Mirrored Call / Put OI · dashed yellow line marks snapshot CMP · change badges ≥5,000 lots</div></div>
+ <div class="oi-expiry-layout" id="nifty-oi-expiry-layout">
+ <aside class="oi-expiry-summary" id="nifty-front-expiry-summary" aria-label="NIFTY active expiry summary"></aside>
+ <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3><div id="nifty-options-chart"><div class="oi-chart-empty">Awaiting NIFTY option snapshots…</div></div><div class="sub">Mirrored Call / Put OI · dashed yellow line marks snapshot CMP · change badges ≥5,000 lots</div></div>
+ <aside class="oi-expiry-summary next" id="nifty-next-expiry-summary" aria-label="NIFTY next expiry summary"></aside>
+</div>
  <div class="scroll"><table><thead><tr><th>Baseline</th><th>Option</th><th>Strike</th><th>Change in OI (lots)</th></tr></thead><tbody id="nifty-options-changes"><tr><td colspan="4">No comparable snapshot yet</td></tr></tbody></table></div>
 </section>
 </div>
@@ -1340,12 +1355,14 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="options-kpi"><small>Put GEX Wall</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>IV Skew · 25Δ Risk Reversal</small><strong>N/A</strong></div>
  </div>
- <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3>
-  <div id="options-oi-strike-chart" aria-live="polite"><div class="oi-chart-empty">Awaiting options snapshots…</div></div>
-  <div class="sub" id="options-oi-chart-subtitle">Front expiry · Call OI (green) and Put OI (red); dashed yellow line marks exact snapshot CMP.</div>
+ <div class="oi-expiry-layout" id="btc-oi-expiry-layout">
+  <aside class="oi-expiry-summary" id="btc-front-expiry-summary" aria-label="BTC active expiry summary"></aside>
+  <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3>
+   <div id="options-oi-strike-chart" aria-live="polite"><div class="oi-chart-empty">Awaiting options snapshots…</div></div>
+   <div class="sub" id="options-oi-chart-subtitle">Front expiry · Call OI (green) and Put OI (red); dashed yellow line marks exact snapshot CMP.</div>
+  </div>
+  <aside class="oi-expiry-summary next" id="btc-next-expiry-summary" aria-label="BTC next expiry summary"></aside>
  </div>
- <div class="scroll"><table><thead><tr><th>Expiry</th><th>Call OI (BTC)</th><th>Put OI (BTC)</th><th>Put / Call</th><th>Largest Call OI</th><th>Largest Put OI</th></tr></thead>
- <tbody id="options-oi-expiries"><tr><td colspan="6">Awaiting options snapshots…</td></tr></tbody></table></div>
  <div class="sub">PCR = put OI / call OI in the selected ATM ±6 strike window. Walls are highest observed OI in that same window. Missing comparison snapshots are not inferred.</div>
 </section>
 </div>
@@ -1398,6 +1415,26 @@ function selectMarket(market){
  document.getElementById('tab-nifty').classList.toggle('active',market==='nifty');
  if(market==='nifty')refreshNifty().catch(e=>{document.getElementById('nifty-developing-status').textContent='Nifty data unavailable: '+e.message});
 }
+function expirySummaryHtml(title,expiry,callOi,putOi,ratio,callWall,putWall,unavailable=false){
+ const value=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
+ const wall=v=>v&&v.strike_price!==undefined?value(v.strike_price)+' · '+value(v.oi_btc):'N/A';
+ return '<h4>'+escHtml(title)+'</h4><div class="expiry-date">'+escHtml(expiry||'N/A')+'</div><dl>'+
+  '<div><dt>Call OI</dt><dd>'+value(callOi)+'</dd></div>'+
+  '<div><dt>Put OI</dt><dd>'+value(putOi)+'</dd></div>'+
+  '<div><dt>Put / Call</dt><dd>'+value(ratio)+'</dd></div>'+
+  '<div><dt>Largest Call OI</dt><dd>'+wall(callWall)+'</dd></div>'+
+  '<div><dt>Largest Put OI</dt><dd>'+wall(putWall)+'</dd></div></dl>'+
+  (unavailable?'<div class="sub">Next-expiry rows are not included in this read-only payload.</div>':'');
+}
+function renderNiftyExpirySummaries(data,metrics){
+ const rows=data.strikes||[];
+ const calls=rows.reduce((sum,r)=>sum+(Number(r.call_oi)||0),0);
+ const puts=rows.reduce((sum,r)=>sum+(Number(r.put_oi)||0),0);
+ const cw=rows.reduce((best,r)=>!best||(Number(r.call_oi)||0)>(Number(best.call_oi)||0)?r:best,null);
+ const pw=rows.reduce((best,r)=>!best||(Number(r.put_oi)||0)>(Number(best.put_oi)||0)?r:best,null);
+ document.getElementById('nifty-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry',data.expiry_date,calls,puts,metrics.local_pcr,cw?{strike_price:cw.strike_price,oi_btc:cw.call_oi}:null,pw?{strike_price:pw.strike_price,oi_btc:pw.put_oi}:null);
+ document.getElementById('nifty-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','Not supplied',null,null,null,null,null,true);
+}
 async function refreshNiftyOptions(){
  const status=document.getElementById('nifty-options-status');
  try{
@@ -1405,6 +1442,7 @@ async function refreshNiftyOptions(){
   const d=await r.json(),m=d.metrics||{};
   if(d.status!=='READY'){status.textContent=d.reason||'NIFTY options context unavailable';document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">NIFTY option-chain context unavailable · N/A</div>';return;}
   const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
+  renderNiftyExpirySummaries(d,m);
   const card=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
   document.getElementById('nifty-options-kpis').innerHTML=card('Local Max Pain',n(m.max_pain))+card('Local OI PCR',n(m.local_pcr))+card('Largest Call OI Wall',n(m.call_oi_wall))+card('Largest Put OI Wall',n(m.put_oi_wall))+card('OTM ±10 IV Skew',m.otm_iv_skew==null?'N/A':(m.otm_iv_skew>0?'+':'')+n(m.otm_iv_skew)+' vol pts');
   const rows=d.strikes||[],spot=Number(d.spot_price),max=Math.max(1,...rows.flatMap(x=>[Number(x.call_oi)||0,Number(x.put_oi)||0]));
@@ -1498,12 +1536,20 @@ async function refreshOptionsOi(){
   const data=await response.json();
   if(data.status!=='READY'){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
-   document.getElementById('options-oi-expiries').innerHTML='<tr><td colspan="6">Unavailable</td></tr>';
+   document.getElementById('btc-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);
+   document.getElementById('btc-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','N/A',null,null,null,null,null,true);
     document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · IV Skew Unavailable'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
    document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
    return;
   }
   const times=data.snapshot_times||{};
+  const expiryRows=data.expiries||[];
+  const renderBtcExpiry=(id,title,row)=>{
+   const p=row&&row.pcr||{},c=row&&row.top_call_walls&&row.top_call_walls[0],q=row&&row.top_put_walls&&row.top_put_walls[0];
+   document.getElementById(id).innerHTML=expirySummaryHtml(title,row&&row.expiry_date,p.call_oi_btc,p.put_oi_btc,p.put_call_ratio,c,q,!row);
+  };
+  renderBtcExpiry('btc-front-expiry-summary','Active Expiry',expiryRows[0]);
+  renderBtcExpiry('btc-next-expiry-summary','Next Expiry',expiryRows[1]);
   const strikeContext=data.strike_context||{};
   const kpiValue=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
   const usd=value=>value===null||value===undefined?'N/A':'$'+fmt(value);
