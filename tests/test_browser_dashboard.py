@@ -726,3 +726,29 @@ def test_options_context_selects_nearest_active_expiry_only():
 
     assert context["expiry_code"] == "291126"
     assert [row["strike_price"] for row in context["strikes"]] == [110000, 100000, 90000]
+
+
+def test_rendered_dashboard_inline_script_passes_node_syntax_check():
+    """Compile the exact inline script returned by the dashboard HTML route."""
+    import re
+    import shutil
+    import subprocess
+
+    from browser_dashboard.main import HTML
+
+    match = re.search(r"<script>(.*?)</script>", HTML, re.DOTALL)
+    assert match is not None, "Dashboard HTML must contain its inline application script"
+    script = match.group(1)
+    node = shutil.which("node")
+    assert node is not None, "Node.js is required to validate the rendered dashboard JavaScript"
+    result = subprocess.run(
+        [node, "--check", "-"],
+        input=script,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "fetch('/api/overview'" in script
+    assert "strikeContext.iv_skew" in script
+    assert script.rstrip().endswith("});")
