@@ -1393,8 +1393,8 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  </div>
  <div class="sub" id="gamma-blast-active">Active Ticket Status · Loading…</div>
  <h3>RECENT SHADOW LOG</h3>
- <div class="scroll"><table><thead><tr><th>Expiry</th><th>Side</th><th>Contract</th><th>Status</th><th>Entry</th><th>Last Mark</th><th>Current / Peak R</th><th>Net R</th><th>Exit</th></tr></thead>
- <tbody id="gamma-blast-recent"><tr><td colspan="9">Loading shadow ledger…</td></tr></tbody></table></div>
+ <div class="scroll"><table><thead><tr><th>Expiry</th><th>Entry Time</th><th>Side</th><th>Contract</th><th>Status</th><th>Entry</th><th>Last Mark</th><th>Current / Peak R</th><th>Net R</th><th>Exit</th></tr></thead>
+ <tbody id="gamma-blast-recent"><tr><td colspan="10">Loading shadow ledger…</td></tr></tbody></table></div>
  <div class="sub">Fixed $1.00 premium debit (1R) before fees. Approximate taker fees + 18% GST are deducted in net R.</div>
 </section>
 <section class="panel section"><h2>Playbook v1.4 · SHADOW_V1_4 — active and recent shadow trades</h2>
@@ -1552,6 +1552,14 @@ async function refreshOptionsOi(){
   status.textContent='Options OI unavailable: '+e.message;
  }
 }
+function fmtGammaEntryTime(value){
+ if(!value)return '—';
+ const utc=new Date(value);
+ if(Number.isNaN(utc.getTime()))return '—';
+ const ist=new Date(utc.getTime()+330*60000);
+ const hhmm=d=>String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0');
+ return hhmm(ist)+' IST / '+hhmm(utc)+' UTC';
+}
 async function refreshGammaBlast(){
  const status=document.getElementById('gamma-blast-active');
  try{
@@ -1567,11 +1575,11 @@ async function refreshGammaBlast(){
    active.side+' '+active.symbol+' · '+active.status+' · mark '+n(active.last_mark_price)+' · current '+n(active.current_r)+'R · peak '+n(active.peak_r)+'R':
    (data.reason||'No active shadow ticket'))+' · '+(data.notice||'SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS');
   document.getElementById('gamma-blast-recent').innerHTML=(data.recent||[]).map(t=>
-   '<tr><td>'+t.expiry_date+'</td><td>'+t.side+'</td><td>'+t.symbol+'</td><td>'+t.status+'</td>'+
+   '<tr><td>'+t.expiry_date+'</td><td>'+fmtGammaEntryTime(t.entry_ts||t.entry_candle_ts)+'</td><td>'+t.side+'</td><td>'+t.symbol+'</td><td>'+t.status+'</td>'+
    '<td>'+n(t.entry_price)+'</td><td>'+n(t.last_mark_price)+'</td>'+
    '<td>'+n(t.current_r)+'R / '+n(t.peak_r)+'R</td><td>'+n(t.realized_net_r)+'R</td>'+
    '<td>'+(t.exit_reason||'—')+'</td></tr>'
-  ).join('')||'<tr><td colspan="9">No shadow trades logged yet</td></tr>';
+  ).join('')||'<tr><td colspan="10">No shadow trades logged yet</td></tr>';
  }catch(e){status.textContent='Gamma Blast shadow ledger unavailable: '+e.message+' · SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS';}
 }
 async function refresh(){
