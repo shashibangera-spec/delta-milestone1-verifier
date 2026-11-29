@@ -994,7 +994,7 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
     assert script_match, "Dashboard inline script must exist"
     script=script_match.group(1)
     start=script.index("function escHtml(value){")
-    end=script.index("\\n}",start)+2
+    end=script.index("\n}",start)+2
     helper=script[start:end]
     result=subprocess.run(
         [node,"-e",helper+";process.stdout.write(escHtml('<img src=x onerror=alert(1)>'))"],
