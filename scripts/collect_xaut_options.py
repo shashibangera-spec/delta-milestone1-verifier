@@ -14,7 +14,7 @@ import psycopg
 
 URL = ("https://api.india.delta.exchange/v2/tickers"
        "?contract_types=call_options,put_options&underlying_asset_symbols=XAUT")
-SYMBOL = re.compile(r"^(?P<side>[CP])-XAUT-(?P<strike>\\d+(?:\\.\\d+)?)-(?P<expiry>\\d{6})$")
+SYMBOL = re.compile(r"^(?P<side>[CP])-XAUT-(?P<strike>\d+(?:\.\d+)?)-(?P<expiry>\d{6})$")
 CONTRACT_VALUE_XAUT = 0.001
 
 def _num(value):
