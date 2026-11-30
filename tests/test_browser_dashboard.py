@@ -1097,7 +1097,7 @@ def test_open_interest_svg_resizes_viewbox_to_center_column_without_scaling_text
     assert "svg.dataset.oiBaseWidth=String(baseWidth)" in HTML
     assert "observeOiChart(document.getElementById('options-oi-strike-chart'))" in HTML
     assert "observeOiChart(document.getElementById('nifty-options-chart'))" in HTML
-    assert "data-oibase" in HTML.lower()
+    assert "setAttribute('data-'+key.toLowerCase()" in HTML
     assert "svg.setAttribute('preserveAspectRatio','none')" in HTML
 
 
