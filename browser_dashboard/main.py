@@ -77,6 +77,40 @@ def _json(value):
     return value
 
 
+def _as_utc_datetime(value):
+    if value is None:
+        return None
+    if hasattr(value, 'to_pydatetime'):
+        value = value.to_pydatetime()
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _choose_nifty_canonical_cmp(yahoo_close, yahoo_timestamp, nse_spot, nse_timestamp, now):
+    """Prefer a fresh current-session NSE underlyingValue over completed Yahoo bars."""
+    from zoneinfo import ZoneInfo
+    yahoo_ts = _as_utc_datetime(yahoo_timestamp)
+    nse_ts = _as_utc_datetime(nse_timestamp)
+    local_now = now.astimezone(ZoneInfo('Asia/Kolkata'))
+    local_nse = nse_ts.astimezone(ZoneInfo('Asia/Kolkata')) if nse_ts else None
+    local_minutes = (local_nse.hour * 60 + local_nse.minute) if local_nse else -1
+    in_today_session = bool(
+        local_nse and local_nse.date() == local_now.date()
+        and 9 * 60 + 15 <= local_minutes <= 15 * 60 + 35
+        and nse_ts <= now
+    )
+    yahoo_close_ts = yahoo_ts + timedelta(minutes=15) if yahoo_ts else None
+    nse_is_newer = bool(nse_ts and (yahoo_close_ts is None or nse_ts > yahoo_close_ts))
+    if nse_spot is not None and nse_ts is not None and (nse_is_newer or in_today_session):
+        return {'close': float(nse_spot), 'timestamp': nse_ts, 'source': 'NSE', 'source_label': 'NSE live spot'}
+    return {
+        'close': None if yahoo_close is None else float(yahoo_close),
+        'timestamp': yahoo_ts,
+        'source': 'YAHOO' if yahoo_close is not None else 'UNAVAILABLE',
+        'source_label': 'Yahoo Finance completed 15m candle' if yahoo_close is not None else 'Spot unavailable',
+    }
+
 def _validated_database_url(env_name, expected_host):
     url = os.environ.get(env_name, "")
     parsed = urlparse(url)
@@ -730,6 +764,21 @@ def load_nifty_overview():
         prefix.append(bar)
     developing = calculate_profile(prefix) if prefix else None
     latest = frame.iloc[-1] if not frame.empty else None
+    yahoo_close = None if latest is None else float(latest["close"])
+    yahoo_timestamp = None if latest is None else latest["timestamp"].to_pydatetime()
+    with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as source_conn:
+        with source_conn.cursor() as source_cur:
+            source_cur.execute("""SELECT snapshot_ts,spot_price
+                                  FROM options_oi.nifty_chain_snapshots
+                                  WHERE spot_price IS NOT NULL
+                                  ORDER BY snapshot_ts DESC LIMIT 1""")
+            nse_spot_row = source_cur.fetchone()
+    canonical_cmp = _choose_nifty_canonical_cmp(
+        yahoo_close, yahoo_timestamp,
+        nse_spot_row["spot_price"] if nse_spot_row else None,
+        nse_spot_row["snapshot_ts"] if nse_spot_row else None,
+        now,
+    )
     with _connect() as conn:
         with conn.cursor() as cur:
             cur.execute("""SELECT session_date,vah,poc,val,session_high,session_low,session_close,
@@ -760,7 +809,7 @@ def load_nifty_overview():
                 float(prior["val"]) if prior and prior.get("val") is not None else None)}
     nifty_ladder = _build_value_ladder_model(
         "NIFTY 50 SPOT",
-        None if latest is None else latest["close"],
+        canonical_cmp["close"],
         {"vah": prior.get("vah") if prior else None,
          "poc": prior.get("poc") if prior else None,
          "val": prior.get("val") if prior else None},
@@ -769,8 +818,8 @@ def load_nifty_overview():
          "val": developing.get("val") if developing else None},
         len(prefix),
     )
-    return _json({"value_ladder":nifty_ladder,"as_of_utc":now,"latest_price":None if latest is None else {
-        "close":float(latest["close"]),"timestamp":latest["timestamp"].to_pydatetime()},
+    return _json({"value_ladder":nifty_ladder,"as_of_utc":now,"latest_price":None if canonical_cmp["close"] is None else {
+        **canonical_cmp},
         "prior":prior,"developing":None if developing is None else {
         "dvah":developing["vah"],"dpoc":developing["poc"],"dval":developing["val"],"status":"READY"},
         "progress":f"{len(prefix)}/13","diagnostics":diagnostics,
@@ -1534,7 +1583,7 @@ async function refreshNifty(){
  const r=await fetch('/api/nifty-overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
  const d=await r.json(),p=d.prior||{},v=d.developing||{},cr=d.current_range||{},pr=d.prior_range||{},px=d.latest_price||{}; renderValueLadder('nifty',d.value_ladder);
  document.getElementById('nifty-price').textContent=fmt(px.close);
- document.getElementById('nifty-price-time').textContent=px.timestamp?'Completed 15m candle · '+new Date(px.timestamp).toISOString().slice(0,16)+' UTC':'No completed Yahoo candle';
+ document.getElementById('nifty-price-time').textContent=px.timestamp?(px.source_label||'Spot')+' · '+new Date(px.timestamp).toISOString().slice(0,16)+' UTC':'No current spot available';
  document.getElementById('nifty-session-date').textContent=p.session_date?'Session '+p.session_date:'No persisted completed session';
  document.getElementById('nifty-close-location').textContent=p.close_location||'—';
  document.getElementById('nifty-migration').textContent=p.value_migration||'—';

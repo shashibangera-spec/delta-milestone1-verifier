@@ -6,9 +6,11 @@ import signal
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, time as wall_time
+from zoneinfo import ZoneInfo
 
 from options_oi_tracker import collect_options_snapshot
+from scripts.collect_nifty_options import collect as collect_nifty_options
 
 import psycopg
 from psycopg.rows import dict_row
@@ -36,6 +38,9 @@ EXPECTED_BASELINE_MAX_UTC = datetime(2026, 11, 17, 0, 0, tzinfo=timezone.utc)
 EXPECTED_PRICE_BASELINE_CHECKSUM = "34bd6fcf72967e1338ed0d1b174042c4"
 EXPECTED_OI_BASELINE_CHECKSUM = "dfe391968a55d970170c7ed7af6c7bbd"
 EXPECTED_NEON_BRANCH_ID = "br-lingering-grass-ao07mgrx"
+NIFTY_IST = ZoneInfo("Asia/Kolkata")
+NIFTY_COLLECTION_TIMES_IST = ((9,16),(9,46),(10,16),(10,46),(11,16),(11,46),(12,16),(12,46),(13,16),(13,46),(14,16),(14,46),(15,16),(15,31))
+NIFTY_COLLECTION_CATCHUP_SECONDS = 300
 STOP = False
 
 def log(event, **fields):
@@ -359,6 +364,40 @@ def collect_options_safely(database_url, collector=None):
         return False
 
 
+def nifty_collection_slots_for_date(day):
+    if day.weekday() >= 5:
+        return []
+    return [datetime.combine(day, wall_time(hour, minute), tzinfo=NIFTY_IST).astimezone(timezone.utc)
+            for hour, minute in NIFTY_COLLECTION_TIMES_IST]
+
+def next_nifty_collection_wake(now):
+    now = now.astimezone(timezone.utc)
+    for offset in range(8):
+        day = (now + timedelta(days=offset)).astimezone(NIFTY_IST).date()
+        for slot in nifty_collection_slots_for_date(day):
+            if slot > now:
+                return slot
+    raise RuntimeError('Unable to calculate next NIFTY collection slot')
+
+def latest_due_nifty_collection_slot(now, grace_seconds=NIFTY_COLLECTION_CATCHUP_SECONDS):
+    now = now.astimezone(timezone.utc)
+    day = now.astimezone(NIFTY_IST).date()
+    due = [slot for slot in nifty_collection_slots_for_date(day) if slot <= now]
+    if not due:
+        return None
+    slot = due[-1]
+    return slot if 0 <= (now - slot).total_seconds() <= grace_seconds else None
+
+def collect_nifty_safely(database_url, scheduled_at, collector=None):
+    try:
+        run = collector or collect_nifty_options
+        result = run(database_url=database_url, snapshot_at=scheduled_at)
+        log('nifty_options_snapshot_saved', scheduled_slot_utc=scheduled_at, **(result or {}))
+        return True
+    except Exception as exc:
+        log('nifty_options_collection_error', scheduled_slot_utc=scheduled_at, error=str(exc)[:1000])
+        return False
+
 def next_scheduled_wake(now):
     """Return the next strictly-future UTC :02 or :32 half-hour wake."""
     now = now.astimezone(timezone.utc)
@@ -434,10 +473,12 @@ def main():
         expected_baseline={"PRICE": EXPECTED_PRICE_ROWS, "OI": EXPECTED_OI_ROWS,
                            "amt_30m_features": EXPECTED_FEATURE_ROWS},
         baseline_max_utc=baseline["baseline_max"], schedule_utc=":02/:32",
+        nifty_schedule_ist=[f"{hour:02d}:{minute:02d}" for hour, minute in NIFTY_COLLECTION_TIMES_IST],
         retry_seconds=RETRY_SECONDS, max_retry_seconds=MAX_RETRY_SECONDS,
         finalization_grace_seconds=FINALIZATION_GRACE_SECONDS)
 
     first_write_verified = False
+    last_nifty_slot = None
     while not STOP:
         cycle_started = datetime.now(timezone.utc)
         expected_slot = expected_latest_candle_open(cycle_started)
@@ -485,10 +526,20 @@ def main():
         wake_at = next_scheduled_wake(datetime.now(timezone.utc))
         log("collector_sleeping_until", next_wake_utc=wake_at.isoformat())
         while not STOP:
-            remaining = (wake_at - datetime.now(timezone.utc)).total_seconds()
+            current_time = datetime.now(timezone.utc)
+            due_nifty_slot = latest_due_nifty_collection_slot(current_time)
+            if due_nifty_slot is not None and due_nifty_slot != last_nifty_slot:
+                if collect_nifty_safely(DATABASE_URL, due_nifty_slot):
+                    last_nifty_slot = due_nifty_slot
+                else:
+                    time.sleep(RETRY_SECONDS)
+                continue
+            remaining = (wake_at - current_time).total_seconds()
             if remaining <= 0:
                 break
-            time.sleep(min(1, remaining))
+            next_nifty_wake = next_nifty_collection_wake(current_time)
+            sleep_until = min(wake_at, next_nifty_wake)
+            time.sleep(min(1, max(0.05, (sleep_until - current_time).total_seconds())))
 
     log("collector_stopped", first_write_verified=first_write_verified)
 

@@ -42,8 +42,10 @@ the collector uses the dedicated `NIFTY_OPTIONS_DATABASE_URL` secret.
 
 Expiry settlement is 15:30 IST (10:00 UTC). The collector removes rows where
 `expiry_ts < snapshot_ts - interval '24 hours'` in the save transaction.
-The workflow schedule is weekdays at 09:15, 09:45, …, 15:15 and 15:30 IST.
-The manual dispatch is guarded by the same NSE market-hours check.
+The 24/7 Railway collector schedules the weekday NSE collection slots at
+09:16, 09:46, 10:16, 10:46, 11:16, 11:46, 12:16, 12:46, 13:16, 13:46,
+14:16, 14:46, 15:16, and 15:31 IST. The GitHub Actions workflow is retained
+as a manual `workflow_dispatch` fallback and uses the same NSE market-hours guard.
 
 Dashboard metrics (local max pain, PCR, OI walls, OTM ±10 IV skew) are
 descriptive chain summaries, not directional or execution signals.
@@ -81,3 +83,11 @@ read-only `SOURCE_DATABASE_URL`. The feature is strictly shadow-only:
 `$0` real capital and no live orders.
 
 No-trade evaluation outcomes are also idempotently recorded in the same ledger with status `NO_TRADE`; they do not consume the daily trade cap. A partial unique index limits `OPEN`/`CLOSED` trades to one per expiry date, while the unique entry candle key prevents duplicate evaluations.
+
+
+The NIFTY overview reads the latest non-null NSE `spot_price` through the
+existing read-only `SOURCE_DATABASE_URL`. A current-session NSE observation
+is the canonical CMP for the Value Ladder and Latest NIFTY 50 Spot card;
+otherwise the latest completed Yahoo Finance 15-minute close is used. The
+selected source and observation timestamp are included in the overview
+payload. No schema or migration change is required.

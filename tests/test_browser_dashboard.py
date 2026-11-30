@@ -1177,3 +1177,60 @@ def test_open_interest_svg_labels_keep_readable_bold_font_sizes():
     assert ".oi-chart-svg .oi-cmp-text{font-size:14px!important;font-weight:850!important}" in HTML
     assert "rect.setAttribute('width','84')" in HTML
     assert "cmp.setAttribute('width','110')" in HTML
+
+
+
+def test_nifty_canonical_cmp_prefers_current_session_nse_underlying_value():
+    from zoneinfo import ZoneInfo
+    from browser_dashboard.main import _choose_nifty_canonical_cmp
+
+    ist = ZoneInfo("Asia/Kolkata")
+    now = datetime(2026, 11, 30, 10, 5, tzinfo=ist).astimezone(timezone.utc)
+    yahoo_ts = datetime(2026, 11, 30, 9, 30, tzinfo=ist)
+    nse_ts = datetime(2026, 11, 30, 9, 46, tzinfo=ist)
+    result = _choose_nifty_canonical_cmp(25850.0, yahoo_ts, 25912.5, nse_ts, now)
+
+    assert result["close"] == 25912.5
+    assert result["source"] == "NSE"
+    assert result["source_label"] == "NSE live spot"
+    assert result["timestamp"] == nse_ts.astimezone(timezone.utc)
+
+
+def test_nifty_canonical_cmp_falls_back_to_yahoo_when_latest_nse_snapshot_is_from_prior_session():
+    from zoneinfo import ZoneInfo
+    from browser_dashboard.main import _choose_nifty_canonical_cmp
+
+    ist = ZoneInfo("Asia/Kolkata")
+    now = datetime(2026, 11, 30, 14, 30, tzinfo=ist).astimezone(timezone.utc)
+    yahoo_ts = datetime(2026, 11, 30, 14, 0, tzinfo=ist)
+    nse_ts = datetime(2026, 11, 27, 15, 30, tzinfo=ist)
+    result = _choose_nifty_canonical_cmp(25920.0, yahoo_ts, 25880.0, nse_ts, now)
+
+    assert result["close"] == 25920.0
+    assert result["source"] == "YAHOO"
+    assert result["source_label"] == "Yahoo Finance completed 15m candle"
+
+
+def test_nifty_canonical_cmp_uses_newer_nse_timestamp_even_outside_today_session():
+    from zoneinfo import ZoneInfo
+    from browser_dashboard.main import _choose_nifty_canonical_cmp
+
+    ist = ZoneInfo("Asia/Kolkata")
+    now = datetime(2026, 12, 1, 8, 0, tzinfo=ist).astimezone(timezone.utc)
+    yahoo_ts = datetime(2026, 11, 30, 15, 0, tzinfo=ist)
+    nse_ts = datetime(2026, 11, 30, 15, 30, tzinfo=ist)
+    result = _choose_nifty_canonical_cmp(25920.0, yahoo_ts, 25950.0, nse_ts, now)
+
+    assert result["close"] == 25950.0
+    assert result["source"] == "NSE"
+
+
+def test_nifty_overview_uses_one_nse_or_yahoo_cmp_for_ladder_and_latest_price_card():
+    import inspect
+    from browser_dashboard.main import load_nifty_overview, HTML
+
+    source = inspect.getsource(load_nifty_overview)
+    assert "FROM options_oi.nifty_chain_snapshots" in source
+    assert 'canonical_cmp["close"]' in source
+    assert "**canonical_cmp" in source
+    assert "px.source_label" in HTML

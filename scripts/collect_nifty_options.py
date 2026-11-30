@@ -33,10 +33,13 @@ def _within_market_hours(local):
     return local.weekday() < 5 and time(9,15) <= local_time <= time(15,35)
 
 
-def collect():
-    url=os.environ.get("NIFTY_OPTIONS_DATABASE_URL")
-    if not url:raise RuntimeError("NIFTY_OPTIONS_DATABASE_URL is required")
+def collect(database_url=None, snapshot_at=None):
+    url=database_url or os.environ.get("NIFTY_OPTIONS_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if not url:raise RuntimeError("NIFTY_OPTIONS_DATABASE_URL or DATABASE_URL is required")
     now=datetime.now(timezone.utc); local=now.astimezone(IST)
+    snapshot_ts=snapshot_at or now
+    if snapshot_ts.tzinfo is None: raise ValueError("snapshot_at must be timezone-aware")
+    snapshot_ts=snapshot_ts.astimezone(timezone.utc)
     if not _within_market_hours(local):
         raise RuntimeError("Only NSE weekdays 09:15–15:35 IST are permitted")
     session=requests.Session(); session.headers.update(HEADERS)
@@ -62,7 +65,7 @@ def collect():
                 for side in ("CE","PE"):
                     q=item.get(side)
                     if not isinstance(q,dict):continue
-                    rows.append((now,expiry,strike,side,int(q.get("openInterest") or 0),
+                    rows.append((snapshot_ts,expiry,strike,side,int(q.get("openInterest") or 0),
                       int(q.get("changeinOpenInterest") or 0),
                       float(q["impliedVolatility"]) if q.get("impliedVolatility") is not None else None,
                       float(q["lastPrice"]) if q.get("lastPrice") is not None else None,
@@ -80,7 +83,7 @@ def collect():
                 total_traded_volume=EXCLUDED.total_traded_volume,spot_price=EXCLUDED.spot_price,
                 expiry_ts=EXCLUDED.expiry_ts""",rows)
                 cur.execute("DELETE FROM options_oi.nifty_chain_snapshots WHERE expiry_ts < %s - INTERVAL '24 hours'",(now,))
-        print(f"Saved {len(rows)} NIFTY option rows; spot={spot}; snapshot={now.isoformat()}")
+        print(f"Saved {len(rows)} NIFTY option rows; spot={spot}; snapshot={snapshot_ts.isoformat()}")
     finally:session.close()
 
 if __name__=="__main__":collect()
