@@ -1789,8 +1789,8 @@ async function refreshXautOptions(){
   const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
   const card=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
   document.getElementById('xaut-options-kpis').innerHTML=
-   card('Max Pain',n(m.max_pain))+card('OI PCR',n(m.pcr))+card('Call GEX Wall',n(m.call_gex_wall))+
-   card('Put GEX Wall',n(m.put_gex_wall))+card('IV Skew',m.iv_skew==null?'N/A':(m.iv_skew>0?'+':'')+n(m.iv_skew)+' vol pts');
+   card('Window Max Pain',n(m.max_pain))+card('OI PCR · Window',n(m.pcr))+card('Call GEX Wall · Window',n(m.call_gex_wall))+
+   card('Put GEX Wall · Window',n(m.put_gex_wall))+card('OTM IV Skew · Avg',m.iv_skew==null?'N/A':(m.iv_skew>0?'+':'')+n(m.iv_skew)+' vol pts');
   const rows=(d.strikes||[]).filter(x=>String(x.expiry_date)===String(m.expiry_date)).sort((a,b)=>b.strike_price-a.strike_price);
   if(!rows.length){document.getElementById('xaut-options-chart').innerHTML='<div class="oi-chart-empty">No active expiry strike rows</div>';return;}
   const max=Math.max(1,...rows.flatMap(x=>[x.call_oi,x.put_oi].map(v=>Number(v)||0)));
