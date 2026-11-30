@@ -527,7 +527,6 @@ def main():
                     # Options uses a separate connection and transaction. Any API,
                     # parsing, permission, or insert failure is logged and isolated.
                     collect_options_safely(DATABASE_URL)
-                    collect_xaut_safely(DATABASE_URL)
                     break
                 log("scheduled_candle_pair_not_ready", attempt=attempt,
                     expected_candle_open_utc=datetime.fromtimestamp(
@@ -546,6 +545,9 @@ def main():
 
         if STOP:
             break
+        # XAUT has its own fetch/DB path and runs on every scheduled 30m cycle,
+        # even when BTC pair validation or the BTC API has failed.
+        collect_xaut_safely(DATABASE_URL)
         wake_at = next_scheduled_wake(datetime.now(timezone.utc))
         log("collector_sleeping_until", next_wake_utc=wake_at.isoformat())
         while not STOP:
