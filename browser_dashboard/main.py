@@ -1544,7 +1544,7 @@ function resizeOiChart(container){
  const svg=container.querySelector('.oi-chart-svg'),width=Math.floor(container.clientWidth);
  if(!svg||width<1)return;
  const baseWidth=Number(svg.dataset.oiBaseWidth||1000),ratio=width/baseWidth;
- const vb=(svg.getAttribute('viewBox')||'0 0 1000 320').split(/\\s+/),height=Number(vb[3])||320;
+ const vb=(svg.getAttribute('viewBox')||'0 0 1000 320').split(/\s+/),height=Number(vb[3])||320;
  svg.dataset.oiBaseWidth=String(baseWidth);
  svg.querySelectorAll('[x],[x1],[x2],[width]').forEach(el=>{
   for(const attr of ['x','x1','x2','width']){
