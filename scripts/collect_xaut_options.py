@@ -49,7 +49,7 @@ def select_rows(rows,spot,snapshot_ts):
     spot=float(spot)
     if not math.isfinite(spot) or spot<=0: raise ValueError("XAUT spot must be positive")
     normalized=[normalize(r) for r in rows]
-    expiries=sorted({r["expiry_ts"] for r in normalized if r["expiry_ts"]>snapshot_ts})[:2]
+    expiries=sorted({r["expiry_ts"] for r in normalized if r["expiry_date"]>snapshot_ts.date()})[:2]
     selected=[]
     for expiry in expiries:
         chain=[r for r in normalized if r["expiry_ts"]==expiry]

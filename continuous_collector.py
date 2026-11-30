@@ -370,6 +370,7 @@ def collect_options_safely(database_url, collector=None):
 def collect_xaut_safely(database_url, candle_collector=None, options_collector=None):
     """Run XAUT observation writes independently; never gate BTC integrity or options logic."""
     ok = True
+    log("xaut_collection_started", utc=datetime.now(timezone.utc).isoformat())
     try:
         run = candle_collector or collect_xaut_candles
         result = run(database_url=database_url)
