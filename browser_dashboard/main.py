@@ -1375,8 +1375,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3><div id="nifty-options-chart"><div class="oi-chart-empty">Awaiting NIFTY option snapshots…</div></div><div class="sub">Mirrored Call / Put OI · dashed yellow line marks snapshot CMP · change badges ≥5,000 lots</div></div>
  <aside class="oi-expiry-summary next" id="nifty-next-expiry-summary" aria-label="NIFTY next expiry summary"></aside>
 </div>
- <div class="scroll"><table><thead><tr><th>Baseline</th><th>Option</th><th>Strike</th><th>Change in OI (lots)</th></tr></thead><tbody id="nifty-options-changes"><tr><td colspan="4">No comparable snapshot yet</td></tr></tbody></table></div>
-</section>
+ </section>
 </div>
 <section class="grid">
 <div class="panel"><h2>Latest NIFTY 50 Spot</h2><div class="metric" id="nifty-price">—</div><div class="sub" id="nifty-price-time">Completed 15m Yahoo candle</div></div>
@@ -1384,8 +1383,6 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <div class="panel"><h2>Value Migration</h2><div class="metric" id="nifty-migration">—</div><div class="sub">Prior completed auction</div></div>
 <div class="panel"><h2>Range Structure</h2><div class="metric" id="nifty-range-structure">—</div><div class="sub">Compared with previous completed session</div></div>
 </section>
-<section class="panel section"><h2>Prior Completed Session · VAH / POC / VAL</h2><div class="levels"><div class="level"><small>VAH</small><b id="nifty-vah">—</b></div><div class="level"><small>POC</small><b id="nifty-poc">—</b></div><div class="level"><small>VAL</small><b id="nifty-val">—</b></div></div></section>
-<section class="panel section"><h2>Live Developing Value · <span id="nifty-progress">0/13</span> completed brackets</h2><div class="levels"><div class="level"><small>dVAH</small><b id="nifty-dvah">—</b></div><div class="level"><small>dPOC</small><b id="nifty-dpoc">—</b></div><div class="level"><div><small>dVAL</small><b id="nifty-dval">—</b></div></div></div><div class="sub" id="nifty-developing-status">Completed 15m Yahoo candles only.</div></section>
 <section class="panel section"><h2>Live Intraday Range vs. Prior Day</h2><div class="levels"><div class="level"><small>Current High</small><b id="nifty-current-high">—</b></div><div class="level"><small>Current Low</small><b id="nifty-current-low">—</b></div><div class="level"><small>Prior Range</small><b id="nifty-prior-range">—</b></div></div><div class="sub" id="nifty-range-status">Read-only completed 15m Yahoo range comparison.</div><div class="sub" id="nifty-range-classification">Live range structure: —</div><div class="sub structure-status" id="nifty-prior-structure-status">Prior structure: —</div></section>
 <section class="panel section"><h2>NSE INTRADAY VALUE PROGRESSION (IST)</h2>
 <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
@@ -1480,7 +1477,7 @@ function expirySummaryHtml(title,expiry,callOi,putOi,ratio,callWall,putWall,unav
   '<div><dt>Put / Call</dt><dd>'+value(ratio)+'</dd></div>'+
   '<div><dt>Largest Call OI</dt><dd>'+wall(callWall)+'</dd></div>'+
   '<div><dt>Largest Put OI</dt><dd>'+wall(putWall)+'</dd></div></dl>'+
-  (unavailable?'<div class="sub">Next-expiry rows are not included in this read-only payload.</div>':'');
+  (unavailable?'<div class="sub">Next-expiry summary unavailable in this snapshot.</div>':'');
 }
 function renderNiftyExpirySummaries(data,metrics){
  const rows=data.strikes||[];
@@ -1489,12 +1486,16 @@ function renderNiftyExpirySummaries(data,metrics){
  const cw=rows.reduce((best,r)=>!best||(Number(r.call_oi)||0)>(Number(best.call_oi)||0)?r:best,null);
  const pw=rows.reduce((best,r)=>!best||(Number(r.put_oi)||0)>(Number(best.put_oi)||0)?r:best,null);
  document.getElementById('nifty-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry',data.expiry_date,calls,puts,metrics.local_pcr,cw?{strike_price:cw.strike_price,oi_btc:cw.call_oi}:null,pw?{strike_price:pw.strike_price,oi_btc:pw.put_oi}:null);
- document.getElementById('nifty-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','Not supplied',null,null,null,null,null,true);
+ const next=data.next_expiry;
+ document.getElementById('nifty-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry',
+  next&&next.expiry_date,next&&next.total_call_oi,next&&next.total_put_oi,next&&next.pcr,
+  next?{strike_price:next.largest_call_strike,oi_btc:next.largest_call_oi}:null,
+  next?{strike_price:next.largest_put_strike,oi_btc:next.largest_put_oi}:null,!next);
 }
 async function refreshNiftyOptions(){
  const status=document.getElementById('nifty-options-status');
  try{
-  const r=await fetch('/api/nifty-options',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
+  const r=await fetch('/api/nifty-options-oi',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
   const d=await r.json(),m=d.metrics||{};
   if(d.status!=='READY'){
    status.textContent=d.reason||'NIFTY options context unavailable';
@@ -1509,13 +1510,21 @@ async function refreshNiftyOptions(){
   document.getElementById('nifty-options-kpis').innerHTML=card('Local Max Pain',n(m.max_pain))+card('Local OI PCR',n(m.local_pcr))+card('Largest Call OI Wall',n(m.call_oi_wall))+card('Largest Put OI Wall',n(m.put_oi_wall))+card('OTM ±10 IV Skew',m.otm_iv_skew==null?'N/A':(m.otm_iv_skew>0?'+':'')+n(m.otm_iv_skew)+' vol pts');
   const rows=d.strikes||[],spot=Number(d.spot_price),max=Math.max(1,...rows.flatMap(x=>[Number(x.call_oi)||0,Number(x.put_oi)||0]));
   if(!rows.length){document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">No strike rows</div>';return;}
-  const top=24,rowH=27,height=top+rows.length*rowH+12;let svg='<svg class="oi-chart-svg" viewBox="0 0 1000 '+height+'" role="img" aria-label="NIFTY Call and Put open interest by strike"><line class="oi-zero" x1="500" y1="18" x2="500" y2="'+(height-8)+'"/>';
-  rows.slice().sort((a,b)=>Number(b.strike_price)-Number(a.strike_price)).forEach((x,i)=>{const y=top+i*rowH+4,c=Number(x.call_oi)||0,p=Number(x.put_oi)||0,cw=c/max*330,pw=p/max*330;svg+='<rect class="oi-call-bar" x="500" y="'+y+'" width="'+cw.toFixed(1)+'" height="17" rx="3"/><rect class="oi-put-bar" x="'+(500-pw).toFixed(1)+'" y="'+y+'" width="'+pw.toFixed(1)+'" height="17" rx="3"/><text class="oi-strike-label" x="500" y="'+(y-2)+'" text-anchor="middle">'+n(x.strike_price)+'</text>';});
+  const changes=d.changes||[],baseline=changes.some(x=>x.baseline==='30m')?'30m':'session_open';
+  const changeMap=new Map(changes.filter(x=>x.baseline===baseline&&Math.abs(Number(x.change_in_oi)||0)>=5000)
+   .map(x=>[String(x.option_type)+':'+Number(x.strike_price),Number(x.change_in_oi)]));
+  const top=24,rowH=27,height=top+rows.length*rowH+12;let svg='<svg class="oi-chart-svg" viewBox="0 0 1000 '+height+'" role="img" aria-label="NIFTY Call and Put open interest by strike with significant 30-minute change badges"><line class="oi-zero" x1="500" y1="18" x2="500" y2="'+(height-8)+'"/>';
+  rows.slice().sort((a,b)=>Number(b.strike_price)-Number(a.strike_price)).forEach((x,i)=>{const y=top+i*rowH+4,c=Number(x.call_oi)||0,p=Number(x.put_oi)||0,cw=c/max*330,pw=p/max*330;svg+='<rect class="oi-call-bar" x="500" y="'+y+'" width="'+cw.toFixed(1)+'" height="17" rx="3"/><rect class="oi-put-bar" x="'+(500-pw).toFixed(1)+'" y="'+y+'" width="'+pw.toFixed(1)+'" height="17" rx="3"/><text class="oi-strike-label" x="500" y="'+(y-2)+'" text-anchor="middle">'+n(x.strike_price)+'</text>';
+   for(const side of ['CE','PE']){const delta=changeMap.get(side+':'+Number(x.strike_price));if(delta===undefined)continue;
+    const badge=(delta>0?'+':'')+n(delta)+' lots',isCall=side==='CE',bx=isCall?Math.max(504,Math.min(904,500+cw+6)):Math.max(2,Math.min(410,500-pw-96)),pillClass=isCall?'call':'put';
+    svg+='<rect class="oi-change-pill '+pillClass+'" x="'+bx.toFixed(1)+'" y="'+(y-1)+'" width="92" height="19" rx="8"/><text class="oi-change-text '+pillClass+'" x="'+(bx+46).toFixed(1)+'" y="'+(y+13)+'" text-anchor="middle">'+escHtml(badge)+'</text>';
+   }
+  });
+
   const lo=Math.min(...rows.map(x=>Number(x.strike_price))),hi=Math.max(...rows.map(x=>Number(x.strike_price))),cmpY=top+(hi-spot)/(hi-lo||1)*(rows.length*rowH);
   svg+='<line class="oi-cmp-line" x1="18" y1="'+cmpY.toFixed(1)+'" x2="982" y2="'+cmpY.toFixed(1)+'"/><rect class="oi-cmp-tag" x="850" y="'+(cmpY-11).toFixed(1)+'" width="132" height="22" rx="5"/><text class="oi-cmp-text" x="916" y="'+(cmpY+4).toFixed(1)+'" text-anchor="middle">CMP '+n(spot)+'</text></svg>';
   document.getElementById('nifty-options-chart').innerHTML=svg;
   observeOiChart(document.getElementById('nifty-options-chart'));
-  const changes=d.changes||[];document.getElementById('nifty-options-changes').innerHTML=changes.map(x=>'<tr><td>'+escHtml(x.baseline)+'</td><td>'+escHtml(x.option_type)+'</td><td>'+n(x.strike_price)+'</td><td>'+n(x.change_in_oi)+'</td></tr>').join('')||'<tr><td colspan="4">No ≥5,000-lot change against available baselines</td></tr>';
   const b=d.baseline_status||{};status.textContent='Expiry '+d.expiry_date+' · Spot '+n(spot)+' · Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · ~30m '+(b['30m']?'available':'unavailable')+' · Session open '+(b.session_open?'available':'unavailable')+' · IV sample '+m.otm_call_iv_count+'/10 Calls, '+m.otm_put_iv_count+'/10 Puts';
  }catch(e){status.textContent='NIFTY options context unavailable: '+e.message;document.getElementById('nifty-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);document.getElementById('nifty-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','Not supplied',null,null,null,null,null,true);}
 }
@@ -1530,10 +1539,6 @@ async function refreshNifty(){
  document.getElementById('nifty-close-location').textContent=p.close_location||'—';
  document.getElementById('nifty-migration').textContent=p.value_migration||'—';
  document.getElementById('nifty-range-structure').textContent=p.range_structure||'—';
- document.getElementById('nifty-vah').textContent=fmt(p.vah);document.getElementById('nifty-poc').textContent=fmt(p.poc);document.getElementById('nifty-val').textContent=fmt(p.val);
- document.getElementById('nifty-progress').textContent=d.progress||'0/13';
- document.getElementById('nifty-dvah').textContent=fmt(v.dvah);document.getElementById('nifty-dpoc').textContent=fmt(v.dpoc);document.getElementById('nifty-dval').textContent=fmt(v.dval);
- document.getElementById('nifty-developing-status').textContent=v.status==='READY'?'Computed from '+d.progress+' completed brackets; informational only.':'No contiguous completed bracket prefix yet.';
  document.getElementById('nifty-current-high').textContent=fmt(cr.high);document.getElementById('nifty-current-low').textContent=fmt(cr.low);
  document.getElementById('nifty-prior-range').textContent=pr.high===undefined?'—':fmt(pr.low)+' – '+fmt(pr.high);
  document.getElementById('nifty-range-status').textContent=cr.high===undefined?'Current completed-candle range unavailable.':'Current completed-candle range '+fmt(cr.low)+' – '+fmt(cr.high)+(pr.high===undefined?'':' vs prior '+fmt(pr.low)+' – '+fmt(pr.high));
@@ -1570,8 +1575,14 @@ function renderValueLadder(prefix,model){
  for(let t=0;t<7;t++){let yy=top+(bottom-top)*t/6;svg+='<line class="axis-tick" x1="'+(axisX-7)+'" y1="'+yy+'" x2="'+(axisX+7)+'" y2="'+yy+'"/>';}
  const prior=model.levels.filter(x=>x.lane==='prior'&&x.value!==null).sort((a,b)=>a.y-b.y);
  const dev=model.levels.filter(x=>x.lane==='developing'&&x.value!==null).sort((a,b)=>a.y-b.y);
+ const cmpAnchorY=y(model.cmp);
  for(const item of model.levels.filter(x=>x.value!==null)){
-  const yy=y(item.value),isPrior=item.lane==='prior',labelY=Number(mobile?item.label_y_mobile:item.label_y)*height/baseHeight,lineClass=isPrior?'prior-line':'dev-line',x1=isPrior?dividerLeft:dividerRight,x2=isPrior?axisX-25:axisX+25;
+  const yy=y(item.value),isPrior=item.lane==='prior';let labelY=Number(mobile?item.label_y_mobile:item.label_y)*height/baseHeight;
+  if(prefix==='nifty'&&item.key==='dvah'&&Math.abs(Number(item.value)-Number(model.cmp))<=15){
+   const offset=cmpAnchorY<height/2?34:-34;
+   labelY=Math.max(top+18,Math.min(bottom-18,cmpAnchorY+offset));
+  }
+  const lineClass=isPrior?'prior-line':'dev-line',x1=isPrior?dividerLeft:dividerRight,x2=isPrior?axisX-25:axisX+25;
   svg+='<line class="'+lineClass+'" x1="'+x1+'" y1="'+yy+'" x2="'+x2+'" y2="'+yy+'"/>';
   if(Math.abs(labelY-yy)>1)svg+='<path class="leader" d="M '+x2+' '+yy+' L '+(isPrior?dividerLeft-10:dividerRight+10)+' '+labelY+'"/>';
   const tx=isPrior?leftX:rightX,anchor=isPrior?'start':'end',label=item.label+(model.playbook_boundaries&&(item.key==='prior_vah'||item.key==='prior_val')?' · V1.4':'');
