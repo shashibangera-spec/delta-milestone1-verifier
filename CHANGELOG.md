@@ -103,3 +103,9 @@
 ## Railway NIFTY collector image packaging correction
 - Include the existing `scripts/collect_nifty_options.py` module in the Railway collector image so the continuous worker can import and execute it.
 - Add a Dockerfile regression test for the packaged collector module.
+
+## XAUTUSD observation-only extension
+- Add an independent XAUTUSD 30m PRICE/OI collector with a seven-day idempotent backfill and separate error isolation from BTC integrity checks.
+- Add the separate XAUT options-chain collector for the two nearest active expiries and ATM ±12 strikes, persisting contract and XAUT-normalized OI to `options_oi.xaut_chain_snapshots` (0.001 XAUT contract value; 16:00 UTC settlement).
+- Add XAUT read-only dashboard APIs and a third XAUTUSD tab with prior/developing value ladder, expiry/strike OI context, sub-session value progression, and Futures OI context. No Playbook v1.4 or Options-Gamma v0.1 logic is applied to XAUT.
+- Add offline tests; the additive Neon migration is manual and is not run by CI.
