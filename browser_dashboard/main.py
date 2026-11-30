@@ -1295,6 +1295,10 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  @media(max-width:560px){.options-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.options-kpi{padding:8px}.options-kpi strong{font-size:14px}.options-chart-wrap{padding:7px}}
 @media(max-width:767px){main{padding:10px}.ladder-card{padding:10px}.ladder-heading{gap:6px}.ladder-heading h2{font-size:11px}.ladder-heading .sub{font-size:10px}.ladder-metrics{gap:5px}.ladder-metric{padding:7px 6px}.ladder-metric small{font-size:9px;line-height:1.25}.ladder-metric strong{font-size:clamp(11px,3.2vw,15px)}.ladder-metric .detail{font-size:9px;line-height:1.3}.ladder-svg .lane-title{font-size:12px}.ladder-svg .level-label{font-size:13px}.ladder-svg .level-price{font-size:15px}.ladder-svg .cmp-text{font-size:15px}}
 @media(max-width:390px){.ladder-metric{padding:6px 4px}.ladder-metric strong{font-size:11px}.ladder-metric .detail{font-size:8px}}
+.oi-chart-svg .oi-strike-label{font-size:15px!important;font-weight:800!important}
+.oi-chart-svg .oi-change-text{font-size:13px!important;font-weight:800!important}
+.oi-chart-svg .oi-cmp-text{font-size:14px!important;font-weight:850!important}
+.oi-chart-svg .oi-axis-label{font-size:11px!important}
 </style></head>
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
@@ -1458,6 +1462,7 @@ async function refreshNiftyOptions(){
   const lo=Math.min(...rows.map(x=>Number(x.strike_price))),hi=Math.max(...rows.map(x=>Number(x.strike_price))),cmpY=top+(hi-spot)/(hi-lo||1)*(rows.length*rowH);
   svg+='<line class="oi-cmp-line" x1="18" y1="'+cmpY.toFixed(1)+'" x2="982" y2="'+cmpY.toFixed(1)+'"/><rect class="oi-cmp-tag" x="850" y="'+(cmpY-11).toFixed(1)+'" width="132" height="22" rx="5"/><text class="oi-cmp-text" x="916" y="'+(cmpY+4).toFixed(1)+'" text-anchor="middle">CMP '+n(spot)+'</text></svg>';
   document.getElementById('nifty-options-chart').innerHTML=svg;
+  observeOiChart(document.getElementById('nifty-options-chart'));
   const changes=d.changes||[];document.getElementById('nifty-options-changes').innerHTML=changes.map(x=>'<tr><td>'+escHtml(x.baseline)+'</td><td>'+escHtml(x.option_type)+'</td><td>'+n(x.strike_price)+'</td><td>'+n(x.change_in_oi)+'</td></tr>').join('')||'<tr><td colspan="4">No ≥5,000-lot change against available baselines</td></tr>';
   const b=d.baseline_status||{};status.textContent='Expiry '+d.expiry_date+' · Spot '+n(spot)+' · Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · ~30m '+(b['30m']?'available':'unavailable')+' · Session open '+(b.session_open?'available':'unavailable')+' · IV sample '+m.otm_call_iv_count+'/10 Calls, '+m.otm_put_iv_count+'/10 Puts';
  }catch(e){status.textContent='NIFTY options context unavailable: '+e.message;document.getElementById('nifty-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);document.getElementById('nifty-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','Not supplied',null,null,null,null,null,true);}
@@ -1533,6 +1538,39 @@ function renderValueLadder(prefix,model){
  if(!ladderObservedPlots.has(plot)){ladderObservedPlots.add(plot);ladderResizeObserver.observe(plot);}
 }
 window.addEventListener('resize',()=>{for(const [key,model] of Object.entries(ladderModels))renderValueLadder(key,model)});
+const oiChartObserved=new WeakSet();
+const oiChartResizeObserver=new ResizeObserver(entries=>entries.forEach(entry=>resizeOiChart(entry.target)));
+function resizeOiChart(container){
+ const svg=container.querySelector('.oi-chart-svg'),width=Math.floor(container.clientWidth);
+ if(!svg||width<1)return;
+ const baseWidth=Number(svg.dataset.oiBaseWidth||1000),ratio=width/baseWidth;
+ const vb=(svg.getAttribute('viewBox')||'0 0 1000 320').split(/\\s+/),height=Number(vb[3])||320;
+ svg.dataset.oiBaseWidth=String(baseWidth);
+ svg.querySelectorAll('[x],[x1],[x2],[width]').forEach(el=>{
+  for(const attr of ['x','x1','x2','width']){
+   if(!el.hasAttribute(attr))continue;
+   const key='oiBase'+attr.toUpperCase();
+   if(!el.hasAttribute('data-'+key.toLowerCase()))el.setAttribute('data-'+key.toLowerCase(),el.getAttribute(attr));
+   el.setAttribute(attr,(Number(el.getAttribute('data-'+key.toLowerCase()))*ratio).toFixed(2));
+  }
+ });
+ svg.querySelectorAll('.oi-change-pill').forEach(rect=>{
+  const x=Math.max(2,Math.min(width-86,Number(rect.getAttribute('x'))));
+  rect.setAttribute('x',x.toFixed(2));rect.setAttribute('width','84');
+  const label=rect.nextElementSibling;
+  if(label&&label.classList.contains('oi-change-text'))label.setAttribute('x',(x+42).toFixed(2));
+ });
+ const cmp=svg.querySelector('.oi-cmp-tag'),cmpText=svg.querySelector('.oi-cmp-text');
+ if(cmp){cmp.setAttribute('x',String(Math.max(2,width-114)));cmp.setAttribute('width','110');}
+ if(cmpText)cmpText.setAttribute('x',String(width-59));
+ svg.setAttribute('viewBox','0 0 '+width+' '+height);
+ svg.setAttribute('preserveAspectRatio','none');
+ svg.style.width='100%';
+}
+function observeOiChart(container){
+ if(container&&!oiChartObserved.has(container)){oiChartObserved.add(container);oiChartResizeObserver.observe(container);}
+ if(container)resizeOiChart(container);
+}
 const fmt=v=>v===null||v===undefined?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
 const cls=v=>String(v||'').includes('ABOVE')||v==='EXPANSION'?'green':String(v||'').includes('BELOW')||v==='CONTRACTION_OR_FLAT'?'red':'amber';
 async function refreshOptionsOi(){
@@ -1568,6 +1606,7 @@ async function refreshOptionsOi(){
    kpiValue('IV Skew · '+(strikeContext.iv_skew_label||'IV Skew Unavailable'),skew);
   document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
    '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
+  observeOiChart(document.getElementById('options-oi-strike-chart'));
   const chartBaseline=data.strike_chart_baseline||'session_open';
   document.getElementById('options-oi-chart-subtitle').textContent=
    'Front expiry · Call OI (green) / Put OI (red) · Badges show |Δ OI| ≥15.0 BTC vs '+
