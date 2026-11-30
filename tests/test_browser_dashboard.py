@@ -1180,7 +1180,7 @@ def test_open_interest_svg_labels_keep_readable_bold_font_sizes():
 
 
 
-def test_nifty_canonical_cmp_prefers_fresh_current_session_nse_underlying_value():
+def test_nifty_canonical_cmp_prefers_current_session_nse_underlying_value():
     from zoneinfo import ZoneInfo
     from browser_dashboard.main import _choose_nifty_canonical_cmp
 
@@ -1196,14 +1196,14 @@ def test_nifty_canonical_cmp_prefers_fresh_current_session_nse_underlying_value(
     assert result["timestamp"] == nse_ts.astimezone(timezone.utc)
 
 
-def test_nifty_canonical_cmp_falls_back_to_yahoo_when_nse_snapshot_is_stale_and_older():
+def test_nifty_canonical_cmp_falls_back_to_yahoo_when_latest_nse_snapshot_is_from_prior_session():
     from zoneinfo import ZoneInfo
     from browser_dashboard.main import _choose_nifty_canonical_cmp
 
     ist = ZoneInfo("Asia/Kolkata")
     now = datetime(2026, 11, 30, 14, 30, tzinfo=ist).astimezone(timezone.utc)
     yahoo_ts = datetime(2026, 11, 30, 14, 0, tzinfo=ist)
-    nse_ts = datetime(2026, 11, 30, 12, 0, tzinfo=ist)
+    nse_ts = datetime(2026, 11, 27, 15, 30, tzinfo=ist)
     result = _choose_nifty_canonical_cmp(25920.0, yahoo_ts, 25880.0, nse_ts, now)
 
     assert result["close"] == 25920.0
