@@ -788,6 +788,56 @@ def nifty_overview(_username: str = Depends(require_dashboard_auth)):
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Nifty data unavailable: {type(exc).__name__}") from exc
 
+def _build_nifty_next_expiry_summary(rows, snapshot_ts):
+    """Summarize the second-nearest active expiry from one already-loaded chain snapshot."""
+    import math
+    if snapshot_ts is None:
+        return None
+    if snapshot_ts.tzinfo is None:
+        snapshot_ts = snapshot_ts.replace(tzinfo=timezone.utc)
+    snapshot_ts = snapshot_ts.astimezone(timezone.utc)
+    expiries = {}
+    for row in rows or []:
+        expiry_ts = row.get("expiry_ts")
+        if expiry_ts is None:
+            continue
+        if expiry_ts.tzinfo is None:
+            expiry_ts = expiry_ts.replace(tzinfo=timezone.utc)
+        expiry_ts = expiry_ts.astimezone(timezone.utc)
+        if expiry_ts <= snapshot_ts:
+            continue
+        group = expiries.setdefault(expiry_ts, {
+            "expiry_date": row.get("expiry_date"), "total_call_oi": 0.0,
+            "total_put_oi": 0.0, "calls": [], "puts": [],
+        })
+        try:
+            oi, strike = float(row.get("open_interest")), float(row.get("strike_price"))
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(oi) or not math.isfinite(strike) or oi < 0:
+            continue
+        if row.get("option_type") == "CE":
+            group["total_call_oi"] += oi
+            group["calls"].append((strike, oi))
+        elif row.get("option_type") == "PE":
+            group["total_put_oi"] += oi
+            group["puts"].append((strike, oi))
+    ordered = sorted(expiries.items())
+    if len(ordered) < 2:
+        return None
+    _, selected = ordered[1]
+    calls, puts = selected["calls"], selected["puts"]
+    call_wall = max(calls, key=lambda item: (item[1], -item[0])) if calls else (None, None)
+    put_wall = max(puts, key=lambda item: (item[1], -item[0])) if puts else (None, None)
+    call_total, put_total = selected["total_call_oi"], selected["total_put_oi"]
+    return {
+        "expiry_date": selected["expiry_date"], "total_call_oi": call_total,
+        "total_put_oi": put_total, "pcr": put_total / call_total if call_total else None,
+        "largest_call_strike": call_wall[0], "largest_call_oi": call_wall[1],
+        "largest_put_strike": put_wall[0], "largest_put_oi": put_wall[1],
+    }
+
+
 def load_nifty_options_context():
     from options_oi.nifty_context import build_nifty_context
     with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
@@ -823,10 +873,12 @@ def load_nifty_options_context():
     result=build_nifty_context(current,current[0]["spot_price"],current[0]["snapshot_ts"],
                                {k:grouped[k] for k in ("30m","session_open")})
     result["baseline_status"]={k:bool(grouped[k]) for k in ("30m","session_open")}
+    result["next_expiry"] = _build_nifty_next_expiry_summary(current, current[0]["snapshot_ts"])
     return _json(result)
 
 
 @app.get("/api/nifty-options")
+@app.get("/api/nifty-options-oi")
 def nifty_options_overview(_username: str = Depends(require_dashboard_auth)):
     try:
         return _cached_json("nifty_options",load_nifty_options_context)
