@@ -83,10 +83,11 @@ def test_xaut_candle_collector_backfills_seven_days_and_writes_paired_series():
     assert out["backfill_days"]==7
     assert seen[0][1]==int(now.timestamp())-BACKFILL_SECONDS
     assert [x[0] for x in seen]==["XAUTUSD","OI:XAUTUSD"]
-    inserts=[x[0] for x in conn.cur.executed]
-    assert len(inserts)==4
-    assert all("research.delta_candles" in sql for sql in inserts)
-    assert all("BTCUSD" not in sql for sql in inserts)
+    inserts=[x for x in conn.cur.executed if "research.delta_candles" in x[0]]
+    assert len(inserts)==1
+    assert len(inserts[0][1])==4
+    assert "BTCUSD" not in inserts[0][0]
+    assert out["rows_attempted"]==4
 
 
 def test_xaut_candle_collector_refuses_unpaired_candles():
