@@ -351,6 +351,18 @@ def test_dashboard_identifies_v14_shadow_mode_and_ledger():
     assert "playbook_v14_shadow_trades" in __import__("inspect").getsource(load_overview)
 
 
+def test_playbook_v14_shadow_table_displays_entry_and_exit_times_in_ist_and_utc():
+    from browser_dashboard.main import HTML
+
+    assert "<th>Session</th><th>Entry Time</th>" in HTML
+    assert "<th>OI class</th><th>Exit Time</th><th>Exit</th>" in HTML
+    assert "fmtGammaEntryTime(t.entry_time_utc)" in HTML
+    assert "fmtGammaEntryTime(t.exit_candle_close)" in HTML
+    assert " IST / '+hhmm(utc)+' UTC'" in HTML
+    assert '<td colspan="13">Loading…</td>' in HTML
+    assert 'colspan="13">No shadow trades logged yet' in HTML
+
+
 def test_nifty_intraday_value_progression_uses_three_completed_bracket_windows():
     from zoneinfo import ZoneInfo
     from amt_engine.nifty_v17 import calculate_profile
