@@ -899,6 +899,26 @@ def load_xaut_overview():
                     "delta":(float(oi[0]["close_value"])-float(oi[1]["close_value"])) if len(oi)>1 and oi[0]["close_value"] is not None and oi[1]["close_value"] is not None else None},
       "as_of_utc":now,"row_size":5,"value_area_percent":70})
 
+def _xaut_largest_oi(strikes, side):
+    """Return the largest per-strike OI and its strike for one XAUT option side."""
+    import math
+
+    oi_key = f"{side}_oi"
+    candidates = []
+    for strike, row in (strikes or {}).items():
+        try:
+            strike_value = float(strike)
+            oi_value = float(row.get(oi_key) or 0)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(strike_value) and math.isfinite(oi_value) and oi_value >= 0:
+            candidates.append((strike_value, oi_value))
+    if not candidates:
+        return None, None
+    largest = max(candidates, key=lambda item: (item[1], -item[0]))
+    return largest if largest[1] > 0 else (None, None)
+
+
 def load_xaut_options_context():
     with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
       with conn.cursor() as cur:
@@ -939,9 +959,13 @@ def load_xaut_options_context():
         pwall=max(pg,key=pg.get) if pg and max(pg.values())>0 else None
         civ=[x[2] for x in calls if x[2] is not None and x[0]>spot]
         piv=[x[2] for x in puts if x[2] is not None and x[0]<spot]
+        largest_call_strike,largest_call_oi=_xaut_largest_oi(g["strikes"],"call")
+        largest_put_strike,largest_put_oi=_xaut_largest_oi(g["strikes"],"put")
         expiries.append({"expiry_date":g["expiry_date"],"expiry_ts":expiry,"call_oi":ct,"put_oi":pt,
           "pcr":pt/ct if ct else None,"max_pain":min(payouts,key=payouts.get) if payouts else None,
           "call_gex_wall":cwall,"put_gex_wall":pwall,
+          "largest_call_strike":largest_call_strike,"largest_call_oi":largest_call_oi,
+          "largest_put_strike":largest_put_strike,"largest_put_oi":largest_put_oi,
           "iv_skew":(sum(civ)/len(civ)-sum(piv)/len(piv)) if civ and piv else None})
     front=expiries[0] if expiries else {}
     return _json({"status":"READY","snapshot_ts":snapshot,"spot_price":spot,"expiries":expiries[:2],
@@ -1772,10 +1796,12 @@ async function refreshNifty(){
 function xautExpirySummary(title,row){
  if(!row){return '<h4>'+title+'</h4><div class="expiry-date">N/A</div><div class="sub">Expiry summary unavailable.</div>';}
  const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
+ const largest=(strike,oi)=>strike===null||strike===undefined||oi===null||oi===undefined?'N/A':n(strike)+' · '+n(oi);
  return '<h4>'+title+'</h4><div class="expiry-date">'+escHtml(row.expiry_date)+'</div><dl>'+
- '<div><dt>Call OI (XAUT)</dt><dd>'+n(row.call_oi)+'</dd></div><div><dt>Put OI (XAUT)</dt><dd>'+n(row.put_oi)+'</dd></div>'+
- '<div><dt>Put / Call</dt><dd>'+n(row.pcr)+'</dd></div><div><dt>Call GEX Wall</dt><dd>'+n(row.call_gex_wall)+'</dd></div>'+
- '<div><dt>Put GEX Wall</dt><dd>'+n(row.put_gex_wall)+'</dd></div></dl>';
+ '<div><dt>Call OI</dt><dd>'+n(row.call_oi)+'</dd></div><div><dt>Put OI</dt><dd>'+n(row.put_oi)+'</dd></div>'+
+ '<div><dt>Put / Call</dt><dd>'+n(row.pcr)+'</dd></div>'+
+ '<div><dt>Largest Call OI</dt><dd>'+largest(row.largest_call_strike,row.largest_call_oi)+'</dd></div>'+
+ '<div><dt>Largest Put OI</dt><dd>'+largest(row.largest_put_strike,row.largest_put_oi)+'</dd></div></dl>';
 }
 async function refreshXautOptions(){
  const status=document.getElementById('xaut-options-status');
