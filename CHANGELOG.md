@@ -90,3 +90,11 @@
 - HTML-escape dynamic dashboard strings before inserting them into innerHTML.
 - Extend the NIFTY weekday collector close guard through 15:35 IST to absorb GitHub Actions scheduler jitter.
 - Add offline regression coverage; no Playbook v1.4 or AMT Engine signal logic, schema, migration, or production data changes.
+
+
+## NIFTY Railway cadence and unified spot CMP
+- Move scheduled NIFTY NSE option-chain collection into the existing 24/7 Railway collector at the specified weekday IST slots; retain the GitHub Actions workflow for manual dispatch only.
+- Preserve the collector's NSE market-hours guard, conflict-safe snapshot upsert, and expiry cleanup.
+- Use one canonical NIFTY CMP across the Value Ladder, nearest-level calculations, and Latest NIFTY 50 Spot card, preferring current-session NSE underlyingValue and falling back to Yahoo's latest completed 15-minute close.
+- Add scheduler, recovery-window, idempotency timestamp, CMP-source selection, and dashboard wiring regression tests.
+- No BTC Playbook rules, BTC collector cadence, database schema, or migration changes.
