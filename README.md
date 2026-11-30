@@ -21,3 +21,19 @@ existing BTC options collector :02/:32 UTC cycle and writes only
 `options_oi.gamma_blast_shadow_trades`. The BTCUSD dashboard card is read-only.
 The ledger migration is manual and is never run by CI. See DATABASE.md for
 branch identity, permissions, lifecycle accounting, and fee assumptions.
+
+
+## NIFTY Railway collection and canonical spot
+
+The 24/7 `continuous_collector.py` worker schedules the existing NSE options
+collector at 09:16, 09:46, 10:16, 10:46, 11:16, 11:46, 12:16, 12:46,
+13:16, 13:46, 14:16, 14:46, 15:16, and 15:31 IST on weekdays. The
+GitHub Actions workflow remains available for manual `workflow_dispatch`;
+it no longer runs a competing cron. Existing market-hours validation and
+idempotent snapshot upserts are retained.
+
+The NIFTY overview and Value Ladder share one CMP: the latest current-session
+NSE option-chain `underlyingValue` when available, otherwise the latest
+completed Yahoo Finance 15-minute close. The source is identified beside the
+Latest NIFTY 50 Spot card. This does not change BTC collection or Playbook
+logic.
