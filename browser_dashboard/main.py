@@ -961,7 +961,8 @@ def xaut_options_overview(_username: str = Depends(require_dashboard_auth)):
     try:return _cached_json("xaut_options",load_xaut_options_context)
     except Exception as exc:raise HTTPException(status_code=503,detail=f"XAUT options unavailable: {type(exc).__name__}") from exc
 
-\n@app.get("/api/nifty-overview")
+
+@app.get("/api/nifty-overview")
 def nifty_overview(_username: str = Depends(require_dashboard_auth)):
     try:
         return _cached_json("nifty", load_nifty_overview)
@@ -1600,7 +1601,8 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  </section>
  <footer>XAUTUSD · Delta India PRICE / OI 30m candles · two nearest active option expiries · read-only observation. No BTC Playbook v1.4 or Options-Gamma v0.1 dependency.</footer>
 </section>
-\n<div id="btc-view">
+
+<div id="btc-view">
 <div class="context-chart-grid btc-context-grid">
 <section class="panel section ladder-card" id="btc-value-ladder-card" aria-label="BTCUSD prior and developing value ladder">
  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">BTCUSD · Prior VAH/VAL are Playbook v1.4 boundary references only</div></div><span class="pill">READ-ONLY</span></div>
@@ -1673,9 +1675,12 @@ let activeMarket='btc';
 function selectMarket(market){
  activeMarket=market;
  document.getElementById('btc-view').hidden=market!=='btc';
- document.getElementById('nifty-view').hidden=market!=='nifty';\n document.getElementById('xaut-view').hidden=market!=='xaut';
+ document.getElementById('nifty-view').hidden=market!=='nifty';
+ document.getElementById('xaut-view').hidden=market!=='xaut';
  document.getElementById('tab-btc').classList.toggle('active',market==='btc');
- document.getElementById('tab-nifty').classList.toggle('active',market==='nifty');\n document.getElementById('tab-xaut').classList.toggle('active',market==='xaut');\n if(market==='xaut')refreshXaut().catch(e=>{document.getElementById('xaut-options-status').textContent='XAUT data unavailable: '+e.message});
+ document.getElementById('tab-nifty').classList.toggle('active',market==='nifty');
+ document.getElementById('tab-xaut').classList.toggle('active',market==='xaut');
+ if(market==='xaut')refreshXaut().catch(e=>{document.getElementById('xaut-options-status').textContent='XAUT data unavailable: '+e.message});
  if(market==='nifty')refreshNifty().catch(e=>{document.getElementById('nifty-developing-status').textContent='Nifty data unavailable: '+e.message});
 }
 function expirySummaryHtml(title,expiry,callOi,putOi,ratio,callWall,putWall,unavailable=false){
@@ -1815,7 +1820,8 @@ async function refreshXaut(){
  const rows=d.subsession_value_progression||[];
  document.getElementById('xaut-subsession-progression').innerHTML=rows.map(s=>'<tr><td>'+escHtml(s.session)+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td></tr>').join('')||'<tr><td colspan="9">No completed XAUT candles available</td></tr>';
 }
-\nfunction escHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
+
+function escHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function ladderNumber(v){return v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});}
 const ladderModels={};
 const ladderObservedPlots=new WeakSet();
