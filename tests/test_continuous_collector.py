@@ -230,3 +230,57 @@ def test_options_collection_failure_is_isolated_from_core_cycle():
         raise RuntimeError("simulated options API outage")
 
     assert continuous_collector.collect_options_safely("postgresql://unused", collector=fail) is False
+
+
+
+class NiftyCollectionSchedulerTests(unittest.TestCase):
+    def test_weekday_slots_match_requested_ist_schedule(self):
+        from zoneinfo import ZoneInfo
+        from continuous_collector import nifty_collection_slots_for_date
+
+        slots = nifty_collection_slots_for_date(datetime(2026, 11, 30).date())
+        ist = ZoneInfo("Asia/Kolkata")
+        self.assertEqual(
+            [(slot.astimezone(ist).hour, slot.astimezone(ist).minute) for slot in slots],
+            [(9,16),(9,46),(10,16),(10,46),(11,16),(11,46),(12,16),(12,46),
+             (13,16),(13,46),(14,16),(14,46),(15,16),(15,31)],
+        )
+
+    def test_weekends_have_no_nifty_collection_slots(self):
+        from continuous_collector import nifty_collection_slots_for_date
+        self.assertEqual(nifty_collection_slots_for_date(datetime(2026, 11, 29).date()), [])
+
+    def test_next_nifty_wake_uses_ist_slots_across_utc_date_boundary(self):
+        from continuous_collector import next_nifty_collection_wake
+        now = datetime(2026, 11, 30, 3, 46, 1, tzinfo=timezone.utc)
+        self.assertEqual(next_nifty_collection_wake(now), datetime(2026, 11, 30, 4, 16, tzinfo=timezone.utc))
+
+    def test_due_slot_has_five_minute_catchup_and_then_expires(self):
+        from continuous_collector import latest_due_nifty_collection_slot
+        slot = datetime(2026, 11, 30, 3, 46, tzinfo=timezone.utc)
+        self.assertEqual(latest_due_nifty_collection_slot(slot + timedelta(minutes=4)), slot)
+        self.assertIsNone(latest_due_nifty_collection_slot(slot + timedelta(minutes=6)))
+
+    def test_nifty_collection_failure_is_isolated_and_slot_is_passed_for_idempotency(self):
+        from continuous_collector import collect_nifty_safely
+        slot = datetime(2026, 11, 30, 3, 46, tzinfo=timezone.utc)
+        captured = {}
+
+        def fake_collector(**kwargs):
+            captured.update(kwargs)
+            return {"rows": 84}
+
+        self.assertTrue(collect_nifty_safely("postgresql://test", slot, collector=fake_collector))
+        self.assertEqual(captured, {"database_url": "postgresql://test", "snapshot_at": slot})
+
+        def fail(**kwargs):
+            raise RuntimeError("simulated NSE outage")
+        self.assertFalse(collect_nifty_safely("postgresql://test", slot, collector=fail))
+
+    def test_nifty_collector_uses_scheduled_slot_as_upsert_timestamp(self):
+        import inspect
+        from scripts import collect_nifty_options
+        source = inspect.getsource(collect_nifty_options.collect)
+        self.assertIn("def collect(database_url=None, snapshot_at=None)", source)
+        self.assertIn("rows.append((snapshot_ts", source)
+        self.assertIn("ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type)", source)
