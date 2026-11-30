@@ -1,0 +1,101 @@
+"""Isolated XAUTUSD option-chain observation collector.
+
+This module writes only options_oi.xaut_chain_snapshots. It contains no
+Playbook, Gamma, signal, or execution integration.
+"""
+from __future__ import annotations
+import math
+import os
+import re
+from datetime import datetime, time, timezone
+import urllib.request
+import json
+import psycopg
+
+URL = ("https://api.india.delta.exchange/v2/tickers"
+       "?contract_types=call_options,put_options&underlying_asset_symbols=XAUT")
+SYMBOL = re.compile(r"^(?P<side>[CP])-XAUT-(?P<strike>\\d+(?:\\.\\d+)?)-(?P<expiry>\\d{6})$")
+CONTRACT_VALUE_XAUT = 0.001
+
+def _num(value):
+    if value is None or value == "": return None
+    n=float(value)
+    if not math.isfinite(n): return None
+    return n
+
+def normalize(row):
+    match=SYMBOL.fullmatch(str(row.get("symbol") or ""))
+    if not match: raise ValueError(f"Unexpected XAUT option symbol: {row.get('symbol')!r}")
+    expiry_date=datetime.strptime(match.group("expiry"),"%d%m%y").date()
+    expiry_ts=datetime.combine(expiry_date,time(16,0),tzinfo=timezone.utc)
+    side="call_options" if match.group("side")=="C" else "put_options"
+    if row.get("contract_type") != side: raise ValueError("XAUT option side mismatch")
+    product_id=int(row["product_id"])
+    oi_contracts=_num(row.get("oi"))
+    if product_id<=0 or oi_contracts is None or oi_contracts<0: raise ValueError("Invalid XAUT product/OI")
+    quotes=row.get("quotes") or {}; greeks=row.get("greeks") or {}
+    return {"product_id":product_id,"symbol":row["symbol"],"expiry_date":expiry_date,
+      "expiry_ts":expiry_ts,"option_type":"C" if side=="call_options" else "P",
+      "strike_price":float(match.group("strike")),"oi_contracts":oi_contracts,
+      "oi_xaut":oi_contracts*CONTRACT_VALUE_XAUT,
+      "oi_usd":_num(row.get("oi_value_usd")),
+      "change_oi_contracts":_num(row.get("oi_change")),
+      "implied_volatility":_num(quotes.get("mark_iv")),
+      "delta":_num(greeks.get("delta")),"gamma":_num(greeks.get("gamma")),
+      "volume_contracts":_num(row.get("volume")),
+      "last_price":_num(quotes.get("last_price"))}
+
+def select_rows(rows,spot,snapshot_ts):
+    spot=float(spot)
+    if not math.isfinite(spot) or spot<=0: raise ValueError("XAUT spot must be positive")
+    normalized=[normalize(r) for r in rows]
+    expiries=sorted({r["expiry_ts"] for r in normalized if r["expiry_ts"]>snapshot_ts})[:2]
+    selected=[]
+    for expiry in expiries:
+        chain=[r for r in normalized if r["expiry_ts"]==expiry]
+        strikes=sorted({r["strike_price"] for r in chain})
+        if not strikes: continue
+        atm=min(range(len(strikes)),key=lambda i:(abs(strikes[i]-spot),strikes[i]))
+        allowed=set(strikes[max(0,atm-12):atm+13])
+        selected.extend(r for r in chain if r["strike_price"] in allowed)
+    selected.sort(key=lambda r:(r["expiry_ts"],r["strike_price"],r["option_type"]))
+    return selected
+
+def collect(database_url=None, snapshot_at=None, fetcher=None):
+    db=database_url or os.environ.get("DATABASE_URL")
+    if not db: raise RuntimeError("DATABASE_URL is required")
+    now=snapshot_at or datetime.now(timezone.utc)
+    if now.tzinfo is None: raise ValueError("snapshot_at must be timezone-aware")
+    now=now.astimezone(timezone.utc)
+    if fetcher is None:
+        request=urllib.request.Request(URL,headers={"Accept":"application/json","User-Agent":"delta-xaut-observer/1.0"})
+        with urllib.request.urlopen(request,timeout=25) as response: payload=json.loads(response.read().decode())
+    else: payload=fetcher()
+    if not payload.get("success") or not isinstance(payload.get("result"),list):
+        raise RuntimeError("Delta XAUT option ticker response invalid")
+    rows=payload["result"]
+    spot=next((_num(r.get("spot_price")) for r in rows if _num(r.get("spot_price"))),None)
+    if spot is None: raise RuntimeError("Delta XAUT option response has no spot_price")
+    selected=select_rows(rows,spot,now)
+    if not selected: raise RuntimeError("No active XAUT options within ATM ±12 strikes")
+    values=[(now,r["product_id"],r["symbol"],r["expiry_date"],r["expiry_ts"],r["option_type"],
+      r["strike_price"],r["oi_contracts"],r["oi_xaut"],r["oi_usd"],r["change_oi_contracts"],
+      r["implied_volatility"],r["delta"],r["gamma"],r["volume_contracts"],r["last_price"],spot)
+      for r in selected]
+    with psycopg.connect(db,sslmode="require") as conn:
+      with conn.cursor() as cur:
+        cur.executemany("""INSERT INTO options_oi.xaut_chain_snapshots
+          (snapshot_ts,product_id,symbol,expiry_date,expiry_ts,option_type,strike_price,
+           oi_contracts,oi_xaut,oi_usd,change_oi_contracts,implied_volatility,delta,gamma,
+           volume_contracts,last_price,spot_price)
+          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+          ON CONFLICT (snapshot_ts,product_id) DO UPDATE SET
+          oi_contracts=EXCLUDED.oi_contracts,oi_xaut=EXCLUDED.oi_xaut,oi_usd=EXCLUDED.oi_usd,
+          change_oi_contracts=EXCLUDED.change_oi_contracts,implied_volatility=EXCLUDED.implied_volatility,
+          delta=EXCLUDED.delta,gamma=EXCLUDED.gamma,volume_contracts=EXCLUDED.volume_contracts,
+          last_price=EXCLUDED.last_price,spot_price=EXCLUDED.spot_price""",values)
+        cur.execute("""DELETE FROM options_oi.xaut_chain_snapshots
+          WHERE expiry_ts < %s - interval '14 days'""",(now,))
+    return {"snapshot_ts":now.isoformat(),"spot_price":spot,"rows_saved":len(values),
+      "expiries":sorted({r["expiry_date"].isoformat() for r in selected}),
+      "contract_value_xaut":CONTRACT_VALUE_XAUT}
