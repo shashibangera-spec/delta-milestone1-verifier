@@ -35,7 +35,7 @@ def _within_market_hours(local):
 
 def collect(database_url=None, snapshot_at=None):
     url=database_url or os.environ.get("NIFTY_OPTIONS_DATABASE_URL") or os.environ.get("DATABASE_URL")
-    if not url:raise RuntimeError("NIFTY_OPTIONS_DATABASE_URL is required")
+    if not url:raise RuntimeError("NIFTY_OPTIONS_DATABASE_URL or DATABASE_URL is required")
     now=datetime.now(timezone.utc); local=now.astimezone(IST)
     snapshot_ts=snapshot_at or now
     if snapshot_ts.tzinfo is None: raise ValueError("snapshot_at must be timezone-aware")
