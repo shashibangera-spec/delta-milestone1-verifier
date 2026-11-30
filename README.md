@@ -9,9 +9,9 @@ The NIFTY suite samples the nearest two NSE expiries and up to 21 ATM-centred
 strikes per expiry, storing CE/PE observations in
 `options_oi.nifty_chain_snapshots`. Summaries are descriptive only. See
 [DATABASE.md](DATABASE.md) for branch identity, migration, permissions,
-retention, and data boundaries. The collector requires the
-`NIFTY_OPTIONS_DATABASE_URL` secret and does not write BTC, AMT, or Playbook
-data. The migration is manual and is never run by CI.
+retention, and data boundaries. The Railway worker passes its existing `DATABASE_URL`; manual GitHub Actions
+dispatch uses the `NIFTY_OPTIONS_DATABASE_URL` secret. The collector does not
+write BTC, AMT, or Playbook data. The migration is manual and is never run by CI.
 
 ## Playbook Options-Gamma v0.1 shadow research
 
