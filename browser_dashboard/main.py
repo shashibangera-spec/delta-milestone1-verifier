@@ -98,7 +98,7 @@ def _choose_nifty_canonical_cmp(yahoo_close, yahoo_timestamp, nse_spot, nse_time
     in_today_session = bool(
         local_nse and local_nse.date() == local_now.date()
         and 9 * 60 + 15 <= local_minutes <= 15 * 60 + 35
-        and 0 <= (now - nse_ts).total_seconds() <= 45 * 60
+        and nse_ts <= now
     )
     yahoo_close_ts = yahoo_ts + timedelta(minutes=15) if yahoo_ts else None
     nse_is_newer = bool(nse_ts and (yahoo_close_ts is None or nse_ts > yahoo_close_ts))
