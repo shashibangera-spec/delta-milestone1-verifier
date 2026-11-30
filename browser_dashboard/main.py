@@ -830,7 +830,138 @@ def load_nifty_overview():
         "live_intraday_swing":nifty_live_swing})
 
 
-@app.get("/api/nifty-overview")
+
+
+def _xaut_profile(rows, start, end, row_size=5.0):
+    """Small-granularity descriptive 70% TPO profile for XAUT 30m candles."""
+    from math import ceil
+    selected=[r for r in rows if start <= r["candle_time"] < end and
+              r["candle_time"]+timedelta(minutes=30) <= datetime.now(timezone.utc)]
+    counts={}
+    for row in selected:
+        try: low,high=float(row["low_value"]),float(row["high_value"])
+        except (TypeError,ValueError): continue
+        if not (0 < low <= high): continue
+        lo=int(low//row_size); hi=int(high//row_size)
+        for idx in range(lo,hi+1): counts[idx]=counts.get(idx,0)+1
+    if not counts:return {"vah":None,"poc":None,"val":None,"candles":len(selected)}
+    lo,hi=min(counts),max(counts); total=sum(counts.values()); target=ceil(total*.70)
+    poc=min(k for k,v in counts.items() if v==max(counts.values()))
+    left=right=poc; covered=counts[poc]
+    while covered<target and (left>lo or right<hi):
+        lv=counts.get(left-1,0); rv=counts.get(right+1,0)
+        if left==lo: choose_left=False
+        elif right==hi: choose_left=True
+        else: choose_left=lv>=rv
+        if choose_left:left-=1;covered+=lv
+        else:right+=1;covered+=rv
+    return {"vah":(right+1)*row_size,"poc":(poc+.5)*row_size,
+            "val":left*row_size,"candles":len(selected)}
+
+def load_xaut_overview():
+    now=datetime.now(timezone.utc); today=now.replace(hour=0,minute=0,second=0,microsecond=0)
+    with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
+      with conn.cursor() as cur:
+        cur.execute("""SELECT candle_time,open_value,high_value,low_value,close_value,volume
+          FROM research.delta_candles WHERE source='delta_india' AND resolution='30m'
+          AND series_type='PRICE' AND symbol='XAUTUSD'
+          AND candle_time >= %s ORDER BY candle_time""",(today-timedelta(days=3),))
+        prices=[dict(r) for r in cur.fetchall()]
+        cur.execute("""SELECT candle_time,close_value FROM research.delta_candles
+          WHERE source='delta_india' AND resolution='30m' AND series_type='OI'
+          AND symbol='OI:XAUTUSD' ORDER BY candle_time DESC LIMIT 2""")
+        oi=cur.fetchall()
+    prior=_xaut_profile(prices,today-timedelta(days=1),today)
+    developing=_xaut_profile(prices,today,now+timedelta(minutes=30))
+    latest=prices[-1] if prices else None
+    cmp=float(latest["close_value"]) if latest and latest["close_value"] is not None else None
+    ladder=_build_value_ladder_model("XAUTUSD",cmp,prior,developing,developing["candles"],plot_height=320)
+    windows=[("Prior US Overnight",today-timedelta(hours=4),today),
+             ("Asia",today,today+timedelta(hours=8)),
+             ("Europe",today+timedelta(hours=8),today+timedelta(hours=13,minutes=30)),
+             ("US Cash",today+timedelta(hours=13,minutes=30),now+timedelta(minutes=30))]
+    progression=[]
+    for label,start,end in windows:
+        subset=[r for r in prices if start<=r["candle_time"]<end and
+                r["candle_time"]+timedelta(minutes=30)<=now]
+        profile=_xaut_profile(prices,start,end)
+        progression.append({"session":label,"candles":len(subset),
+          "open":subset[0]["open_value"] if subset else None,
+          "high":max((r["high_value"] for r in subset if r["high_value"] is not None),default=None),
+          "low":min((r["low_value"] for r in subset if r["low_value"] is not None),default=None),
+          "close":subset[-1]["close_value"] if subset else None,
+          "val":profile["val"],"poc":profile["poc"],"vah":profile["vah"]})
+    return _json({"value_ladder":ladder,"latest_price":None if latest is None else {
+      "close":cmp,"timestamp":latest["candle_time"]},"prior":prior,"developing":developing,
+      "subsession_value_progression":progression,
+      "futures_oi":{"latest":oi[0]["close_value"] if oi else None,
+                    "previous":oi[1]["close_value"] if len(oi)>1 else None,
+                    "delta":(float(oi[0]["close_value"])-float(oi[1]["close_value"])) if len(oi)>1 and oi[0]["close_value"] is not None and oi[1]["close_value"] is not None else None},
+      "as_of_utc":now,"row_size":5,"value_area_percent":70})
+
+def load_xaut_options_context():
+    with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
+      with conn.cursor() as cur:
+        cur.execute("""WITH latest AS (SELECT max(snapshot_ts) ts FROM options_oi.xaut_chain_snapshots),
+          prev AS (SELECT max(snapshot_ts) ts FROM options_oi.xaut_chain_snapshots,latest
+                   WHERE snapshot_ts < latest.ts AND snapshot_ts >= latest.ts-interval '45 minutes')
+          SELECT 'current' label,s.* FROM options_oi.xaut_chain_snapshots s,latest
+            WHERE s.snapshot_ts=latest.ts
+          UNION ALL
+          SELECT 'previous' label,s.* FROM options_oi.xaut_chain_snapshots s,prev
+            WHERE s.snapshot_ts=prev.ts""")
+        rows=[dict(r) for r in cur.fetchall()]
+    current=[r for r in rows if r["label"]=="current"]
+    previous={(r["product_id"]):r for r in rows if r["label"]=="previous"}
+    if not current:return {"status":"UNAVAILABLE","reason":"No XAUT option-chain snapshots","expiries":[],"strikes":[]}
+    snapshot=current[0]["snapshot_ts"]; spot=float(current[0]["spot_price"])
+    grouped={}
+    for r in current:
+        expiry=r["expiry_ts"]
+        if expiry<=snapshot:continue
+        g=grouped.setdefault(expiry,{"expiry_date":r["expiry_date"],"calls":[],"puts":[],"strikes":{}})
+        side=r["option_type"]; strike=float(r["strike_price"]); oi=float(r["oi_xaut"] or 0)
+        gamma=float(r["gamma"] or 0); iv=float(r["implied_volatility"]) if r["implied_volatility"] is not None else None
+        change=oi-float(previous.get(r["product_id"],{}).get("oi_xaut") or 0) if r["product_id"] in previous else None
+        g["calls" if side=="C" else "puts"].append((strike,oi,iv,gamma))
+        st=g["strikes"].setdefault(strike,{"strike_price":strike,"call_oi":0.0,"put_oi":0.0,
+            "call_change":None,"put_change":None,"call_gex":0.0,"put_gex":0.0})
+        st["call_oi" if side=="C" else "put_oi"]+=oi
+        st["call_gex" if side=="C" else "put_gex"]+=gamma*oi*spot*spot
+        if change is not None:st["call_change" if side=="C" else "put_change"]=change
+    expiries=[]
+    for expiry,g in sorted(grouped.items()):
+        calls,puts=g["calls"],g["puts"]; ct=sum(x[1] for x in calls);pt=sum(x[1] for x in puts)
+        strikes=sorted(g["strikes"])
+        payouts={k:sum(max(k-s,0)*v for s,v,_,_ in calls)+sum(max(s-k,0)*v for s,v,_,_ in puts) for k in strikes}
+        cg={k:v["call_gex"] for k,v in g["strikes"].items()}; pg={k:v["put_gex"] for k,v in g["strikes"].items()}
+        cwall=max(cg,key=cg.get) if cg and max(cg.values())>0 else None
+        pwall=max(pg,key=pg.get) if pg and max(pg.values())>0 else None
+        civ=[x[2] for x in calls if x[2] is not None and x[0]>spot]
+        piv=[x[2] for x in puts if x[2] is not None and x[0]<spot]
+        expiries.append({"expiry_date":g["expiry_date"],"expiry_ts":expiry,"call_oi":ct,"put_oi":pt,
+          "pcr":pt/ct if ct else None,"max_pain":min(payouts,key=payouts.get) if payouts else None,
+          "call_gex_wall":cwall,"put_gex_wall":pwall,
+          "iv_skew":(sum(civ)/len(civ)-sum(piv)/len(piv)) if civ and piv else None})
+    front=expiries[0] if expiries else {}
+    return _json({"status":"READY","snapshot_ts":snapshot,"spot_price":spot,"expiries":expiries[:2],
+      "strikes":[{"expiry_date":r["expiry_date"],**v} for r in current
+        for v in []] if False else [
+          {"expiry_date":g["expiry_date"],**v}
+          for expiry,g in sorted(grouped.items()) for _,v in sorted(g["strikes"].items())],
+      "metrics":front,"contract_value_xaut":0.001})
+
+@app.get("/api/xaut-overview")
+def xaut_overview(_username: str = Depends(require_dashboard_auth)):
+    try:return _cached_json("xaut",load_xaut_overview)
+    except Exception as exc:raise HTTPException(status_code=503,detail=f"XAUT data unavailable: {type(exc).__name__}") from exc
+
+@app.get("/api/xaut-options")
+def xaut_options_overview(_username: str = Depends(require_dashboard_auth)):
+    try:return _cached_json("xaut_options",load_xaut_options_context)
+    except Exception as exc:raise HTTPException(status_code=503,detail=f"XAUT options unavailable: {type(exc).__name__}") from exc
+
+\n@app.get("/api/nifty-overview")
 def nifty_overview(_username: str = Depends(require_dashboard_auth)):
     try:
         return _cached_json("nifty", load_nifty_overview)
