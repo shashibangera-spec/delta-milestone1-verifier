@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 from options_oi_tracker import collect_options_snapshot
 from scripts.collect_nifty_options import collect as collect_nifty_options
+from scripts.collect_xaut_candles import collect as collect_xaut_candles
+from scripts.collect_xaut_options import collect as collect_xaut_options
 
 import psycopg
 from psycopg.rows import dict_row
@@ -364,6 +366,26 @@ def collect_options_safely(database_url, collector=None):
         return False
 
 
+
+def collect_xaut_safely(database_url, candle_collector=None, options_collector=None):
+    """Run XAUT observation writes independently; never gate BTC integrity or options logic."""
+    ok = True
+    try:
+        run = candle_collector or collect_xaut_candles
+        result = run(database_url=database_url)
+        log("xaut_candles_saved", **(result or {}))
+    except Exception as exc:
+        ok = False
+        log("xaut_candles_collection_error", error=str(exc)[:1000])
+    try:
+        run = options_collector or collect_xaut_options
+        result = run(database_url=database_url)
+        log("xaut_options_snapshot_saved", **(result or {}))
+    except Exception as exc:
+        ok = False
+        log("xaut_options_collection_error", error=str(exc)[:1000])
+    return ok
+
 def nifty_collection_slots_for_date(day):
     if day.weekday() >= 5:
         return []
@@ -505,6 +527,7 @@ def main():
                     # Options uses a separate connection and transaction. Any API,
                     # parsing, permission, or insert failure is logged and isolated.
                     collect_options_safely(DATABASE_URL)
+                    collect_xaut_safely(DATABASE_URL)
                     break
                 log("scheduled_candle_pair_not_ready", attempt=attempt,
                     expected_candle_open_utc=datetime.fromtimestamp(
