@@ -1040,6 +1040,36 @@ def test_options_context_selects_nearest_active_expiry_only():
     assert [row["strike_price"] for row in context["strikes"]] == [110000, 100000, 90000]
 
 
+def test_xaut_largest_oi_is_calculated_from_each_expirys_aggregated_strikes():
+    from browser_dashboard.main import _xaut_largest_oi
+
+    strikes = {
+        100000: {"call_oi": 12.5, "put_oi": 3.0},
+        99000: {"call_oi": 12.5, "put_oi": 18.25},
+        101000: {"call_oi": 8.0, "put_oi": 18.25},
+    }
+
+    # Equal OI uses the lower strike as a stable, deterministic tie-break.
+    assert _xaut_largest_oi(strikes, "call") == (99000.0, 12.5)
+    assert _xaut_largest_oi(strikes, "put") == (99000.0, 18.25)
+    assert _xaut_largest_oi({100000: {"call_oi": 0}}, "call") == (None, None)
+
+
+def test_xaut_expiry_cards_match_btc_and_nifty_five_row_summary():
+    from browser_dashboard.main import HTML
+
+    start = HTML.index("function xautExpirySummary(title,row){")
+    end = HTML.index("async function refreshXautOptions(){", start)
+    renderer = HTML[start:end]
+
+    for label in ("Call OI", "Put OI", "Put / Call", "Largest Call OI", "Largest Put OI"):
+        assert "<dt>" + label + "</dt>" in renderer
+    assert "largest(row.largest_call_strike,row.largest_call_oi)" in renderer
+    assert "largest(row.largest_put_strike,row.largest_put_oi)" in renderer
+    assert "Call GEX Wall" not in renderer
+    assert "Put GEX Wall" not in renderer
+
+
 def test_rendered_dashboard_inline_script_passes_node_syntax_check():
     """Compile the exact inline script returned by the dashboard HTML route."""
     import re
