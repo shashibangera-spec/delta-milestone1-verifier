@@ -6,6 +6,8 @@ COPY oi_metrics.py .
 COPY milestone1_delta_verify.py .
 COPY continuous_collector.py .
 COPY scripts/collect_nifty_options.py ./scripts/collect_nifty_options.py
+COPY scripts/collect_xaut_candles.py ./scripts/collect_xaut_candles.py
+COPY scripts/collect_xaut_options.py ./scripts/collect_xaut_options.py
 COPY options_oi_tracker.py .
 COPY options_oi ./options_oi
 COPY tests ./tests
