@@ -106,3 +106,13 @@ def test_xaut_collector_integration_does_not_attach_to_btc_playbook_or_gamma():
     assert "collect_xaut_candles" in source and "collect_xaut_options" in source
     assert "collect_options_snapshot" not in source
     assert "playbook" not in source.lower() and "gamma" not in source.lower()
+
+
+def test_xaut_chain_skips_same_day_settlement_and_selects_next_two_daily_expiries():
+    rows=[]; pid=1
+    for expiry in ("301126","011226","041226"):
+        for strike in (3620,3630,3640):
+            for side in ("C","P"):
+                rows.append(option(f"{side}-XAUT-{strike}-{expiry}",pid,side,expiry,strike));pid+=1
+    selected=select_rows(rows,3630,datetime(2026,11,30,13,0,tzinfo=timezone.utc))
+    assert {r["expiry_date"].isoformat() for r in selected}=={"2026-12-01","2026-12-04"}
