@@ -302,3 +302,11 @@ def test_railway_collector_image_includes_nifty_collector_module():
 
     dockerfile = Path("Dockerfile").read_text()
     assert "COPY scripts/collect_nifty_options.py ./scripts/collect_nifty_options.py" in dockerfile
+
+
+def test_xaut_collector_modules_are_packaged_for_railway():
+    from pathlib import Path
+    dockerfile = Path(__file__).resolve().parents[1] / "Dockerfile"
+    content = dockerfile.read_text(encoding="utf-8")
+    assert "COPY scripts/collect_xaut_candles.py ./scripts/collect_xaut_candles.py" in content
+    assert "COPY scripts/collect_xaut_options.py ./scripts/collect_xaut_options.py" in content
