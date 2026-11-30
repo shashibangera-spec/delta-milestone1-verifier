@@ -529,8 +529,10 @@ def main():
             current_time = datetime.now(timezone.utc)
             due_nifty_slot = latest_due_nifty_collection_slot(current_time)
             if due_nifty_slot is not None and due_nifty_slot != last_nifty_slot:
-                collect_nifty_safely(DATABASE_URL, due_nifty_slot)
-                last_nifty_slot = due_nifty_slot
+                if collect_nifty_safely(DATABASE_URL, due_nifty_slot):
+                    last_nifty_slot = due_nifty_slot
+                else:
+                    time.sleep(RETRY_SECONDS)
                 continue
             remaining = (wake_at - current_time).total_seconds()
             if remaining <= 0:
