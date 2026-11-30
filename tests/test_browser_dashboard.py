@@ -1087,3 +1087,25 @@ def test_btc_and_nifty_context_charts_use_full_width_stacked_layout():
     btc_end = HTML.index("</div>", HTML.index("</section>", btc_options))
     assert btc_start < btc_ladder < btc_options < btc_end
     assert HTML.index('id="subsession-value-progression"') > btc_end
+
+
+def test_open_interest_svg_resizes_viewbox_to_center_column_without_scaling_text():
+    from browser_dashboard.main import HTML
+
+    assert "new ResizeObserver(entries=>entries.forEach(entry=>resizeOiChart(entry.target)))" in HTML
+    assert "svg.setAttribute('viewBox','0 0 '+width+' '+height)" in HTML
+    assert "svg.dataset.oiBaseWidth=String(baseWidth)" in HTML
+    assert "observeOiChart(document.getElementById('options-oi-strike-chart'))" in HTML
+    assert "observeOiChart(document.getElementById('nifty-options-chart'))" in HTML
+    assert "data-oibase" in HTML.lower()
+    assert "svg.setAttribute('preserveAspectRatio','none')" in HTML
+
+
+def test_open_interest_svg_labels_keep_readable_bold_font_sizes():
+    from browser_dashboard.main import HTML
+
+    assert ".oi-chart-svg .oi-strike-label{font-size:15px!important;font-weight:800!important}" in HTML
+    assert ".oi-chart-svg .oi-change-text{font-size:13px!important;font-weight:800!important}" in HTML
+    assert ".oi-chart-svg .oi-cmp-text{font-size:14px!important;font-weight:850!important}" in HTML
+    assert "rect.setAttribute('width','84')" in HTML
+    assert "cmp.setAttribute('width','110')" in HTML
