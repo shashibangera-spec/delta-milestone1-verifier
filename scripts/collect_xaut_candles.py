@@ -48,29 +48,29 @@ def collect(database_url=None,now=None,fetcher=None,connect=None):
     if connect is None:
         import psycopg
         connect=psycopg.connect
-    saved=0
+    write_rows=[]
+    for ts in paired:
+        candle_time=datetime.fromtimestamp(ts,timezone.utc)
+        for symbol,series,candle in (("XAUTUSD","PRICE",price[ts]),("OI:XAUTUSD","OI",oi[ts])):
+            write_rows.append((symbol,series,candle_time,candle["open"],candle["high"],
+              candle["low"],candle["close"],candle["volume"],
+              json.dumps(candle["raw"],separators=(",",":"),sort_keys=True)))
     with connect(db,sslmode="require") as conn:
       with conn.cursor() as cur:
-        for ts in paired:
-          candle_time=datetime.fromtimestamp(ts,timezone.utc)
-          for symbol,series,candle in (("XAUTUSD","PRICE",price[ts]),("OI:XAUTUSD","OI",oi[ts])):
-            cur.execute("""INSERT INTO research.delta_candles
-              (source,symbol,series_type,resolution,candle_time,open_value,high_value,low_value,
-               close_value,volume,raw_payload,retrieved_at)
-              VALUES ('delta_india',%s,%s,'30m',%s,%s,%s,%s,%s,%s,%s::jsonb,now())
-              ON CONFLICT (source,symbol,series_type,resolution,candle_time) DO UPDATE SET
-                open_value=EXCLUDED.open_value,high_value=EXCLUDED.high_value,low_value=EXCLUDED.low_value,
-                close_value=EXCLUDED.close_value,volume=EXCLUDED.volume,raw_payload=EXCLUDED.raw_payload,
-                retrieved_at=now()
-              WHERE (research.delta_candles.open_value,research.delta_candles.high_value,
-                     research.delta_candles.low_value,research.delta_candles.close_value,
-                     research.delta_candles.volume,research.delta_candles.raw_payload)
-                IS DISTINCT FROM (EXCLUDED.open_value,EXCLUDED.high_value,EXCLUDED.low_value,
-                                  EXCLUDED.close_value,EXCLUDED.volume,EXCLUDED.raw_payload)""",
-              (symbol,series,candle_time,candle["open"],candle["high"],candle["low"],
-               candle["close"],candle["volume"],json.dumps(candle["raw"],separators=(",",":"),sort_keys=True)))
-            saved+=cur.rowcount
-    return {"paired_candles":len(paired),"rows_changed":saved,
+        cur.executemany("""INSERT INTO research.delta_candles
+          (source,symbol,series_type,resolution,candle_time,open_value,high_value,low_value,
+           close_value,volume,raw_payload,retrieved_at)
+          VALUES ('delta_india',%s,%s,'30m',%s,%s,%s,%s,%s,%s,%s::jsonb,now())
+          ON CONFLICT (source,symbol,series_type,resolution,candle_time) DO UPDATE SET
+            open_value=EXCLUDED.open_value,high_value=EXCLUDED.high_value,low_value=EXCLUDED.low_value,
+            close_value=EXCLUDED.close_value,volume=EXCLUDED.volume,raw_payload=EXCLUDED.raw_payload,
+            retrieved_at=now()
+          WHERE (research.delta_candles.open_value,research.delta_candles.high_value,
+                 research.delta_candles.low_value,research.delta_candles.close_value,
+                 research.delta_candles.volume,research.delta_candles.raw_payload)
+            IS DISTINCT FROM (EXCLUDED.open_value,EXCLUDED.high_value,EXCLUDED.low_value,
+                              EXCLUDED.close_value,EXCLUDED.volume,EXCLUDED.raw_payload)""",write_rows)
+    return {"paired_candles":len(paired),"rows_attempted":len(write_rows),
       "first_candle_utc":datetime.fromtimestamp(paired[0],timezone.utc).isoformat(),
       "last_candle_utc":datetime.fromtimestamp(paired[-1],timezone.utc).isoformat(),
       "backfill_days":7}
