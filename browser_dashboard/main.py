@@ -830,6 +830,138 @@ def load_nifty_overview():
         "live_intraday_swing":nifty_live_swing})
 
 
+
+
+def _xaut_profile(rows, start, end, row_size=5.0):
+    """Small-granularity descriptive 70% TPO profile for XAUT 30m candles."""
+    from math import ceil
+    selected=[r for r in rows if start <= r["candle_time"] < end and
+              r["candle_time"]+timedelta(minutes=30) <= datetime.now(timezone.utc)]
+    counts={}
+    for row in selected:
+        try: low,high=float(row["low_value"]),float(row["high_value"])
+        except (TypeError,ValueError): continue
+        if not (0 < low <= high): continue
+        lo=int(low//row_size); hi=int(high//row_size)
+        for idx in range(lo,hi+1): counts[idx]=counts.get(idx,0)+1
+    if not counts:return {"vah":None,"poc":None,"val":None,"candles":len(selected)}
+    lo,hi=min(counts),max(counts); total=sum(counts.values()); target=ceil(total*.70)
+    poc=min(k for k,v in counts.items() if v==max(counts.values()))
+    left=right=poc; covered=counts[poc]
+    while covered<target and (left>lo or right<hi):
+        lv=counts.get(left-1,0); rv=counts.get(right+1,0)
+        if left==lo: choose_left=False
+        elif right==hi: choose_left=True
+        else: choose_left=lv>=rv
+        if choose_left:left-=1;covered+=lv
+        else:right+=1;covered+=rv
+    return {"vah":(right+1)*row_size,"poc":(poc+.5)*row_size,
+            "val":left*row_size,"candles":len(selected)}
+
+def load_xaut_overview():
+    now=datetime.now(timezone.utc); today=now.replace(hour=0,minute=0,second=0,microsecond=0)
+    with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
+      with conn.cursor() as cur:
+        cur.execute("""SELECT candle_time,open_value,high_value,low_value,close_value,volume
+          FROM research.delta_candles WHERE source='delta_india' AND resolution='30m'
+          AND series_type='PRICE' AND symbol='XAUTUSD'
+          AND candle_time >= %s ORDER BY candle_time""",(today-timedelta(days=3),))
+        prices=[dict(r) for r in cur.fetchall()]
+        cur.execute("""SELECT candle_time,close_value FROM research.delta_candles
+          WHERE source='delta_india' AND resolution='30m' AND series_type='OI'
+          AND symbol='OI:XAUTUSD' ORDER BY candle_time DESC LIMIT 2""")
+        oi=cur.fetchall()
+    prior=_xaut_profile(prices,today-timedelta(days=1),today)
+    developing=_xaut_profile(prices,today,now+timedelta(minutes=30))
+    latest=prices[-1] if prices else None
+    cmp=float(latest["close_value"]) if latest and latest["close_value"] is not None else None
+    ladder=_build_value_ladder_model("XAUTUSD",cmp,prior,developing,developing["candles"],plot_height=320)
+    windows=[("Prior US Overnight",today-timedelta(hours=4),today),
+             ("Asia",today,today+timedelta(hours=8)),
+             ("Europe",today+timedelta(hours=8),today+timedelta(hours=13,minutes=30)),
+             ("US Cash",today+timedelta(hours=13,minutes=30),now+timedelta(minutes=30))]
+    progression=[]
+    for label,start,end in windows:
+        subset=[r for r in prices if start<=r["candle_time"]<end and
+                r["candle_time"]+timedelta(minutes=30)<=now]
+        profile=_xaut_profile(prices,start,end)
+        progression.append({"session":label,"candles":len(subset),
+          "open":subset[0]["open_value"] if subset else None,
+          "high":max((r["high_value"] for r in subset if r["high_value"] is not None),default=None),
+          "low":min((r["low_value"] for r in subset if r["low_value"] is not None),default=None),
+          "close":subset[-1]["close_value"] if subset else None,
+          "val":profile["val"],"poc":profile["poc"],"vah":profile["vah"]})
+    return _json({"value_ladder":ladder,"latest_price":None if latest is None else {
+      "close":cmp,"timestamp":latest["candle_time"]},"prior":prior,"developing":developing,
+      "subsession_value_progression":progression,
+      "futures_oi":{"latest":oi[0]["close_value"] if oi else None,
+                    "previous":oi[1]["close_value"] if len(oi)>1 else None,
+                    "delta":(float(oi[0]["close_value"])-float(oi[1]["close_value"])) if len(oi)>1 and oi[0]["close_value"] is not None and oi[1]["close_value"] is not None else None},
+      "as_of_utc":now,"row_size":5,"value_area_percent":70})
+
+def load_xaut_options_context():
+    with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
+      with conn.cursor() as cur:
+        cur.execute("""WITH latest AS (SELECT max(snapshot_ts) ts FROM options_oi.xaut_chain_snapshots),
+          prev AS (SELECT max(snapshot_ts) ts FROM options_oi.xaut_chain_snapshots,latest
+                   WHERE snapshot_ts < latest.ts AND snapshot_ts >= latest.ts-interval '45 minutes')
+          SELECT 'current' label,s.* FROM options_oi.xaut_chain_snapshots s,latest
+            WHERE s.snapshot_ts=latest.ts
+          UNION ALL
+          SELECT 'previous' label,s.* FROM options_oi.xaut_chain_snapshots s,prev
+            WHERE s.snapshot_ts=prev.ts""")
+        rows=[dict(r) for r in cur.fetchall()]
+    current=[r for r in rows if r["label"]=="current"]
+    previous={(r["product_id"]):r for r in rows if r["label"]=="previous"}
+    if not current:return {"status":"UNAVAILABLE","reason":"No XAUT option-chain snapshots","expiries":[],"strikes":[]}
+    snapshot=current[0]["snapshot_ts"]; spot=float(current[0]["spot_price"])
+    grouped={}
+    for r in current:
+        expiry=r["expiry_ts"]
+        if expiry<=snapshot:continue
+        g=grouped.setdefault(expiry,{"expiry_date":r["expiry_date"],"calls":[],"puts":[],"strikes":{}})
+        side=r["option_type"]; strike=float(r["strike_price"]); oi=float(r["oi_xaut"] or 0)
+        gamma=float(r["gamma"] or 0); iv=float(r["implied_volatility"]) if r["implied_volatility"] is not None else None
+        change=oi-float(previous.get(r["product_id"],{}).get("oi_xaut") or 0) if r["product_id"] in previous else None
+        g["calls" if side=="C" else "puts"].append((strike,oi,iv,gamma))
+        st=g["strikes"].setdefault(strike,{"strike_price":strike,"call_oi":0.0,"put_oi":0.0,
+            "call_change":None,"put_change":None,"call_gex":0.0,"put_gex":0.0})
+        st["call_oi" if side=="C" else "put_oi"]+=oi
+        st["call_gex" if side=="C" else "put_gex"]+=gamma*oi*spot*spot
+        if change is not None:st["call_change" if side=="C" else "put_change"]=change
+    expiries=[]
+    for expiry,g in sorted(grouped.items()):
+        calls,puts=g["calls"],g["puts"]; ct=sum(x[1] for x in calls);pt=sum(x[1] for x in puts)
+        strikes=sorted(g["strikes"])
+        payouts={k:sum(max(k-s,0)*v for s,v,_,_ in calls)+sum(max(s-k,0)*v for s,v,_,_ in puts) for k in strikes}
+        cg={k:v["call_gex"] for k,v in g["strikes"].items()}; pg={k:v["put_gex"] for k,v in g["strikes"].items()}
+        cwall=max(cg,key=cg.get) if cg and max(cg.values())>0 else None
+        pwall=max(pg,key=pg.get) if pg and max(pg.values())>0 else None
+        civ=[x[2] for x in calls if x[2] is not None and x[0]>spot]
+        piv=[x[2] for x in puts if x[2] is not None and x[0]<spot]
+        expiries.append({"expiry_date":g["expiry_date"],"expiry_ts":expiry,"call_oi":ct,"put_oi":pt,
+          "pcr":pt/ct if ct else None,"max_pain":min(payouts,key=payouts.get) if payouts else None,
+          "call_gex_wall":cwall,"put_gex_wall":pwall,
+          "iv_skew":(sum(civ)/len(civ)-sum(piv)/len(piv)) if civ and piv else None})
+    front=expiries[0] if expiries else {}
+    return _json({"status":"READY","snapshot_ts":snapshot,"spot_price":spot,"expiries":expiries[:2],
+      "strikes":[{"expiry_date":r["expiry_date"],**v} for r in current
+        for v in []] if False else [
+          {"expiry_date":g["expiry_date"],**v}
+          for expiry,g in sorted(grouped.items()) for _,v in sorted(g["strikes"].items())],
+      "metrics":front,"contract_value_xaut":0.001})
+
+@app.get("/api/xaut-overview")
+def xaut_overview(_username: str = Depends(require_dashboard_auth)):
+    try:return _cached_json("xaut",load_xaut_overview)
+    except Exception as exc:raise HTTPException(status_code=503,detail=f"XAUT data unavailable: {type(exc).__name__}") from exc
+
+@app.get("/api/xaut-options")
+def xaut_options_overview(_username: str = Depends(require_dashboard_auth)):
+    try:return _cached_json("xaut_options",load_xaut_options_context)
+    except Exception as exc:raise HTTPException(status_code=503,detail=f"XAUT options unavailable: {type(exc).__name__}") from exc
+
+
 @app.get("/api/nifty-overview")
 def nifty_overview(_username: str = Depends(require_dashboard_auth)):
     try:
@@ -1403,7 +1535,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 </style></head>
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
-<nav class="tabbar" aria-label="Market dashboard"><button id="tab-btc" class="tab active" type="button">BTCUSD</button><button id="tab-nifty" class="tab" type="button">NIFTY 50 SPOT</button></nav>
+<nav class="tabbar" aria-label="Market dashboard"><button id="tab-btc" class="tab active" type="button">BTCUSD</button><button id="tab-nifty" class="tab" type="button">NIFTY 50 SPOT</button><button id="tab-xaut" class="tab" type="button">XAUTUSD</button></nav>
 <section id="nifty-view" class="section" hidden>
 <div class="context-chart-grid nifty-context-grid">
 <section class="panel section ladder-card" id="nifty-value-ladder-card" aria-label="NIFTY 50 Spot prior and developing value ladder">
@@ -1439,6 +1571,37 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <div class="sub">Read-only profiles from the already-loaded completed 30m NSE brackets · 10-point TPO rows · 70% Value Area.</div></section>
 <footer>NIFTY 50 Spot · Yahoo Finance ^NSEI · 10-point TPO rows · 70% value area · 09:15–15:30 IST. No OI or BTC data dependency.</footer>
 </section>
+
+<section id="xaut-view" class="section" hidden>
+ <section class="panel section ladder-card" id="xaut-value-ladder-card" aria-label="XAUTUSD prior and live developing value ladder">
+  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">XAUTUSD · 5.00 price rows · 70% value area · descriptive only</div></div><span class="pill">READ-ONLY</span></div>
+  <div class="ladder-metrics" id="xaut-ladder-metrics"></div><div class="ladder-plot" id="xaut-ladder-plot" aria-live="polite"></div>
+  <div class="sub ladder-note">TPO profile from completed 30m XAUTUSD candles. No Playbook, directional trigger, or execution logic.</div>
+ </section>
+ <section class="panel section" id="xaut-options-card">
+  <div class="ladder-heading"><div><h2>OPTIONS OI · EXPIRY & STRIKE CONTEXT</h2><div class="sub">Delta India XAUT options · 0.001 XAUT contract multiplier · descriptive context only</div></div><span class="pill">READ-ONLY</span></div>
+  <div class="sub" id="xaut-options-status">Waiting for XAUT option-chain snapshots…</div>
+  <div class="options-kpis" id="xaut-options-kpis">
+   <div class="options-kpi"><small>Max Pain</small><strong>N/A</strong></div><div class="options-kpi"><small>OI PCR</small><strong>N/A</strong></div><div class="options-kpi"><small>Call GEX Wall</small><strong>N/A</strong></div><div class="options-kpi"><small>Put GEX Wall</small><strong>N/A</strong></div><div class="options-kpi"><small>IV Skew</small><strong>N/A</strong></div>
+  </div>
+  <div class="oi-expiry-layout" id="xaut-oi-expiry-layout">
+   <aside class="oi-expiry-summary" id="xaut-front-expiry-summary" aria-label="XAUT active expiry summary"></aside>
+   <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3><div id="xaut-options-chart"><div class="oi-chart-empty">Awaiting XAUT option snapshots…</div></div><div class="sub">Mirrored Call / Put OI · signed Δ OI badges in XAUT · dashed yellow line marks snapshot CMP</div></div>
+   <aside class="oi-expiry-summary next" id="xaut-next-expiry-summary" aria-label="XAUT next expiry summary"></aside>
+  </div>
+ </section>
+ <section class="grid">
+  <div class="panel"><h2>Latest XAUTUSD CMP</h2><div class="metric" id="xaut-price">—</div><div class="sub" id="xaut-price-time">Completed 30m candle</div></div>
+  <div class="panel"><h2>Futures OI</h2><div class="metric" id="xaut-oi">—</div><div class="sub" id="xaut-oi-delta">Δ unavailable</div></div>
+ </section>
+ <section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>
+  <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th></tr></thead>
+  <tbody id="xaut-subsession-progression"><tr><td colspan="9">Loading completed XAUT candles…</td></tr></tbody></table></div>
+  <div class="sub">Prior US Overnight · Asia · Europe · US Cash · 5.00 TPO rows · 70% value area.</div>
+ </section>
+ <footer>XAUTUSD · Delta India PRICE / OI 30m candles · two nearest active option expiries · read-only observation. No BTC Playbook v1.4 or Options-Gamma v0.1 dependency.</footer>
+</section>
+
 <div id="btc-view">
 <div class="context-chart-grid btc-context-grid">
 <section class="panel section ladder-card" id="btc-value-ladder-card" aria-label="BTCUSD prior and developing value ladder">
@@ -1513,8 +1676,11 @@ function selectMarket(market){
  activeMarket=market;
  document.getElementById('btc-view').hidden=market!=='btc';
  document.getElementById('nifty-view').hidden=market!=='nifty';
+ document.getElementById('xaut-view').hidden=market!=='xaut';
  document.getElementById('tab-btc').classList.toggle('active',market==='btc');
  document.getElementById('tab-nifty').classList.toggle('active',market==='nifty');
+ document.getElementById('tab-xaut').classList.toggle('active',market==='xaut');
+ if(market==='xaut')refreshXaut().catch(e=>{document.getElementById('xaut-options-status').textContent='XAUT data unavailable: '+e.message});
  if(market==='nifty')refreshNifty().catch(e=>{document.getElementById('nifty-developing-status').textContent='Nifty data unavailable: '+e.message});
 }
 function expirySummaryHtml(title,expiry,callOi,putOi,ratio,callWall,putWall,unavailable=false){
@@ -1601,6 +1767,59 @@ async function refreshNifty(){
  ).join('')||'<tr><td colspan="10">No completed NSE brackets available</td></tr>';
 }
 
+
+
+function xautExpirySummary(title,row){
+ if(!row){return '<h4>'+title+'</h4><div class="expiry-date">N/A</div><div class="sub">Expiry summary unavailable.</div>';}
+ const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
+ return '<h4>'+title+'</h4><div class="expiry-date">'+escHtml(row.expiry_date)+'</div><dl>'+
+ '<div><dt>Call OI (XAUT)</dt><dd>'+n(row.call_oi)+'</dd></div><div><dt>Put OI (XAUT)</dt><dd>'+n(row.put_oi)+'</dd></div>'+
+ '<div><dt>Put / Call</dt><dd>'+n(row.pcr)+'</dd></div><div><dt>Call GEX Wall</dt><dd>'+n(row.call_gex_wall)+'</dd></div>'+
+ '<div><dt>Put GEX Wall</dt><dd>'+n(row.put_gex_wall)+'</dd></div></dl>';
+}
+async function refreshXautOptions(){
+ const status=document.getElementById('xaut-options-status');
+ try{
+  const r=await fetch('/api/xaut-options',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
+  const d=await r.json();
+  if(d.status!=='READY'){status.textContent=d.reason||'XAUT options unavailable';return;}
+  const expiries=d.expiries||[],m=expiries[0]||{},next=expiries[1]||{};
+  document.getElementById('xaut-front-expiry-summary').innerHTML=xautExpirySummary('Active Expiry',m);
+  document.getElementById('xaut-next-expiry-summary').innerHTML=xautExpirySummary('Next Expiry',next);
+  const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
+  const card=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
+  document.getElementById('xaut-options-kpis').innerHTML=
+   card('Max Pain',n(m.max_pain))+card('OI PCR',n(m.pcr))+card('Call GEX Wall',n(m.call_gex_wall))+
+   card('Put GEX Wall',n(m.put_gex_wall))+card('IV Skew',m.iv_skew==null?'N/A':(m.iv_skew>0?'+':'')+n(m.iv_skew)+' vol pts');
+  const rows=(d.strikes||[]).filter(x=>String(x.expiry_date)===String(m.expiry_date)).sort((a,b)=>b.strike_price-a.strike_price);
+  if(!rows.length){document.getElementById('xaut-options-chart').innerHTML='<div class="oi-chart-empty">No active expiry strike rows</div>';return;}
+  const max=Math.max(1,...rows.flatMap(x=>[x.call_oi,x.put_oi].map(v=>Number(v)||0)));
+  const top=24,rowH=27,height=top+rows.length*rowH+12;let svg='<svg class="oi-chart-svg" viewBox="0 0 1000 '+height+'" role="img" aria-label="XAUT mirrored Call and Put open interest by strike">';
+  svg+='<line class="oi-zero" x1="500" y1="18" x2="500" y2="'+(height-8)+'"/>';
+  rows.forEach((x,i)=>{const y=top+i*rowH+4,c=Number(x.call_oi)||0,p=Number(x.put_oi)||0,cw=c/max*330,pw=p/max*330;
+   svg+='<rect class="oi-call-bar" x="500" y="'+y+'" width="'+cw.toFixed(1)+'" height="17" rx="3"/><rect class="oi-put-bar" x="'+(500-pw).toFixed(1)+'" y="'+y+'" width="'+pw.toFixed(1)+'" height="17" rx="3"/><text class="oi-strike-label" x="500" y="'+(y-2)+'" text-anchor="middle">'+n(x.strike_price)+'</text>';
+   for(const side of ['call','put']){const delta=x[side+'_change'];if(delta===null||delta===undefined)continue;const call=side==='call',bx=call?Math.max(504,Math.min(904,500+cw+6)):Math.max(2,Math.min(410,500-pw-96)),v=Number(delta);
+    svg+='<rect class="oi-change-pill '+(call?'call':'put')+'" x="'+bx.toFixed(1)+'" y="'+(y-1)+'" width="92" height="19" rx="8"/><text class="oi-change-text '+(call?'call':'put')+'" x="'+(bx+46).toFixed(1)+'" y="'+(y+13)+'" text-anchor="middle">'+(v>0?'+':'')+n(v)+' XAUT</text>';
+   }
+  });
+  const spot=Number(d.spot_price),lo=Math.min(...rows.map(x=>Number(x.strike_price))),hi=Math.max(...rows.map(x=>Number(x.strike_price))),cy=top+(hi-spot)/(hi-lo||1)*(rows.length*rowH);
+  svg+='<line class="oi-cmp-line" x1="18" y1="'+cy.toFixed(1)+'" x2="982" y2="'+cy.toFixed(1)+'"/><rect class="oi-cmp-tag" x="850" y="'+(cy-11).toFixed(1)+'" width="132" height="22" rx="5"/><text class="oi-cmp-text" x="916" y="'+(cy+4).toFixed(1)+'" text-anchor="middle">CMP '+n(spot)+'</text></svg>';
+  document.getElementById('xaut-options-chart').innerHTML=svg;observeOiChart(document.getElementById('xaut-options-chart'));
+  status.textContent='Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · Spot '+n(spot)+' · active '+(m.expiry_date||'N/A')+' · next '+(next.expiry_date||'N/A')+' · GEX descriptive';
+ }catch(e){status.textContent='XAUT options unavailable: '+e.message;}
+}
+async function refreshXaut(){
+ refreshXautOptions();
+ const r=await fetch('/api/xaut-overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
+ const d=await r.json();renderValueLadder('xaut',d.value_ladder);
+ const p=d.latest_price||{},oi=d.futures_oi||{};
+ document.getElementById('xaut-price').textContent=fmt(p.close);
+ document.getElementById('xaut-price-time').textContent=p.timestamp?'Candle '+new Date(p.timestamp).toISOString().slice(0,16)+' UTC':'No XAUT candle';
+ document.getElementById('xaut-oi').textContent=fmt(oi.latest);
+ document.getElementById('xaut-oi-delta').textContent=oi.delta===null?'Δ unavailable':'Δ '+fmt(oi.delta);
+ const rows=d.subsession_value_progression||[];
+ document.getElementById('xaut-subsession-progression').innerHTML=rows.map(s=>'<tr><td>'+escHtml(s.session)+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td></tr>').join('')||'<tr><td colspan="9">No completed XAUT candles available</td></tr>';
+}
 
 function escHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function ladderNumber(v){return v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});}
@@ -1802,7 +2021,7 @@ async function refresh(){
  const totals=sh.totals||{};document.getElementById('shadow-r').textContent=Number(totals.realized_r||0).toFixed(2)+'R';document.getElementById('shadow-state').textContent+=' · '+(totals.open_trades||0)+' open · '+(totals.total_trades||0)+' total trades';
  document.getElementById('trades').innerHTML=trades.length?trades.map(t=>'<tr><td>'+escHtml(t.session_date)+'</td><td>'+fmtGammaEntryTime(t.entry_time_utc)+'</td><td>'+escHtml(t.pattern)+'</td><td>'+escHtml(t.side)+'</td><td>'+escHtml(t.status)+'</td><td>'+fmt(t.entry_price)+'</td><td>'+fmt(t.stop_price)+'</td><td>'+fmt(t.target_price)+'</td><td>'+escHtml(t.discovery_state)+'</td><td>'+escHtml(t.oi_class)+'</td><td>'+fmtGammaEntryTime(t.exit_candle_close)+'</td><td>'+escHtml(t.exit_reason||'—')+'</td><td>'+ (t.realized_r===null?'—':Number(t.realized_r).toFixed(2)+'R')+'</td></tr>').join(''):'<tr><td colspan="13">No shadow trades logged yet</td></tr>';
 }
-document.getElementById('tab-btc').addEventListener('click',()=>selectMarket('btc'));document.getElementById('tab-nifty').addEventListener('click',()=>selectMarket('nifty'));
+document.getElementById('tab-btc').addEventListener('click',()=>selectMarket('btc'));document.getElementById('tab-nifty').addEventListener('click',()=>selectMarket('nifty'));document.getElementById('tab-xaut').addEventListener('click',()=>selectMarket('xaut'));
 const REFRESH_INTERVAL_MS=60000;
 let refreshTimer=null;
 function refreshActiveMarket(){
