@@ -1083,8 +1083,7 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
 
     assert "function escHtml(value)" in HTML
     for fragment in (
-        "escHtml(x.baseline)", "escHtml(x.option_type)",
-        "escHtml(s.session)", "escHtml(s.value_step)",
+        "escHtml(badge)", "escHtml(s.session)", "escHtml(s.value_step)",
         "escHtml(model.market)", "escHtml(label)",
         "escHtml(expiry||'N/A')", "escHtml(t.symbol)",
         "escHtml(t.expiry_date)", "escHtml(t.side)", "escHtml(t.status)",
