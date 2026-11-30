@@ -907,7 +907,64 @@ def test_btc_and_nifty_options_oi_use_side_summary_cards_without_expiry_table():
     assert "renderBtcExpiry('btc-front-expiry-summary','Active Expiry',expiryRows[0])" in HTML
     assert "renderBtcExpiry('btc-next-expiry-summary','Next Expiry',expiryRows[1])" in HTML
     assert "renderNiftyExpirySummaries(d,m)" in HTML
-    assert "Next-expiry rows are not included in this read-only payload." in HTML
+    assert "const next=data.next_expiry" in HTML
+    assert "next.total_call_oi" in HTML and "next.largest_put_oi" in HTML
+    assert "Next-expiry summary unavailable in this snapshot." in HTML
+    assert "fetch('/api/nifty-options-oi'" in HTML
+    assert "/api/nifty-options-oi" in __import__("browser_dashboard.main", fromlist=["app"]).app.openapi()["paths"]
+
+
+def test_nifty_next_expiry_summary_uses_second_active_expiry_and_all_required_fields():
+    from browser_dashboard.main import _build_nifty_next_expiry_summary
+
+    snapshot = datetime(2026, 11, 30, 4, 0, tzinfo=timezone.utc)
+    rows = [
+        {"expiry_ts": snapshot + timedelta(days=1), "expiry_date": date(2026, 12, 1),
+         "strike_price": 26000, "option_type": "CE", "open_interest": 100},
+        {"expiry_ts": snapshot + timedelta(days=1), "expiry_date": date(2026, 12, 1),
+         "strike_price": 26000, "option_type": "PE", "open_interest": 200},
+        {"expiry_ts": snapshot + timedelta(days=8), "expiry_date": date(2026, 12, 8),
+         "strike_price": 25800, "option_type": "CE", "open_interest": 700},
+        {"expiry_ts": snapshot + timedelta(days=8), "expiry_date": date(2026, 12, 8),
+         "strike_price": 25900, "option_type": "CE", "open_interest": 900},
+        {"expiry_ts": snapshot + timedelta(days=8), "expiry_date": date(2026, 12, 8),
+         "strike_price": 25700, "option_type": "PE", "open_interest": 1200},
+        {"expiry_ts": snapshot + timedelta(days=8), "expiry_date": date(2026, 12, 8),
+         "strike_price": 25600, "option_type": "PE", "open_interest": 600},
+        {"expiry_ts": snapshot, "expiry_date": date(2026, 11, 30),
+         "strike_price": 25000, "option_type": "CE", "open_interest": 9999},
+    ]
+    result = _build_nifty_next_expiry_summary(rows, snapshot)
+    assert result == {
+        "expiry_date": date(2026, 12, 8), "total_call_oi": 1600.0,
+        "total_put_oi": 1800.0, "pcr": pytest.approx(1.125),
+        "largest_call_strike": 25900.0, "largest_call_oi": 900.0,
+        "largest_put_strike": 25700.0, "largest_put_oi": 1200.0,
+    }
+    assert _build_nifty_next_expiry_summary(rows[:2], snapshot) is None
+
+
+def test_nifty_dashboard_removes_duplicate_change_table_and_value_cards():
+    from browser_dashboard.main import HTML
+
+    assert 'id="nifty-options-changes"' not in HTML
+    assert "Change in OI (lots)" not in HTML
+    assert "Prior Completed Session · VAH / POC / VAL" not in HTML
+    assert "Live Developing Value ·" not in HTML
+    assert "nifty-vah" not in HTML and "nifty-dvah" not in HTML
+    assert "Math.abs(Number(item.value)-Number(model.cmp))<=15" in HTML
+    assert "labelY=Math.max(top+18,Math.min(bottom-18,cmpAnchorY+offset))" in HTML
+
+
+def test_nifty_change_badges_are_rendered_at_chart_bar_tips_from_30m_ce_pe_deltas():
+    from browser_dashboard.main import HTML
+
+    assert "changeMap=new Map(changes.filter(x=>x.baseline===baseline" in HTML
+    assert "Math.abs(Number(x.change_in_oi)||0)>=5000" in HTML
+    assert "for(const side of ['CE','PE'])" in HTML
+    assert "oi-change-pill '+pillClass" in HTML
+    assert "n(delta)+' lots'" in HTML
+    assert "nifty-options-changes" not in HTML
 
 
 def test_expiry_summary_cards_show_all_six_required_fields():
@@ -1026,8 +1083,7 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
 
     assert "function escHtml(value)" in HTML
     for fragment in (
-        "escHtml(x.baseline)", "escHtml(x.option_type)",
-        "escHtml(s.session)", "escHtml(s.value_step)",
+        "escHtml(badge)", "escHtml(s.session)", "escHtml(s.value_step)",
         "escHtml(model.market)", "escHtml(label)",
         "escHtml(expiry||'N/A')", "escHtml(t.symbol)",
         "escHtml(t.expiry_date)", "escHtml(t.side)", "escHtml(t.status)",
