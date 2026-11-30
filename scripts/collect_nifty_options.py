@@ -30,7 +30,7 @@ def fetch_chain(session,expiry):
 def _within_market_hours(local):
     """NSE weekday collection window with a five-minute scheduler grace period."""
     local_time = local.time().replace(tzinfo=None)
-    return local.weekday() < 5 and time(9,15) <= local_time <= time(15,35)
+    return local.weekday() < 5 and time(9,15) <= local_time <= time(15,45)
 
 
 def collect(database_url=None, snapshot_at=None):
@@ -41,7 +41,7 @@ def collect(database_url=None, snapshot_at=None):
     if snapshot_ts.tzinfo is None: raise ValueError("snapshot_at must be timezone-aware")
     snapshot_ts=snapshot_ts.astimezone(timezone.utc)
     if not _within_market_hours(local):
-        raise RuntimeError("Only NSE weekdays 09:15–15:35 IST are permitted")
+        raise RuntimeError("Only NSE weekdays 09:15–15:45 IST are permitted")
     session=requests.Session(); session.headers.update(HEADERS)
     try:
         warm=session.get(BASE+"/option-chain",timeout=20); warm.raise_for_status()
