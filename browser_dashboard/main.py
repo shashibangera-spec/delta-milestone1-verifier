@@ -869,7 +869,7 @@ def load_nifty_options_context():
     current=grouped["current"]
     if not current:
         return {"status":"UNAVAILABLE","reason":"No NIFTY options snapshots yet",
-                "snapshot_ts":None,"spot_price":None,"metrics":{},"strikes":[],"changes":[]}
+                "snapshot_ts":None,"spot_price":None,"metrics":{},"strikes":[],"changes":[],"next_expiry":None}
     result=build_nifty_context(current,current[0]["spot_price"],current[0]["snapshot_ts"],
                                {k:grouped[k] for k in ("30m","session_open")})
     result["baseline_status"]={k:bool(grouped[k]) for k in ("30m","session_open")}
