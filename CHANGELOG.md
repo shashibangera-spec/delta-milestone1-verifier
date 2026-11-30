@@ -98,3 +98,8 @@
 - Use one canonical NIFTY CMP across the Value Ladder, nearest-level calculations, and Latest NIFTY 50 Spot card, preferring current-session NSE underlyingValue and falling back to Yahoo's latest completed 15-minute close.
 - Add scheduler, recovery-window, idempotency timestamp, CMP-source selection, and dashboard wiring regression tests.
 - No BTC Playbook rules, BTC collector cadence, database schema, or migration changes.
+
+
+## Railway NIFTY collector image packaging correction
+- Include the existing `scripts/collect_nifty_options.py` module in the Railway collector image so the continuous worker can import and execute it.
+- Add a Dockerfile regression test for the packaged collector module.

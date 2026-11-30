@@ -284,3 +284,11 @@ class NiftyCollectionSchedulerTests(unittest.TestCase):
         self.assertIn("def collect(database_url=None, snapshot_at=None)", source)
         self.assertIn("rows.append((snapshot_ts", source)
         self.assertIn("ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type)", source)
+
+
+
+def test_railway_collector_image_includes_nifty_collector_module():
+    from pathlib import Path
+
+    dockerfile = Path("Dockerfile").read_text()
+    assert "COPY scripts/collect_nifty_options.py ./scripts/collect_nifty_options.py" in dockerfile
