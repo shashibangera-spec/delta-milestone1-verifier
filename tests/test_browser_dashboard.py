@@ -454,6 +454,69 @@ def test_dashboard_refresh_pauses_when_hidden_and_resumes_immediately():
     assert "if(!document.hidden)refresh()" in HTML
 
 
+def test_atr20_uses_completed_candles_and_standard_true_range_with_cmp_percent():
+    from browser_dashboard.main import _calculate_atr20
+
+    start = datetime(2026, 11, 27, 0, 0, tzinfo=timezone.utc)
+    candles = []
+    for index in range(20):
+        candles.append({
+            "candle_time": start + timedelta(minutes=30 * index),
+            "high_value": 110,
+            "low_value": 90,
+            "close_value": 100,
+        })
+    # This unfinished candle has an intentionally extreme range and must be ignored.
+    candles.append({
+        "candle_time": start + timedelta(minutes=30 * 20),
+        "high_value": 1000,
+        "low_value": 0,
+        "close_value": 100,
+    })
+    result = _calculate_atr20(
+        candles, 6000, 30,
+        start + timedelta(minutes=30 * 20, seconds=1),
+    )
+    assert result == {"points": 20.0, "percent": pytest.approx(20 / 6000 * 100)}
+
+
+def test_atr20_true_range_includes_previous_close_gap_and_requires_twenty_completed_bars():
+    from browser_dashboard.main import _calculate_atr20
+
+    start = datetime(2026, 11, 27, 0, 0, tzinfo=timezone.utc)
+    candles = [{
+        "candle_time": start + timedelta(minutes=30 * index),
+        "high": 105,
+        "low": 95,
+        "close": 100 if index == 0 else 80,
+    } for index in range(19)]
+    assert _calculate_atr20(candles, 1000, 30, start + timedelta(hours=10)) is None
+    candles.append({
+        "candle_time": start + timedelta(minutes=30 * 19),
+        "high": 105,
+        "low": 95,
+        "close": 80,
+    })
+    result = _calculate_atr20(candles, 1000, 30, start + timedelta(hours=10))
+    # First TR is 10, second is 10, and later bars include the 25-point gap from 80.
+    assert result["points"] == pytest.approx((10 + 10 + 18 * 25) / 20)
+    assert result["percent"] == pytest.approx(result["points"] / 1000 * 100)
+
+
+def test_value_ladder_renders_atr20_fourth_card_for_all_three_assets():
+    from browser_dashboard.main import HTML
+
+    assert ".ladder-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))" in HTML
+    assert ".ladder-metrics{grid-template-columns:repeat(2,minmax(0,1fr))" in HTML
+    assert "const atr=model.atr20" in HTML
+    assert "metric('Nearest Level Below',model.nearest_below,'below')+" in HTML
+    assert '<small>ATR (20)</small>' in HTML
+    assert "ladderNumber(atr.points)+' pts'" in HTML
+    assert "ladderNumber(atr.percent)+'% of CMP'" in HTML
+    for prefix in ("btc", "nifty", "xaut"):
+        assert f"renderValueLadder('{prefix}',d.value_ladder)" in HTML
+
+
 def test_value_ladder_nearest_levels_and_distance_percent_math_for_btcusd():
     from browser_dashboard.main import _build_value_ladder_model
 
