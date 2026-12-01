@@ -498,8 +498,8 @@ def test_atr20_true_range_includes_previous_close_gap_and_requires_twenty_comple
         "close": 80,
     })
     result = _calculate_atr20(candles, 1000, 30, start + timedelta(hours=10))
-    # First TR is 10; the remaining 19 TRs include the 15-point gap from 100 to 95.
-    assert result["points"] == pytest.approx((10 + 19 * 15) / 20)
+    # First TR is 10, second is 10, and later bars include the 25-point gap from 80.
+    assert result["points"] == pytest.approx((10 + 10 + 18 * 25) / 20)
     assert result["percent"] == pytest.approx(result["points"] / 1000 * 100)
 
 
