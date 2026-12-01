@@ -858,6 +858,29 @@ def _xaut_profile(rows, start, end, row_size=5.0):
     return {"vah":(right+1)*row_size,"poc":(poc+.5)*row_size,
             "val":left*row_size,"candles":len(selected)}
 
+def _xaut_value_step(profile, previous_completed_profile):
+    """Classify XAUT sub-session value migration using the BTC/NIFTY comparison rule."""
+    value_step = "INITIAL"
+    if (
+        profile is not None and previous_completed_profile is not None
+        and all(profile.get(key) is not None for key in ("val", "poc", "vah"))
+        and all(previous_completed_profile.get(key) is not None for key in ("val", "poc", "vah"))
+    ):
+        current_levels = (profile["val"], profile["poc"], profile["vah"])
+        previous_levels = (
+            previous_completed_profile["val"],
+            previous_completed_profile["poc"],
+            previous_completed_profile["vah"],
+        )
+        if all(current > previous for current, previous in zip(current_levels, previous_levels)):
+            value_step = "VALUE STEPPED UP"
+        elif all(current < previous for current, previous in zip(current_levels, previous_levels)):
+            value_step = "VALUE STEPPED DOWN"
+        else:
+            value_step = "OVERLAPPING / INSIDE"
+    return value_step
+
+
 def load_xaut_overview():
     now=datetime.now(timezone.utc); today=now.replace(hour=0,minute=0,second=0,microsecond=0)
     with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
@@ -881,16 +904,21 @@ def load_xaut_overview():
              ("Europe",today+timedelta(hours=8),today+timedelta(hours=13,minutes=30)),
              ("US Cash",today+timedelta(hours=13,minutes=30),now+timedelta(minutes=30))]
     progression=[]
+    previous_completed_profile=None
     for label,start,end in windows:
         subset=[r for r in prices if start<=r["candle_time"]<end and
                 r["candle_time"]+timedelta(minutes=30)<=now]
         profile=_xaut_profile(prices,start,end)
+        value_step=_xaut_value_step(profile,previous_completed_profile)
         progression.append({"session":label,"candles":len(subset),
           "open":subset[0]["open_value"] if subset else None,
           "high":max((r["high_value"] for r in subset if r["high_value"] is not None),default=None),
           "low":min((r["low_value"] for r in subset if r["low_value"] is not None),default=None),
           "close":subset[-1]["close_value"] if subset else None,
-          "val":profile["val"],"poc":profile["poc"],"vah":profile["vah"]})
+          "val":profile["val"],"poc":profile["poc"],"vah":profile["vah"],
+          "value_step":value_step})
+        if now>=end and all(profile.get(key) is not None for key in ("val","poc","vah")):
+            previous_completed_profile=profile
     return _json({"value_ladder":ladder,"latest_price":None if latest is None else {
       "close":cmp,"timestamp":latest["candle_time"]},"prior":prior,"developing":developing,
       "subsession_value_progression":progression,
@@ -1619,8 +1647,8 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="panel"><h2>Futures OI</h2><div class="metric" id="xaut-oi">—</div><div class="sub" id="xaut-oi-delta">Δ unavailable</div></div>
  </section>
  <section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>
-  <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th></tr></thead>
-  <tbody id="xaut-subsession-progression"><tr><td colspan="9">Loading completed XAUT candles…</td></tr></tbody></table></div>
+  <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
+  <tbody id="xaut-subsession-progression"><tr><td colspan="10">Loading completed XAUT candles…</td></tr></tbody></table></div>
   <div class="sub">Prior US Overnight · Asia · Europe · US Cash · 5.00 TPO rows · 70% value area.</div>
  </section>
  <footer>XAUTUSD · Delta India PRICE / OI 30m candles · two nearest active option expiries · read-only observation. No BTC Playbook v1.4 or Options-Gamma v0.1 dependency.</footer>
@@ -1848,7 +1876,7 @@ async function refreshXaut(){
  document.getElementById('xaut-oi').textContent=fmt(oi.latest);
  document.getElementById('xaut-oi-delta').textContent=oi.delta===null?'Δ unavailable':'Δ '+fmt(oi.delta);
  const rows=d.subsession_value_progression||[];
- document.getElementById('xaut-subsession-progression').innerHTML=rows.map(s=>'<tr><td>'+escHtml(s.session)+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td></tr>').join('')||'<tr><td colspan="9">No completed XAUT candles available</td></tr>';
+ document.getElementById('xaut-subsession-progression').innerHTML=rows.map(s=>'<tr><td>'+escHtml(s.session)+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+escHtml(s.value_step)+'</td></tr>').join('')||'<tr><td colspan="10">No completed XAUT candles available</td></tr>';
 }
 
 function escHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}

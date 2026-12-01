@@ -1040,6 +1040,33 @@ def test_options_context_selects_nearest_active_expiry_only():
     assert [row["strike_price"] for row in context["strikes"]] == [110000, 100000, 90000]
 
 
+
+
+
+def test_xaut_value_step_matches_btc_and_nifty_classification():
+    from browser_dashboard.main import _xaut_value_step
+
+    previous = {"val": 100, "poc": 125, "vah": 150}
+    assert _xaut_value_step({"val": 110, "poc": 135, "vah": 160}, previous) == "VALUE STEPPED UP"
+    assert _xaut_value_step({"val": 90, "poc": 115, "vah": 140}, previous) == "VALUE STEPPED DOWN"
+    assert _xaut_value_step({"val": 100, "poc": 130, "vah": 160}, previous) == "OVERLAPPING / INSIDE"
+    assert _xaut_value_step({"val": 100, "poc": 125, "vah": 150}, None) == "INITIAL"
+    assert _xaut_value_step({"val": None, "poc": None, "vah": None}, previous) == "INITIAL"
+
+
+def test_xaut_subsession_progression_has_value_step_column_and_badges():
+    from browser_dashboard.main import HTML
+
+    start = HTML.index('<section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>')
+    end = HTML.index("</section>", start)
+    table = HTML[start:end]
+    assert "<th>VAH</th><th>Value Step</th>" in table
+    assert 'id="xaut-subsession-progression"' in table
+    assert 'colspan="10"' in table
+    assert "escHtml(s.value_step)" in HTML
+    assert 'colspan="10">No completed XAUT candles available' in HTML
+
+
 def test_xaut_largest_oi_is_calculated_from_each_expirys_aggregated_strikes():
     from browser_dashboard.main import _xaut_largest_oi
 
