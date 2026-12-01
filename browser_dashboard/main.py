@@ -390,6 +390,62 @@ def _calculate_subsession_value_progression(rows, session_date, now):
 
 
 
+def _calculate_atr20(candles, cmp, interval_minutes, now=None):
+    """Calculate Wilder ATR(20) from already-loaded completed OHLC candles.
+
+    No I/O is performed. Candle timestamps denote interval opens; unfinished
+    intervals are excluded. The first available True Range is high-low.
+    """
+    import math
+
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    interval = timedelta(minutes=interval_minutes)
+    ordered = []
+    for row in candles or []:
+        timestamp = _as_utc_datetime(row.get("candle_time", row.get("timestamp")))
+        if timestamp is None or timestamp + interval > now:
+            continue
+        try:
+            high = float(row.get("high_value", row.get("high")))
+            low = float(row.get("low_value", row.get("low")))
+            close = float(row.get("close_value", row.get("close")))
+        except (TypeError, ValueError):
+            return None
+        if not all(math.isfinite(value) for value in (high, low, close)) or high < low:
+            return None
+        ordered.append((timestamp, high, low, close))
+
+    ordered.sort(key=lambda item: item[0])
+    if len(ordered) < 20 or cmp is None:
+        return None
+    try:
+        cmp_value = float(cmp)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(cmp_value) or cmp_value == 0:
+        return None
+
+    true_ranges = []
+    previous_close = None
+    for _, high, low, close in ordered:
+        if previous_close is None:
+            true_range = high - low
+        else:
+            true_range = max(
+                high - low,
+                abs(high - previous_close),
+                abs(low - previous_close),
+            )
+        true_ranges.append(true_range)
+        previous_close = close
+
+    # Seed with the first 20 True Ranges, then apply Wilder's smoothing.
+    atr = sum(true_ranges[:20]) / 20
+    for true_range in true_ranges[20:]:
+        atr = ((atr * 19) + true_range) / 20
+    return {"points": atr, "percent": atr / abs(cmp_value) * 100}
+
+
 def _build_value_ladder_model(market, cmp, prior, developing, completed_candles,
                               plot_height=320, min_label_gap=24):
     """Build display-only, price-proportional ladder coordinates and distance labels.
@@ -651,6 +707,11 @@ def load_overview():
          "val": live_developing.get("dval")},
         live_developing.get("candle_count", 0),
     )
+    btc_ladder["atr20"] = _calculate_atr20(
+        latest_price_rows,
+        latest_price_rows[-1]["close_value"] if latest_price_rows else None,
+        30, now,
+    )
     return _json({
         "value_ladder": btc_ladder,
         "as_of_utc": now,
@@ -818,6 +879,9 @@ def load_nifty_overview():
          "val": developing.get("val") if developing else None},
         len(prefix),
     )
+    nifty_ladder["atr20"] = _calculate_atr20(
+        frame.to_dict("records"), canonical_cmp["close"], 15, now,
+    )
     return _json({"value_ladder":nifty_ladder,"as_of_utc":now,"latest_price":None if canonical_cmp["close"] is None else {
         **canonical_cmp},
         "prior":prior,"developing":None if developing is None else {
@@ -899,6 +963,7 @@ def load_xaut_overview():
     latest=prices[-1] if prices else None
     cmp=float(latest["close_value"]) if latest and latest["close_value"] is not None else None
     ladder=_build_value_ladder_model("XAUTUSD",cmp,prior,developing,developing["candles"],plot_height=320)
+    ladder["atr20"]=_calculate_atr20(prices,cmp,30,now)
     windows=[("Prior US Overnight",today-timedelta(hours=4),today),
              ("Asia",today,today+timedelta(hours=8)),
              ("Europe",today+timedelta(hours=8),today+timedelta(hours=13,minutes=30)),
@@ -1545,7 +1610,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 .context-chart-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:stretch;margin-top:14px}
 .context-chart-grid>.panel{min-width:0;margin-top:0}
 .ladder-card{overflow:hidden;display:flex;flex-direction:column}.ladder-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
-.ladder-heading h2{margin:0 0 3px}.ladder-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.ladder-heading h2{margin:0 0 3px}.ladder-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
 .ladder-metric{min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#0e1723}
 .ladder-metric small{display:block;font-size:10px;letter-spacing:.07em;text-transform:uppercase}
 .ladder-metric strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}
@@ -1578,7 +1643,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  .oi-chart-empty{padding:18px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:8px}
  @media(max-width:900px){.options-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
  @media(max-width:560px){.options-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.options-kpi{padding:8px}.options-kpi strong{font-size:14px}.options-chart-wrap{padding:7px}}
-@media(max-width:767px){main{padding:10px}.ladder-card{padding:10px}.ladder-heading{gap:6px}.ladder-heading h2{font-size:11px}.ladder-heading .sub{font-size:10px}.ladder-metrics{gap:5px}.ladder-metric{padding:7px 6px}.ladder-metric small{font-size:9px;line-height:1.25}.ladder-metric strong{font-size:clamp(11px,3.2vw,15px)}.ladder-metric .detail{font-size:9px;line-height:1.3}.ladder-svg .lane-title{font-size:12px}.ladder-svg .level-label{font-size:13px}.ladder-svg .level-price{font-size:15px}.ladder-svg .cmp-text{font-size:15px}}
+@media(max-width:767px){main{padding:10px}.ladder-card{padding:10px}.ladder-heading{gap:6px}.ladder-heading h2{font-size:11px}.ladder-heading .sub{font-size:10px}.ladder-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ladder-metric{padding:7px 6px}.ladder-metric small{font-size:9px;line-height:1.25}.ladder-metric strong{font-size:clamp(11px,3.2vw,15px)}.ladder-metric .detail{font-size:9px;line-height:1.3}.ladder-svg .lane-title{font-size:12px}.ladder-svg .level-label{font-size:13px}.ladder-svg .level-price{font-size:15px}.ladder-svg .cmp-text{font-size:15px}}
 @media(max-width:390px){.ladder-metric{padding:6px 4px}.ladder-metric strong{font-size:11px}.ladder-metric .detail{font-size:8px}}
 .oi-chart-svg .oi-strike-label{font-size:15px!important;font-weight:800!important}
 .oi-chart-svg .oi-change-text{font-size:13px!important;font-weight:800!important}
@@ -1890,10 +1955,12 @@ const ladderResizeObserver=new ResizeObserver(entries=>{for(const entry of entri
 function renderValueLadder(prefix,model){
  ladderModels[prefix]=model;
  const metrics=document.getElementById(prefix+'-ladder-metrics'),plot=document.getElementById(prefix+'-ladder-plot');
- if(!model||model.cmp===null||model.cmp===undefined){metrics.innerHTML='<div class="ladder-metric cmp"><small>LIVE CMP</small><strong>N/A</strong></div><div class="ladder-metric"><small>Nearest Level Above</small><strong>N/A</strong></div><div class="ladder-metric"><small>Nearest Level Below</small><strong>N/A</strong></div>';plot.innerHTML='<div class="ladder-empty">Value ladder unavailable — source CMP is not available.</div>';return;}
+ if(!model||model.cmp===null||model.cmp===undefined){metrics.innerHTML='<div class="ladder-metric cmp"><small>LIVE CMP</small><strong>N/A</strong></div><div class="ladder-metric"><small>Nearest Level Above</small><strong>N/A</strong></div><div class="ladder-metric"><small>Nearest Level Below</small><strong>N/A</strong></div><div class="ladder-metric"><small>ATR (20)</small><strong>N/A</strong><div class="detail">Insufficient completed candles</div></div>';plot.innerHTML='<div class="ladder-empty">Value ladder unavailable — source CMP is not available.</div>';return;}
  const metric=(label,item,kind)=>'<div class="ladder-metric '+escHtml(kind)+'"><small>'+escHtml(label)+'</small><strong>'+ (item?ladderNumber(item.level):'N/A')+'</strong><div class="detail">'+(item?((item.points>0?'+':'')+ladderNumber(item.points)+' pts · '+ladderNumber(item.percent)+'%'):'No level available')+'</div></div>';
+ const atr=model.atr20;
  metrics.innerHTML='<div class="ladder-metric cmp"><small>LIVE CMP</small><strong>'+ladderNumber(model.cmp)+'</strong><div class="detail">Latest available source price</div></div>'+
-  metric('Nearest Level Above',model.nearest_above,'above')+metric('Nearest Level Below',model.nearest_below,'below');
+  metric('Nearest Level Above',model.nearest_above,'above')+metric('Nearest Level Below',model.nearest_below,'below')+
+  '<div class="ladder-metric"><small>ATR (20)</small><strong>'+(atr?ladderNumber(atr.points)+' pts':'N/A')+'</strong><div class="detail">'+(atr?ladderNumber(atr.percent)+'% of CMP':'Insufficient completed candles')+'</div></div>';
  const mobile=window.matchMedia('(max-width:767px)').matches,width=mobile?360:1000,baseHeight=Math.max(320,Number(model.plot_height)||320),height=Math.max(baseHeight,Math.round((plot.clientHeight||baseHeight)*width/(plot.clientWidth||width))),leftX=mobile?8:24,rightX=mobile?352:976,axisX=mobile?180:500,dividerLeft=mobile?120:333,dividerRight=mobile?240:667,top=34,bottom=height-24;
  const values=model.levels.filter(x=>x.value!==null&&x.value!==undefined).map(x=>Number(x.value)).concat([Number(model.cmp)]);
  let lo=Math.min(...values),hi=Math.max(...values),span=hi-lo,pad=Math.max(span*.08,Math.abs(hi)*.0005,1e-6);lo-=pad;hi+=pad;
