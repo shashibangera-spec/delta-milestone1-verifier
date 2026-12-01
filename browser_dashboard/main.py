@@ -1707,12 +1707,14 @@ function selectMarket(market){
  if(market==='xaut')refreshXaut().catch(e=>{document.getElementById('xaut-options-status').textContent='XAUT data unavailable: '+e.message});
  if(market==='nifty')refreshNifty().catch(e=>{document.getElementById('nifty-developing-status').textContent='Nifty data unavailable: '+e.message});
 }
-function expirySummaryHtml(title,expiry,callOi,putOi,ratio,callWall,putWall,unavailable=false){
+function expirySummaryHtml(title,expiry,callOi,putOi,ratio,callWall,putWall,unavailable=false,spot=null,notionalMultiplier=1){
  const value=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
- const wall=v=>v&&v.strike_price!==undefined?value(v.strike_price)+' · '+value(v.oi_btc):'N/A';
+ const usdNotional=oi=>spot===null||spot===undefined||oi===null||oi===undefined||!Number.isFinite(Number(oi)*Number(spot)*notionalMultiplier)?'N/A':'$'+new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Number(oi)*Number(spot)*notionalMultiplier);
+ const oiValue=oi=>value(oi)+(usdNotional(oi)==='N/A'?'':' ('+usdNotional(oi)+')');
+ const wall=v=>v&&v.strike_price!==undefined?value(v.strike_price)+' · '+oiValue(v.oi_btc):'N/A';
  return '<h4>'+escHtml(title)+'</h4><div class="expiry-date">'+escHtml(expiry||'N/A')+'</div><dl>'+
-  '<div><dt>Call OI</dt><dd>'+value(callOi)+'</dd></div>'+
-  '<div><dt>Put OI</dt><dd>'+value(putOi)+'</dd></div>'+
+  '<div><dt>Call OI</dt><dd>'+oiValue(callOi)+'</dd></div>'+
+  '<div><dt>Put OI</dt><dd>'+oiValue(putOi)+'</dd></div>'+
   '<div><dt>Put / Call</dt><dd>'+value(ratio)+'</dd></div>'+
   '<div><dt>Largest Call OI</dt><dd>'+wall(callWall)+'</dd></div>'+
   '<div><dt>Largest Put OI</dt><dd>'+wall(putWall)+'</dd></div></dl>'+
@@ -1793,12 +1795,14 @@ async function refreshNifty(){
 
 
 
-function xautExpirySummary(title,row){
+function xautExpirySummary(title,row,spot){
  if(!row){return '<h4>'+title+'</h4><div class="expiry-date">N/A</div><div class="sub">Expiry summary unavailable.</div>';}
  const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
- const largest=(strike,oi)=>strike===null||strike===undefined||oi===null||oi===undefined?'N/A':n(strike)+' · '+n(oi);
+ const usdNotional=oi=>spot===null||spot===undefined||oi===null||oi===undefined||!Number.isFinite(Number(oi)*1000*Number(spot))?'N/A':'$'+new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(Number(oi)*1000*Number(spot));
+ const oiValue=oi=>n(oi)+(usdNotional(oi)==='N/A'?'':' ('+usdNotional(oi)+')');
+ const largest=(strike,oi)=>strike===null||strike===undefined||oi===null||oi===undefined?'N/A':n(strike)+' · '+oiValue(oi);
  return '<h4>'+title+'</h4><div class="expiry-date">'+escHtml(row.expiry_date)+'</div><dl>'+
- '<div><dt>Call OI</dt><dd>'+n(row.call_oi)+'</dd></div><div><dt>Put OI</dt><dd>'+n(row.put_oi)+'</dd></div>'+
+ '<div><dt>Call OI</dt><dd>'+oiValue(row.call_oi)+'</dd></div><div><dt>Put OI</dt><dd>'+oiValue(row.put_oi)+'</dd></div>'+
  '<div><dt>Put / Call</dt><dd>'+n(row.pcr)+'</dd></div>'+
  '<div><dt>Largest Call OI</dt><dd>'+largest(row.largest_call_strike,row.largest_call_oi)+'</dd></div>'+
  '<div><dt>Largest Put OI</dt><dd>'+largest(row.largest_put_strike,row.largest_put_oi)+'</dd></div></dl>';
@@ -1810,8 +1814,8 @@ async function refreshXautOptions(){
   const d=await r.json();
   if(d.status!=='READY'){status.textContent=d.reason||'XAUT options unavailable';return;}
   const expiries=d.expiries||[],m=expiries[0]||{},next=expiries[1]||{};
-  document.getElementById('xaut-front-expiry-summary').innerHTML=xautExpirySummary('Active Expiry',m);
-  document.getElementById('xaut-next-expiry-summary').innerHTML=xautExpirySummary('Next Expiry',next);
+  document.getElementById('xaut-front-expiry-summary').innerHTML=xautExpirySummary('Active Expiry',m,d.spot_price);
+  document.getElementById('xaut-next-expiry-summary').innerHTML=xautExpirySummary('Next Expiry',next,d.spot_price);
   const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
   const card=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
   document.getElementById('xaut-options-kpis').innerHTML=
@@ -1947,7 +1951,7 @@ async function refreshOptionsOi(){
   const expiryRows=data.expiries||[];
   const renderBtcExpiry=(id,title,row)=>{
    const p=row&&row.pcr||{},c=row&&row.top_call_walls&&row.top_call_walls[0],q=row&&row.top_put_walls&&row.top_put_walls[0];
-   document.getElementById(id).innerHTML=expirySummaryHtml(title,row&&row.expiry_date,p.call_oi_btc,p.put_oi_btc,p.put_call_ratio,c,q,!row);
+   document.getElementById(id).innerHTML=expirySummaryHtml(title,row&&row.expiry_date,p.call_oi_btc,p.put_oi_btc,p.put_call_ratio,c,q,!row,data.spot_price);
   };
   renderBtcExpiry('btc-front-expiry-summary','Active Expiry',expiryRows[0]);
   renderBtcExpiry('btc-next-expiry-summary','Next Expiry',expiryRows[1]);
