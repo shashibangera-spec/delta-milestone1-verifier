@@ -1,0 +1,153 @@
+name: Temporary NSE F&O read-only probe
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: temporary-nse-fo-probe-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Public endpoint probe (15-second budget)
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Run isolated read-only endpoint probe
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python - <<'PY'
+          import json, time, urllib.request, urllib.error, http.cookiejar
+          from datetime import datetime, timezone
+
+          START = time.monotonic()
+          DEADLINE = START + 15.0
+          UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/131.0.0.0 Safari/537.36")
+          jar = http.cookiejar.CookieJar()
+          opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+          common = {
+              "User-Agent": UA,
+              "Accept": "application/json, text/plain, */*",
+              "Accept-Language": "en-US,en;q=0.9",
+              "Referer": "https://www.nseindia.com/",
+              "Origin": "https://www.nseindia.com",
+              "Connection": "keep-alive",
+          }
+
+          def remaining():
+              return max(0.15, DEADLINE - time.monotonic())
+
+          def request(label, url, headers=None):
+              if time.monotonic() >= DEADLINE:
+                  out = {"label": label, "status": "SKIPPED_BUDGET_EXHAUSTED"}
+                  print(json.dumps(out, sort_keys=True))
+                  return None
+              h = dict(common)
+              if headers:
+                  h.update(headers)
+              req = urllib.request.Request(url, headers=h)
+              try:
+                  with opener.open(req, timeout=min(2.2, remaining())) as response:
+                      raw = response.read(2_000_000)
+                      status = response.status
+                      ctype = response.headers.get("Content-Type")
+                      final_url = response.geturl()
+                  try:
+                      body = json.loads(raw.decode("utf-8", "replace"))
+                      parsed = True
+                  except Exception:
+                      body, parsed = None, False
+                  result = {"label": label, "status": status, "content_type": ctype,
+                            "json": parsed, "top_level_keys": list(body.keys()) if isinstance(body, dict) else None,
+                            "final_url": final_url}
+                  print(json.dumps(result, sort_keys=True))
+                  return body
+              except urllib.error.HTTPError as e:
+                  try: raw = e.read(500_000)
+                  except Exception: raw = b""
+                  try: body = json.loads(raw.decode("utf-8", "replace"))
+                  except Exception: body = None
+                  print(json.dumps({"label": label, "status": e.code,
+                                    "content_type": e.headers.get("Content-Type"),
+                                    "json": isinstance(body, (dict, list)),
+                                    "top_level_keys": list(body.keys()) if isinstance(body, dict) else None,
+                                    "error_excerpt": raw[:240].decode("utf-8", "replace")}, sort_keys=True))
+                  return body
+              except Exception as e:
+                  print(json.dumps({"label": label, "status": "ERROR",
+                                    "error": type(e).__name__ + ": " + str(e)[:220]}, sort_keys=True))
+                  return None
+
+          print(json.dumps({"probe_started_utc": datetime.now(timezone.utc).isoformat(),
+                            "budget_seconds": 15, "read_only": True}, sort_keys=True))
+
+          # Warm the browser-like session and accept NSE cookies before API requests.
+          request("NSE browser-cookie warm-up", "https://www.nseindia.com/",
+                  {"Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"})
+
+          pre = request("NSE F&O pre-open universe",
+              "https://www.nseindia.com/api/market-data-pre-open?key=FO")
+          if isinstance(pre, dict):
+              data = pre.get("data")
+              sample = data[0] if isinstance(data, list) and data else None
+              print(json.dumps({"label":"pre_open_fields",
+                                "data_count":len(data) if isinstance(data,list) else None,
+                                "sample_fields":list(sample.keys()) if isinstance(sample,dict) else None}, sort_keys=True))
+
+          oi = request("NSE OI spurts underlyings",
+              "https://www.nseindia.com/api/live-analysis-oi-spurts-underlyings")
+          if isinstance(oi, dict):
+              for k,v in oi.items():
+                  if isinstance(v,list) and v and isinstance(v[0],dict):
+                      print(json.dumps({"label":"oi_spurts_fields","collection":k,
+                                        "count":len(v),"sample_fields":list(v[0].keys())}, sort_keys=True))
+                      break
+
+          chain = request("NSE RELIANCE equity option chain",
+              "https://www.nseindia.com/api/option-chain-v3?type=Equity&symbol=RELIANCE")
+          if isinstance(chain, dict):
+              records = chain.get("records") if isinstance(chain.get("records"),dict) else {}
+              expiries = (chain.get("expiryDates") or records.get("expiryDates") or
+                          chain.get("expiry_dates") or [])
+              rows = records.get("data") or chain.get("data") or []
+              sample = next((x for x in rows if isinstance(x,dict)), None)
+              ce = sample.get("CE") if isinstance(sample,dict) else None
+              pe = sample.get("PE") if isinstance(sample,dict) else None
+              print(json.dumps({"label":"option_chain_details",
+                                "records_keys":list(records.keys()),
+                                "monthly_expiry_list_as_returned":expiries,
+                                "row_count":len(rows) if isinstance(rows,list) else None,
+                                "sample_row_fields":list(sample.keys()) if isinstance(sample,dict) else None,
+                                "CE_fields":list(ce.keys()) if isinstance(ce,dict) else None,
+                                "PE_fields":list(pe.keys()) if isinstance(pe,dict) else None,
+                                "underlyingValue":records.get("underlyingValue")}, sort_keys=True))
+
+          yahoo = request("Yahoo Finance RELIANCE.NS 15m candles",
+              "https://query1.finance.yahoo.com/v8/finance/chart/RELIANCE.NS?range=5d&interval=15m",
+              {"Accept":"application/json,*/*", "Referer":"https://finance.yahoo.com/"})
+          if isinstance(yahoo,dict):
+              results = (yahoo.get("chart") or {}).get("result") or []
+              item = results[0] if results else {}
+              indicators = item.get("indicators") or {}
+              quote = (indicators.get("quote") or [{}])[0]
+              print(json.dumps({"label":"yahoo_chart_details",
+                                "chart_keys":list((yahoo.get("chart") or {}).keys()),
+                                "result_keys":list(item.keys()),
+                                "meta_keys":list((item.get("meta") or {}).keys()),
+                                "timestamp_count":len(item.get("timestamp") or []),
+                                "quote_fields":list(quote.keys()),
+                                "indicators_keys":list(indicators.keys()),
+                                "error":(yahoo.get("chart") or {}).get("error")}, sort_keys=True))
+
+          print(json.dumps({"probe_finished_utc": datetime.now(timezone.utc).isoformat(),
+                            "elapsed_seconds":round(time.monotonic()-START,3),
+                            "budget_exhausted":time.monotonic()>DEADLINE}, sort_keys=True))
+          PY
