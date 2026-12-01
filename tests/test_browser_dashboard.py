@@ -1216,25 +1216,14 @@ def test_all_asset_tabs_order_value_ladder_subsession_progression_before_options
         ladder = HTML.index('id="' + ladder_id + '"')
         progression = HTML.index('id="' + progression_id + '"')
         options = HTML.index('id="' + options_id + '"')
-        assert ladder < progression < options
 
-    nifty_ladder = HTML.index('id="nifty-value-ladder-card"')
-    nifty_progression = HTML.index('id="nifty-intraday-value-progression"')
-    nifty_options = HTML.index('id="nifty-options-context-card"')
-    assert HTML[nifty_ladder:nifty_progression].rfind("</section>") > 0
-    assert HTML[nifty_progression:nifty_options].count("<section") == 1
-
-    xaut_ladder = HTML.index('id="xaut-value-ladder-card"')
-    xaut_progression = HTML.index('id="xaut-subsession-progression"')
-    xaut_options = HTML.index('id="xaut-options-card"')
-    assert HTML[xaut_ladder:xaut_progression].rfind("</section>") > 0
-    assert HTML[xaut_progression:xaut_options].count("<section") == 1
-
-    btc_ladder = HTML.index('id="btc-value-ladder-card"')
-    btc_progression = HTML.index('id="subsession-value-progression"')
-    btc_options = HTML.index('id="options-oi-card"')
-    assert HTML[btc_ladder:btc_progression].rfind("</section>") > 0
-    assert HTML[btc_progression:btc_options].count("<section") == 1
+        ladder_close = HTML.index("</section>", ladder)
+        progression_section = HTML.index("<section", ladder_close + len("</section>"))
+        progression_close = HTML.index("</section>", progression)
+        options_section = HTML.rindex("<section", progression, options)
+        assert ladder < ladder_close < progression_section < progression < progression_close
+        assert progression_close < options_section < options
+        assert HTML[progression_close + len("</section>"):options_section].strip() == ""
 
     assert ".context-chart-grid{display:grid;" in HTML
     assert "grid-template-columns:minmax(0,45fr) minmax(0,55fr)" not in HTML
