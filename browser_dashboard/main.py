@@ -1595,6 +1595,10 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="ladder-metrics" id="nifty-ladder-metrics"></div><div class="ladder-plot" id="nifty-ladder-plot" aria-live="polite"></div>
  <div class="sub ladder-note">Nearest levels are descriptive references only. No NIFTY Playbook trigger or trade-boundary rule is implied.</div>
 </section>
+<section class="panel section"><h2>NSE INTRADAY VALUE PROGRESSION (IST)</h2>
+<div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
+<tbody id="nifty-intraday-value-progression"><tr><td colspan="10">Loading completed NSE brackets…</td></tr></tbody></table></div>
+<div class="sub">Read-only profiles from the already-loaded completed 30m NSE brackets · 10-point TPO rows · 70% Value Area.</div></section>
 <section class="panel section" id="nifty-options-context-card">
  <div class="ladder-heading"><div><h2>NIFTY OPTIONS · LOCAL CHAIN CONTEXT</h2><div class="sub">NSE NIFTY 50 SPOT · Two nearest expiries · ATM ±10 strikes · descriptive only</div></div><span class="pill">READ-ONLY</span></div>
  <div class="sub" id="nifty-options-status">Waiting for NIFTY option-chain snapshots…</div>
@@ -1617,10 +1621,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <div class="panel"><h2>Range Structure</h2><div class="metric" id="nifty-range-structure">—</div><div class="sub">Compared with previous completed session</div></div>
 </section>
 <section class="panel section"><h2>Live Intraday Range vs. Prior Day</h2><div class="levels"><div class="level"><small>Current High</small><b id="nifty-current-high">—</b></div><div class="level"><small>Current Low</small><b id="nifty-current-low">—</b></div><div class="level"><small>Prior Range</small><b id="nifty-prior-range">—</b></div></div><div class="sub" id="nifty-range-status">Read-only completed 15m Yahoo range comparison.</div><div class="sub" id="nifty-range-classification">Live range structure: —</div><div class="sub structure-status" id="nifty-prior-structure-status">Prior structure: —</div></section>
-<section class="panel section"><h2>NSE INTRADAY VALUE PROGRESSION (IST)</h2>
-<div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
-<tbody id="nifty-intraday-value-progression"><tr><td colspan="10">Loading completed NSE brackets…</td></tr></tbody></table></div>
-<div class="sub">Read-only profiles from the already-loaded completed 30m NSE brackets · 10-point TPO rows · 70% Value Area.</div></section>
+
 <footer>NIFTY 50 Spot · Yahoo Finance ^NSEI · 10-point TPO rows · 70% value area · 09:15–15:30 IST. No OI or BTC data dependency.</footer>
 </section>
 
@@ -1629,6 +1630,11 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">XAUTUSD · 5.00 price rows · 70% value area · descriptive only</div></div><span class="pill">READ-ONLY</span></div>
   <div class="ladder-metrics" id="xaut-ladder-metrics"></div><div class="ladder-plot" id="xaut-ladder-plot" aria-live="polite"></div>
   <div class="sub ladder-note">TPO profile from completed 30m XAUTUSD candles. No Playbook, directional trigger, or execution logic.</div>
+ </section>
+ <section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>
+  <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
+  <tbody id="xaut-subsession-progression"><tr><td colspan="10">Loading completed XAUT candles…</td></tr></tbody></table></div>
+  <div class="sub">Prior US Overnight · Asia · Europe · US Cash · 5.00 TPO rows · 70% value area.</div>
  </section>
  <section class="panel section" id="xaut-options-card">
   <div class="ladder-heading"><div><h2>OPTIONS OI · EXPIRY & STRIKE CONTEXT</h2><div class="sub">Delta India XAUT options · 0.001 XAUT contract multiplier · descriptive context only</div></div><span class="pill">READ-ONLY</span></div>
@@ -1646,11 +1652,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="panel"><h2>Latest XAUTUSD CMP</h2><div class="metric" id="xaut-price">—</div><div class="sub" id="xaut-price-time">Completed 30m candle</div></div>
   <div class="panel"><h2>Futures OI</h2><div class="metric" id="xaut-oi">—</div><div class="sub" id="xaut-oi-delta">Δ unavailable</div></div>
  </section>
- <section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>
-  <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
-  <tbody id="xaut-subsession-progression"><tr><td colspan="10">Loading completed XAUT candles…</td></tr></tbody></table></div>
-  <div class="sub">Prior US Overnight · Asia · Europe · US Cash · 5.00 TPO rows · 70% value area.</div>
- </section>
+
  <footer>XAUTUSD · Delta India PRICE / OI 30m candles · two nearest active option expiries · read-only observation. No BTC Playbook v1.4 or Options-Gamma v0.1 dependency.</footer>
 </section>
 
@@ -1660,6 +1662,12 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">BTCUSD · Prior VAH/VAL are Playbook v1.4 boundary references only</div></div><span class="pill">READ-ONLY</span></div>
  <div class="ladder-metrics" id="btc-ladder-metrics"></div><div class="ladder-plot" id="btc-ladder-plot" aria-live="polite"></div>
  <div class="sub ladder-note">Prior VAH / VAL are frozen Playbook v1.4 boundary references, not automatic entry signals. Developing values use completed current-session candles only.</div>
+</section>
+<section class="panel section">
+ <h3>SUB-SESSION VALUE PROGRESSION (UTC / IST)</h3>
+ <div class="scroll"><table><thead><tr><th>Sub-Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead><tbody id="subsession-value-progression"><tr><td colspan="10">Loading today’s completed candles…</td></tr></tbody></table></div>
+ <div class="sub" id="live-swing-vs-prior">Live intraday swing vs prior completed auction: awaiting completed candles</div><div class="sub structure-status amber" id="btc-prior-structure-status">PRIOR STRUCTURE UNAVAILABLE</div>
+ <div class="sub">Range development only; factual comparison of completed 30m candles, no directional prediction</div>
 </section>
 <section class="panel section" id="options-oi-card">
  <div class="ladder-heading"><div><h2>OPTIONS OI · EXPIRY & STRIKE CONTEXT</h2>
@@ -1696,12 +1704,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="level"><small>Swing Structure</small><b id="auction-swing">—</b></div>
  </div><div class="sub" id="auction-date">Descriptive context only · compares the latest two completed auctions</div>
 </section>
-<section class="panel section">
- <h3>SUB-SESSION VALUE PROGRESSION (UTC / IST)</h3>
- <div class="scroll"><table><thead><tr><th>Sub-Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead><tbody id="subsession-value-progression"><tr><td colspan="10">Loading today’s completed candles…</td></tr></tbody></table></div>
- <div class="sub" id="live-swing-vs-prior">Live intraday swing vs prior completed auction: awaiting completed candles</div><div class="sub structure-status amber" id="btc-prior-structure-status">PRIOR STRUCTURE UNAVAILABLE</div>
- <div class="sub">Range development only; factual comparison of completed 30m candles, no directional prediction</div>
-</section>
+
 <section class="panel section" id="gamma-blast-shadow-card">
  <div class="ladder-heading"><div><h2>OPTIONS GAMMA BLAST · SHADOW v0.1 ($1.00 / ~₹93 RISK)</h2>
  <div class="sub">SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS · 0-DTE debit-ticket research</div></div><span class="pill">READ-ONLY</span></div>
