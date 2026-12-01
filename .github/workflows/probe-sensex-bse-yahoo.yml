@@ -1,0 +1,171 @@
+name: SENSEX BSE and Yahoo read-only source probe
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/probe-sensex-bse-yahoo.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sensex-readonly-source-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: BSE SENSEX option chain and Yahoo 15m candles
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install read-only probe dependency
+        run: python -m pip install "requests>=2.32,<3"
+
+      - name: Probe BSE scrip codes and Yahoo chart
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          import sys
+          from datetime import date, datetime
+          from zoneinfo import ZoneInfo
+
+          import requests
+
+          TIMEOUT = 10
+          BSE_HOME = "https://www.bseindia.com"
+          BSE_API = "https://api.bseindia.com/BseIndiaAPI/api/DerivOptionChain/w"
+          HEADERS = {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              "Accept": "application/json, text/plain, */*",
+              "Accept-Language": "en-US,en;q=0.9",
+              "Referer": "https://www.bseindia.com/markets/Derivatives/DeriReports/DeriOptionchain.html",
+              "Origin": BSE_HOME,
+          }
+
+          def keys(obj):
+              return sorted(obj.keys()) if isinstance(obj, dict) else []
+
+          def walk(obj, depth=0):
+              if depth > 4:
+                  return
+              if isinstance(obj, dict):
+                  for k, v in obj.items():
+                      if isinstance(v, list) and v and isinstance(v[0], dict):
+                          print(f"  candidate array {k}: count={len(v)} first_row_keys={keys(v[0])}")
+                          row = v[0]
+                          for side in ("CE", "PE", "Call", "Put", "call", "put"):
+                              if isinstance(row.get(side), dict):
+                                  print(f"    {side}_keys={keys(row[side])}")
+                                  print(f"    {side}_sample=" + json.dumps(row[side], default=str)[:1200])
+                      elif isinstance(v, (dict, list)):
+                          walk(v, depth + 1)
+
+          session = requests.Session()
+          session.headers.update(HEADERS)
+          print("=== BSE public endpoint: DerivOptionChain/w ===")
+          try:
+              home = session.get(BSE_HOME + "/markets/Derivatives/DeriReports/DeriOptionchain.html", timeout=TIMEOUT)
+              print(f"BSE page status={home.status_code}; cookies={len(session.cookies)}")
+          except requests.RequestException as exc:
+              print(f"BSE page warm-up failed: {type(exc).__name__}: {exc}")
+
+          bse_payloads = {}
+          for code in ("1", "999920"):
+              try:
+                  response = session.get(BSE_API, params={"scrip_cd": code}, timeout=TIMEOUT)
+                  print(f"\nBSE scrip_cd={code}: HTTP {response.status_code}; content-type={response.headers.get('Content-Type')}")
+                  print(f"  final_url={response.url}")
+                  response.raise_for_status()
+                  payload = response.json()
+                  bse_payloads[code] = payload
+                  print(f"  root_type={type(payload).__name__}; root_keys={keys(payload)}")
+                  if isinstance(payload, dict):
+                      for k, v in payload.items():
+                          if isinstance(v, list):
+                              print(f"  {k}: list_count={len(v)}")
+                              if v and isinstance(v[0], dict):
+                                  print(f"  {k}[0]_keys={keys(v[0])}")
+                          elif isinstance(v, dict):
+                              print(f"  {k}_keys={keys(v)}")
+                      walk(payload)
+                  else:
+                      print("  payload_preview=" + json.dumps(payload, default=str)[:1600])
+              except (requests.RequestException, ValueError) as exc:
+                  print(f"  BSE scrip_cd={code} failed: {type(exc).__name__}: {exc}")
+
+          # Try the two known scrip codes against the same endpoint, then inspect
+          # whether the response itself exposes expiry values and CE/PE fields.
+          # If an expiry field is discoverable, request its first two values.
+          for code, payload in bse_payloads.items():
+              if not isinstance(payload, dict):
+                  continue
+              expiry_values = []
+              def find_expiries(obj, depth=0):
+                  if depth > 5:
+                      return
+                  if isinstance(obj, dict):
+                      for k, v in obj.items():
+                          if re.search(r"expir", str(k), re.I) and isinstance(v, list):
+                              expiry_values.extend(str(x) for x in v if x)
+                          elif isinstance(v, (dict, list)):
+                              find_expiries(v, depth + 1)
+                  elif isinstance(obj, list):
+                      for x in obj[:100]:
+                          find_expiries(x, depth + 1)
+              find_expiries(payload)
+              if expiry_values:
+                  unique = list(dict.fromkeys(expiry_values))
+                  print(f"\nBSE scrip_cd={code} expiry_candidates={unique[:12]}")
+                  for expiry in unique[:2]:
+                      try:
+                          r = session.get(BSE_API, params={"scrip_cd": code, "expiry": expiry}, timeout=TIMEOUT)
+                          print(f"BSE chain scrip_cd={code} expiry={expiry}: HTTP {r.status_code}")
+                          r.raise_for_status()
+                          chain = r.json()
+                          print(f"  chain_root_keys={keys(chain)}")
+                          walk(chain)
+                      except (requests.RequestException, ValueError) as exc:
+                          print(f"  chain request failed: {type(exc).__name__}: {exc}")
+
+          print("\n=== Yahoo Finance ^BSESN 15m chart ===")
+          try:
+              url = "https://query1.finance.yahoo.com/v8/finance/chart/%5EBSESN"
+              response = session.get(url, params={"range": "5d", "interval": "15m"}, timeout=TIMEOUT,
+                                     headers={"Accept": "application/json"})
+              print(f"Yahoo HTTP {response.status_code}; content-type={response.headers.get('Content-Type')}")
+              response.raise_for_status()
+              payload = response.json()
+              result = payload.get("chart", {}).get("result") or []
+              if not result:
+                  print("Yahoo chart returned no result; chart_error=" +
+                        json.dumps(payload.get("chart", {}).get("error"), default=str))
+              else:
+                  item = result[0]
+                  timestamps = item.get("timestamp") or []
+                  quote = ((item.get("indicators") or {}).get("quote") or [{}])[0]
+                  print(f"Yahoo meta_symbol={(item.get('meta') or {}).get('symbol')}")
+                  print(f"Yahoo meta_exchangeName={(item.get('meta') or {}).get('exchangeName')}")
+                  print(f"Yahoo meta_currency={(item.get('meta') or {}).get('currency')}")
+                  print(f"Yahoo 15m candle_count={len(timestamps)}")
+                  print(f"Yahoo timestamp_count={len(timestamps)}")
+                  print(f"Yahoo OHLC array_lengths={{k: len(quote.get(k) or []) for k in ('open','high','low','close','volume')}}")
+                  if timestamps:
+                      print(f"Yahoo first_timestamp_utc={datetime.fromtimestamp(timestamps[0], ZoneInfo('UTC')).isoformat()}")
+                      print(f"Yahoo last_timestamp_utc={datetime.fromtimestamp(timestamps[-1], ZoneInfo('UTC')).isoformat()}")
+          except (requests.RequestException, ValueError, KeyError, IndexError) as exc:
+              print(f"Yahoo probe failed: {type(exc).__name__}: {exc}")
+              sys.exit(1)
+          finally:
+              session.close()
+
+          print("\nProbe finished. No files, databases, or services were modified.")
+          PY
