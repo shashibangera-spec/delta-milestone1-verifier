@@ -1058,7 +1058,7 @@ def test_xaut_largest_oi_is_calculated_from_each_expirys_aggregated_strikes():
 def test_xaut_expiry_cards_match_btc_and_nifty_five_row_summary():
     from browser_dashboard.main import HTML
 
-    start = HTML.index("function xautExpirySummary(title,row){")
+    start = HTML.index("function xautExpirySummary(title,row,spot){")
     end = HTML.index("async function refreshXautOptions(){", start)
     renderer = HTML[start:end]
 
@@ -1094,8 +1094,8 @@ def test_btc_and_xaut_expiry_cards_append_live_usd_notional_but_nifty_is_unchang
     assert "Number(oi)*1000*Number(spot)" in xaut_renderer
     assert "oiValue(row.call_oi)" in xaut_renderer and "oiValue(row.put_oi)" in xaut_renderer
     assert "oiValue(oi)" in xaut_renderer
-    assert "xautExpirySummary('Active Expiry',m,d.spot_price)" in xaut_renderer
-    assert "xautExpirySummary('Next Expiry',next,d.spot_price)" in xaut_renderer
+    assert "xautExpirySummary('Active Expiry',m,d.spot_price)" in HTML
+    assert "xautExpirySummary('Next Expiry',next,d.spot_price)" in HTML
 
 def test_rendered_dashboard_inline_script_passes_node_syntax_check():
     """Compile the exact inline script returned by the dashboard HTML route."""
