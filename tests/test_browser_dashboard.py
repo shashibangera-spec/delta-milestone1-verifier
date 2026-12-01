@@ -1070,6 +1070,33 @@ def test_xaut_expiry_cards_match_btc_and_nifty_five_row_summary():
     assert "Put GEX Wall" not in renderer
 
 
+
+def test_btc_and_xaut_expiry_cards_append_live_usd_notional_but_nifty_is_unchanged():
+    from browser_dashboard.main import HTML
+
+    btc_start = HTML.index("function expirySummaryHtml(")
+    btc_end = HTML.index("function renderNiftyExpirySummaries", btc_start)
+    btc_renderer = HTML[btc_start:btc_end]
+    assert "Number(oi)*Number(spot)*notionalMultiplier" in btc_renderer
+    assert "oiValue(callOi)" in btc_renderer and "oiValue(putOi)" in btc_renderer
+    assert "oiValue(v.oi_btc)" in btc_renderer
+    assert "p.put_call_ratio,c,q,!row,data.spot_price" in HTML
+
+    nifty_start = HTML.index("function renderNiftyExpirySummaries")
+    nifty_end = HTML.index("function ", nifty_start + 10)
+    nifty_renderer = HTML[nifty_start:nifty_end]
+    assert "expirySummaryHtml('Active Expiry',data.expiry_date,calls,puts,metrics.local_pcr" in nifty_renderer
+    assert "data.spot_price" not in nifty_renderer
+
+    xaut_start = HTML.index("function xautExpirySummary(title,row,spot){")
+    xaut_end = HTML.index("async function refreshXautOptions()", xaut_start)
+    xaut_renderer = HTML[xaut_start:xaut_end]
+    assert "Number(oi)*1000*Number(spot)" in xaut_renderer
+    assert "oiValue(row.call_oi)" in xaut_renderer and "oiValue(row.put_oi)" in xaut_renderer
+    assert "oiValue(oi)" in xaut_renderer
+    assert "xautExpirySummary('Active Expiry',m,d.spot_price)" in xaut_renderer
+    assert "xautExpirySummary('Next Expiry',next,d.spot_price)" in xaut_renderer
+
 def test_rendered_dashboard_inline_script_passes_node_syntax_check():
     """Compile the exact inline script returned by the dashboard HTML route."""
     import re
