@@ -1205,40 +1205,42 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
     assert result.stdout=="&lt;img src=x onerror=alert(1)&gt;"
 
 
-def test_btc_and_nifty_context_charts_use_full_width_stacked_layout():
+def test_all_asset_tabs_order_value_ladder_subsession_progression_before_options_context():
     from browser_dashboard.main import HTML
 
-    assert (
-        ".context-chart-grid{display:grid;"
-        "grid-template-columns:minmax(0,1fr);"
-    ) in HTML
+    for ladder_id, progression_id, options_id in (
+        ("nifty-value-ladder-card", "nifty-intraday-value-progression", "nifty-options-context-card"),
+        ("xaut-value-ladder-card", "xaut-subsession-progression", "xaut-options-card"),
+        ("btc-value-ladder-card", "subsession-value-progression", "options-oi-card"),
+    ):
+        ladder = HTML.index('id="' + ladder_id + '"')
+        progression = HTML.index('id="' + progression_id + '"')
+        options = HTML.index('id="' + options_id + '"')
+        assert ladder < progression < options
+
+    nifty_ladder = HTML.index('id="nifty-value-ladder-card"')
+    nifty_progression = HTML.index('id="nifty-intraday-value-progression"')
+    nifty_options = HTML.index('id="nifty-options-context-card"')
+    assert HTML[nifty_ladder:nifty_progression].rfind("</section>") > 0
+    assert HTML[nifty_progression:nifty_options].count("<section") == 1
+
+    xaut_ladder = HTML.index('id="xaut-value-ladder-card"')
+    xaut_progression = HTML.index('id="xaut-subsession-progression"')
+    xaut_options = HTML.index('id="xaut-options-card"')
+    assert HTML[xaut_ladder:xaut_progression].rfind("</section>") > 0
+    assert HTML[xaut_progression:xaut_options].count("<section") == 1
+
+    btc_ladder = HTML.index('id="btc-value-ladder-card"')
+    btc_progression = HTML.index('id="subsession-value-progression"')
+    btc_options = HTML.index('id="options-oi-card"')
+    assert HTML[btc_ladder:btc_progression].rfind("</section>") > 0
+    assert HTML[btc_progression:btc_options].count("<section") == 1
+
     assert ".context-chart-grid{display:grid;" in HTML
     assert "grid-template-columns:minmax(0,45fr) minmax(0,55fr)" not in HTML
-    assert "gap:14px;align-items:stretch;margin-top:14px" in HTML
     assert ".ladder-card{overflow:hidden;display:flex;flex-direction:column}" in HTML
-    assert ".ladder-plot{width:100%;min-width:0;flex:1;display:flex;flex-direction:column}" in HTML
     assert ".ladder-svg{display:block;width:100%;height:100%;min-height:320px;flex:1;overflow:visible}" in HTML
-    # Match the SVG viewBox to the stretched plot dimensions so the axis fills
-    # the card vertically without non-uniformly scaling its text glyphs.
-    assert "baseHeight=Math.max(320,Number(model.plot_height)||320)" in HTML
-    assert "height=Math.max(baseHeight,Math.round((plot.clientHeight||baseHeight)*width/(plot.clientWidth||width)))" in HTML
-    assert 'preserveAspectRatio="xMidYMid meet"' in HTML
-    assert "label_y)*height/baseHeight" in HTML
     assert "new ResizeObserver(entries=>" in HTML
-    assert "ladderResizeObserver.observe(plot)" in HTML
-    nifty_start = HTML.index('<div class="context-chart-grid nifty-context-grid">')
-    nifty_ladder = HTML.index('id="nifty-value-ladder-card"', nifty_start)
-    nifty_options = HTML.index('id="nifty-options-context-card"', nifty_start)
-    nifty_end = HTML.index("</div>", HTML.index("</section>", nifty_options))
-    assert nifty_start < nifty_ladder < nifty_options < nifty_end
-    assert HTML.index('id="nifty-intraday-value-progression"') > nifty_end
-
-    btc_start = HTML.index('<div class="context-chart-grid btc-context-grid">')
-    btc_ladder = HTML.index('id="btc-value-ladder-card"', btc_start)
-    btc_options = HTML.index('id="options-oi-card"', btc_start)
-    btc_end = HTML.index("</div>", HTML.index("</section>", btc_options))
-    assert btc_start < btc_ladder < btc_options < btc_end
-    assert HTML.index('id="subsession-value-progression"') > btc_end
 
 
 def test_open_interest_svg_resizes_viewbox_to_center_column_without_scaling_text():
