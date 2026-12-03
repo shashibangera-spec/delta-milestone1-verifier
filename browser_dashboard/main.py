@@ -1012,6 +1012,84 @@ def _xaut_largest_oi(strikes, side):
     return largest if largest[1] > 0 else (None, None)
 
 
+def _calculate_xaut_iv_skew(calls, puts, spot):
+    """Calculate XAUT 25-delta risk reversal, falling back to balanced OTM ±6."""
+    import math
+
+    def valid(rows):
+        result = []
+        for strike, iv, delta in rows or []:
+            try:
+                strike, iv = float(strike), float(iv)
+                delta = float(delta) if delta is not None else None
+            except (TypeError, ValueError):
+                continue
+            if not math.isfinite(strike) or not math.isfinite(iv) or iv < 0:
+                continue
+            if delta is not None and not math.isfinite(delta):
+                delta = None
+            result.append((strike, iv, delta))
+        return result
+
+    call_rows, put_rows = valid(calls), valid(puts)
+
+    def interpolate_25d(rows):
+        points = sorted(
+            ((abs(delta), iv) for _, iv, delta in rows if delta is not None and delta != 0),
+            key=lambda item: item[0],
+        )
+        if not points:
+            return None
+        exact = [iv for delta, iv in points if math.isclose(delta, 0.25, abs_tol=1e-9)]
+        if exact:
+            return exact[0]
+        lower = [(delta, iv) for delta, iv in points if delta < 0.25]
+        upper = [(delta, iv) for delta, iv in points if delta > 0.25]
+        if not lower or not upper:
+            return None
+        low_delta, low_iv = max(lower, key=lambda item: item[0])
+        high_delta, high_iv = min(upper, key=lambda item: item[0])
+        if high_delta == low_delta:
+            return None
+        weight = (0.25 - low_delta) / (high_delta - low_delta)
+        return low_iv + weight * (high_iv - low_iv)
+
+    call_iv, put_iv = interpolate_25d(call_rows), interpolate_25d(put_rows)
+    method = "25_DELTA"
+    call_count = put_count = 1
+    if call_iv is None or put_iv is None:
+        otm_calls = sorted(
+            ((strike, iv) for strike, iv, _ in call_rows if strike > spot),
+            key=lambda item: (item[0] - spot, item[0]),
+        )[:6]
+        otm_puts = sorted(
+            ((strike, iv) for strike, iv, _ in put_rows if strike < spot),
+            key=lambda item: (spot - item[0], -item[0]),
+        )[:6]
+        call_count, put_count = len(otm_calls), len(otm_puts)
+        call_iv = sum(iv for _, iv in otm_calls) / call_count if call_count else None
+        put_iv = sum(iv for _, iv in otm_puts) / put_count if put_count else None
+        method = "OTM_6_FALLBACK"
+
+    # XAUT implied_volatility is stored as a decimal fraction; return true vol pts.
+    skew = (call_iv - put_iv) * 100.0 if call_iv is not None and put_iv is not None else None
+    if skew is None:
+        label, subtitle = "IV Skew Unavailable", "No complete 25Δ pair or OTM fallback on both sides"
+    elif method == "OTM_6_FALLBACK":
+        label = ("OTM ±6 Call IV Premium" if skew > 0 else
+                 "OTM ±6 Put IV Premium" if skew < 0 else "Neutral OTM ±6 Skew")
+        subtitle = f"Fallback · {call_count} OTM Calls / {put_count} OTM Puts"
+    else:
+        label = ("25Δ Call IV Premium" if skew > 0 else
+                 "25Δ Put IV Premium" if skew < 0 else "Neutral 25Δ Skew")
+        subtitle = "Interpolated mark IV at |Delta| = 0.25 · no extrapolation"
+    return {
+        "iv_skew": skew, "iv_skew_label": label, "iv_skew_method": method,
+        "iv_skew_subtitle": subtitle,
+        "iv_skew_call_count": call_count, "iv_skew_put_count": put_count,
+    }
+
+
 def load_xaut_options_context():
     with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
       with conn.cursor() as cur:
@@ -1032,11 +1110,14 @@ def load_xaut_options_context():
     for r in current:
         expiry=r["expiry_ts"]
         if expiry<=snapshot:continue
-        g=grouped.setdefault(expiry,{"expiry_date":r["expiry_date"],"calls":[],"puts":[],"strikes":{}})
+        g=grouped.setdefault(expiry,{"expiry_date":r["expiry_date"],"calls":[],"puts":[],"iv_calls":[],"iv_puts":[],"strikes":{}})
         side=r["option_type"]; strike=float(r["strike_price"]); oi=float(r["oi_xaut"] or 0)
         gamma=float(r["gamma"] or 0); iv=float(r["implied_volatility"]) if r["implied_volatility"] is not None else None
+        delta=float(r["delta"]) if r.get("delta") is not None else None
         change=oi-float(previous.get(r["product_id"],{}).get("oi_xaut") or 0) if r["product_id"] in previous else None
         g["calls" if side=="C" else "puts"].append((strike,oi,iv,gamma))
+        if iv is not None and iv >= 0:
+            g["iv_calls" if side=="C" else "iv_puts"].append((strike,iv,delta))
         st=g["strikes"].setdefault(strike,{"strike_price":strike,"call_oi":0.0,"put_oi":0.0,
             "call_change":None,"put_change":None,"call_gex":0.0,"put_gex":0.0})
         st["call_oi" if side=="C" else "put_oi"]+=oi
@@ -1050,16 +1131,14 @@ def load_xaut_options_context():
         cg={k:v["call_gex"] for k,v in g["strikes"].items()}; pg={k:v["put_gex"] for k,v in g["strikes"].items()}
         cwall=max(cg,key=cg.get) if cg and max(cg.values())>0 else None
         pwall=max(pg,key=pg.get) if pg and max(pg.values())>0 else None
-        civ=[x[2] for x in calls if x[2] is not None and x[0]>spot]
-        piv=[x[2] for x in puts if x[2] is not None and x[0]<spot]
+        skew = _calculate_xaut_iv_skew(g["iv_calls"],g["iv_puts"],spot)
         largest_call_strike,largest_call_oi=_xaut_largest_oi(g["strikes"],"call")
         largest_put_strike,largest_put_oi=_xaut_largest_oi(g["strikes"],"put")
         expiries.append({"expiry_date":g["expiry_date"],"expiry_ts":expiry,"call_oi":ct,"put_oi":pt,
           "pcr":pt/ct if ct else None,"max_pain":min(payouts,key=payouts.get) if payouts else None,
           "call_gex_wall":cwall,"put_gex_wall":pwall,
           "largest_call_strike":largest_call_strike,"largest_call_oi":largest_call_oi,
-          "largest_put_strike":largest_put_strike,"largest_put_oi":largest_put_oi,
-          "iv_skew":(sum(civ)/len(civ)-sum(piv)/len(piv)) if civ and piv else None})
+          "largest_put_strike":largest_put_strike,"largest_put_oi":largest_put_oi,**skew})
     front=expiries[0] if expiries else {}
     return _json({"status":"READY","snapshot_ts":snapshot,"spot_price":spot,"expiries":expiries[:2],
       "strikes":[{"expiry_date":r["expiry_date"],**v} for r in current
@@ -1914,9 +1993,12 @@ async function refreshXautOptions(){
   document.getElementById('xaut-next-expiry-summary').innerHTML=xautExpirySummary('Next Expiry',next,d.spot_price);
   const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
   const card=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
+  const skewLabel='IV Skew · '+(m.iv_skew_label||'Unavailable');
+  const skewValue=m.iv_skew==null?'N/A':(m.iv_skew>0?'+':'')+n(m.iv_skew)+' vol pts';
+  const skewCard='<div class="options-kpi"><small>'+escHtml(skewLabel)+'</small><strong>'+escHtml(skewValue)+'</strong><small class="sub">'+escHtml(m.iv_skew_subtitle||'')+'</small></div>';
   document.getElementById('xaut-options-kpis').innerHTML=
    card('Window Max Pain',n(m.max_pain))+card('OI PCR · Window',n(m.pcr))+card('Call GEX Wall · Window',n(m.call_gex_wall))+
-   card('Put GEX Wall · Window',n(m.put_gex_wall))+card('OTM IV Skew · Avg',m.iv_skew==null?'N/A':(m.iv_skew>0?'+':'')+n(m.iv_skew)+' vol pts');
+   card('Put GEX Wall · Window',n(m.put_gex_wall))+skewCard;
   const rows=(d.strikes||[]).filter(x=>String(x.expiry_date)===String(m.expiry_date)).sort((a,b)=>b.strike_price-a.strike_price);
   if(!rows.length){document.getElementById('xaut-options-chart').innerHTML='<div class="oi-chart-empty">No active expiry strike rows</div>';return;}
   const max=Math.max(1,...rows.flatMap(x=>[x.call_oi,x.put_oi].map(v=>Number(v)||0)));
