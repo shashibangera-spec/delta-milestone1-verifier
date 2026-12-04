@@ -36,6 +36,7 @@ PROFILE_HOST = "ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech"
 READ_ROLE = "amt_dashboard_ro"
 START = datetime(2026, 11, 28, tzinfo=timezone.utc)
 END = datetime(2026, 12, 5, tzinfo=timezone.utc)  # 05:30 IST
+XAUT_EVAL_START = datetime(2026, 11, 30, 13, tzinfo=timezone.utc)
 ROUND_TRIP_FEE = 0.00118 * 1.18  # 0.118% plus 18% GST
 BAR = timedelta(minutes=30)
 
@@ -215,6 +216,17 @@ def option_snapshot_features(rows, asset):
     return by_bucket
 
 
+def load_oi(conn, asset):
+    oi_symbol = "OI:BTCUSD" if asset == "BTCUSD" else "OI:XAUTUSD"
+    rows = conn.execute("""
+      SELECT candle_time,close_value FROM research.delta_candles
+      WHERE source='delta_india' AND series_type='OI' AND resolution='30m'
+        AND symbol=%s AND candle_time >= %s AND candle_time < %s
+      ORDER BY candle_time
+    """, (oi_symbol, START - timedelta(days=3), END)).fetchall()
+    return {utc(r["candle_time"]): float(r["close_value"]) for r in rows if r["close_value"] is not None}
+
+
 def load_options(conn, asset):
     if asset == "BTCUSD":
         sql = """
@@ -235,22 +247,37 @@ def load_options(conn, asset):
 
 def enrich_indicators(bars):
     ema = None
-    trs = []
+    tr_values = []
+    atr = None
     prev_close = None
+    prev_ema = None
     for i, b in enumerate(bars):
         tr = max(b["high"]-b["low"],
                  abs(b["high"]-prev_close) if prev_close is not None else 0,
                  abs(b["low"]-prev_close) if prev_close is not None else 0)
-        trs.append(tr)
+        tr_values.append(tr)
+        if len(tr_values) == 20:
+            atr = sum(tr_values[:20]) / 20.0
+        elif len(tr_values) > 20 and atr is not None:
+            atr = (atr * 19.0 + tr) / 20.0
         ema = b["close"] if ema is None else .1*b["close"] + .9*ema
         b["ema19"] = ema
-        b["atr20"] = sum(trs[-20:])/20 if len(trs) >= 20 else None
+        b["atr20"] = atr
         b["norm_slope"] = ((ema - bars[i-3]["ema19"]) /
-                           (b["atr20"]*3)) if i >= 3 and b["atr20"] else None
+                           (atr*3)) if i >= 3 and atr is not None and atr > 0 else None
         slope = b["norm_slope"]
-        b["regime"] = "GREEN" if slope is not None and slope > .12 and b["close"] > ema else (
-                      "RED" if slope is not None and slope < -.12 and b["close"] < ema else "FLAT")
-        prev_close = b["close"]
+        crossed_ema = (prev_close is not None and prev_ema is not None and
+                       ((prev_close <= prev_ema and b["close"] > ema) or
+                        (prev_close >= prev_ema and b["close"] < ema)))
+        if slope is not None and slope > .12 and b["close"] > ema:
+            b["regime"] = "GREEN"
+        elif slope is not None and slope < -.12 and b["close"] < ema:
+            b["regime"] = "RED"
+        elif crossed_ema:
+            b["regime"] = "YELLOW"
+        else:
+            b["regime"] = "FLAT"
+        prev_close, prev_ema = b["close"], ema
 
 
 def subsession(ts):
