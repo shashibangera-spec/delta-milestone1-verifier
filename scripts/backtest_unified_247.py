@@ -458,7 +458,7 @@ def candidate_signal(symbol, bars, i, profiles, options, oi_values, candidate):
 def run_candidate(symbol, bars, profiles, options, oi_values, candidate):
     trades, opened = [], None
     for i,b in enumerate(bars):
-        if b["time"] < START or b["time"] >= END: continue
+        if b["time"] < (XAUT_EVAL_START if symbol=="XAUTUSD" else START) or b["time"] >= END: continue
         if opened:
             if i <= opened["idx"]: continue
             high,low,close=b["high"],b["low"],b["close"]
