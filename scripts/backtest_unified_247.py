@@ -11,6 +11,8 @@ import argparse
 import json
 import math
 import os
+import sys
+from pathlib import Path
 from collections import Counter, defaultdict
 from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import urlparse
@@ -18,7 +20,7 @@ from urllib.parse import urlparse
 import psycopg
 from psycopg.rows import dict_row
 
-from amt_engine.playbook_v14 import build_signal, evaluate_exit, classify_sub_session
+# Running a script by path puts scripts/ (not the repository root) on sys.path.\nREPO_ROOT = Path(__file__).resolve().parents[1]\nif str(REPO_ROOT) not in sys.path:\n    sys.path.insert(0, str(REPO_ROOT))\n\nfrom amt_engine.playbook_v14 import build_signal, evaluate_exit, classify_sub_session
 
 PROJECT_ID = "old-surf-34279165"
 DATABASE = "amt_research"
