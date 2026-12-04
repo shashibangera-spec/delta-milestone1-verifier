@@ -410,7 +410,7 @@ def candidate_signal(symbol, bars, i, profiles, options, oi_values, candidate):
     current_oi = oi_values.get(b["time"])
     oi_delta = current_oi-prior_oi if current_oi is not None and prior_oi is not None else None
     if candidate=="A":
-        if b["regime"] not in ("FLAT","YELLOW"): return None
+        if b["regime"] != "FLAT": return None
         if prev["close"] < p["vah"] and b["high"] >= p["vah"] and b["close"] < p["vah"] and (wall_features["call_wall_doi"] is not None and wall_features["call_wall_doi"] >= 0):
             side="SHORT"
         elif prev["close"] > p["val"] and b["low"] <= p["val"] and b["close"] > p["val"] and (wall_features["put_wall_doi"] is not None and wall_features["put_wall_doi"] >= 0):
@@ -418,7 +418,7 @@ def candidate_signal(symbol, bars, i, profiles, options, oi_values, candidate):
         else: return None
         entry=b["close"]; risk=b["atr20"]
         target = max(entry+risk, min(p["poc"], entry+2*risk)) if side=="LONG" else min(entry-risk, max(p["poc"], entry-2*risk))
-        return side,entry,(entry-risk if side=="LONG" else entry+risk),target,risk,wall_rank
+        return side,entry,(entry-risk if side=="LONG" else entry+risk),target,risk,wall_rank,wall_rank
 
     # Candidate B: Regime A trap reclaim + Regime B trend breakout/retest.
     # 1-DTE 25-delta skew is continuously active; wall rank hands over only
@@ -452,7 +452,7 @@ def candidate_signal(symbol, bars, i, profiles, options, oi_values, candidate):
     else: return None
     entry=b["close"]; risk=b["atr20"]
     return side,entry,(entry-risk if side=="LONG" else entry+risk),(
-        entry+2.5*risk if side=="LONG" else entry-2.5*risk),risk,wall_rank
+        entry+2.5*risk if side=="LONG" else entry-2.5*risk),risk,2,wall_rank
 
 
 def run_candidate(symbol, bars, profiles, options, oi_values, candidate):
@@ -470,7 +470,7 @@ def run_candidate(symbol, bars, profiles, options, oi_values, candidate):
                 reason="STOP_FIRST_AMBIGUOUS" if target_hit else "STOP"
                 price=opened["stop"]
             elif target_hit:
-                reason="TARGET_2_5R"; price=opened["target"]
+                reason="TARGET"; price=opened["target"]
             elif candidate in ("B","B+") and ((side=="LONG" and close < b["ema19"]) or (side=="SHORT" and close > b["ema19"])):
                 reason="EMA_TRAIL"; price=close
             elif i-opened["idx"] >= (8 if candidate=="A" else 12):
@@ -483,11 +483,11 @@ def run_candidate(symbol, bars, profiles, options, oi_values, candidate):
         else:
             sig=candidate_signal(symbol,bars,i,profiles,options,oi_values,candidate)
             if sig:
-                side,entry,stop,target,risk,rank=sig
+                side,entry,stop,target,risk,rank,wall_rank=sig
                 opened={"idx":i,"side":side,"entry":entry,"stop":stop,"target":target,
                         "risk":risk,"entry_time":b["time"]+BAR,"pattern":candidate,
                         "profile":profiles[b["time"].date()-timedelta(days=1)]["source"],
-                        "subsession":subsession(b["time"]+BAR),"expiry_rank":rank}
+                        "subsession":subsession(b["time"]+BAR),"expiry_rank":rank,"wall_expiry_rank":wall_rank}
     return trades
 
 
@@ -498,7 +498,8 @@ def finish_trade(out, trade, exit_idx, bar, exit_price, gross_r, reason):
         "side":trade["side"],"entry":trade["entry"],"exit":exit_price,
         "risk":trade["risk"],"gross_r":gross_r,"fee_r":fee_r,"net_r":gross_r-fee_r,
         "reason":reason,"bars_held":exit_idx-trade["idx"],"profile_source":trade["profile"],
-        "subsession":trade.get("subsession"),"expiry_rank":trade.get("expiry_rank",0)
+        "subsession":trade.get("subsession"),"expiry_rank":trade.get("expiry_rank",0),
+        "wall_expiry_rank":trade.get("wall_expiry_rank",trade.get("expiry_rank",0))
     })
 
 
