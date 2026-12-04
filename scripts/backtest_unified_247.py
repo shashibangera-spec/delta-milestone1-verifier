@@ -255,29 +255,35 @@ def subsession(ts):
 
 
 def add_subsession_steps(bars):
-    # Candle-close time governs the named UTC subsession.
-    current = defaultdict(lambda: {"lo": None, "hi": None})
-    previous = defaultdict(lambda: None)
+    # Compare the current running midpoint with the immediately preceding
+    # completed UTC subsession. The current session's bounds are frozen only
+    # when its next subsession begins; no prior-day bounds leak forward.
+    current = {}
+    completed = {}
+    active_day = active_name = None
     for b in bars:
         close_time = b["time"] + BAR
-        day = close_time.date()
-        name = subsession(close_time)
+        day, name = close_time.date(), subsession(close_time)
         b["subsession"] = name
         if name is None:
             b["step"] = None
             continue
-        key = (day, name)
-        state = current[key]
-        state["lo"] = b["low"] if state["lo"] is None else min(state["lo"], b["low"])
-        state["hi"] = b["high"] if state["hi"] is None else max(state["hi"], b["high"])
+        if (day, name) != (active_day, active_name):
+            if active_day is not None and active_name is not None:
+                completed[(active_day, active_name)] = current[(active_day, active_name)].copy()
+            active_day, active_name = day, name
+            current[(day, name)] = {"lo": b["low"], "hi": b["high"]}
+        else:
+            st = current[(day, name)]
+            st["lo"] = min(st["lo"], b["low"])
+            st["hi"] = max(st["hi"], b["high"])
         order = ["Asia", "Europe", "US"]
         idx = order.index(name)
-        prior = previous.get((day, order[idx-1])) if idx else None
-        midpoint = (state["lo"] + state["hi"])/2
+        prior = completed.get((day, order[idx-1])) if idx else None
+        st = current[(day, name)]
+        midpoint = (st["lo"] + st["hi"]) / 2.0
         b["step"] = "STEP_UP" if prior and midpoint > prior["hi"] else (
                     "STEP_DOWN" if prior and midpoint < prior["lo"] else "OVERLAP")
-        # Prior subsession bounds are immutable once its time window is over.
-        # The previous day's state is never carried into the new UTC date.
 
 
 def get_profile(profiles, day):
@@ -300,7 +306,7 @@ def metrics(trades):
         dd = max(dd, peak-eq)
     return {
         "trades": len(rs), "win_rate_pct": (100*wins/len(rs) if rs else None),
-        "profit_factor": (gross_win/gross_loss if gross_loss else (math.inf if gross_win else None)),
+        "profit_factor": (gross_win/gross_loss if gross_loss else None),
         "net_cumulative_r": sum(rs), "max_drawdown_r": dd
     }
 
