@@ -349,7 +349,7 @@ def run_v14(symbol, bars, profiles):
     trades, opened = [], None
     used = set()
     for i, b in enumerate(bars):
-        if b["time"] < START or b["time"] >= END: continue
+        if b["time"] < (XAUT_EVAL_START if symbol=="XAUTUSD" else START) or b["time"] >= END: continue
         if opened:
             if i <= opened["idx"]: continue
             result = evaluate_exit(opened, b)
@@ -455,7 +455,7 @@ def candidate_signal(symbol, bars, i, profiles, options, oi_values, candidate):
         entry+2.5*risk if side=="LONG" else entry-2.5*risk),risk,wall_rank
 
 
-def run_candidate(symbol, bars, profiles, options, candidate):
+def run_candidate(symbol, bars, profiles, options, oi_values, candidate):
     trades, opened = [], None
     for i,b in enumerate(bars):
         if b["time"] < START or b["time"] >= END: continue
@@ -471,7 +471,7 @@ def run_candidate(symbol, bars, profiles, options, candidate):
                 price=opened["stop"]
             elif target_hit:
                 reason="TARGET_2_5R"; price=opened["target"]
-            elif candidate=="B" and ((side=="LONG" and close < b["ema19"]) or (side=="SHORT" and close > b["ema19"])):
+            elif candidate in ("B","B+") and ((side=="LONG" and close < b["ema19"]) or (side=="SHORT" and close > b["ema19"])):
                 reason="EMA_TRAIL"; price=close
             elif i-opened["idx"] >= (8 if candidate=="A" else 12):
                 reason="MAX_HOLD"; price=close
@@ -481,7 +481,7 @@ def run_candidate(symbol, bars, profiles, options, candidate):
                 opened=None
                 continue
         else:
-            sig=candidate_signal(symbol,bars,i,profiles,options,candidate)
+            sig=candidate_signal(symbol,bars,i,profiles,options,oi_values,candidate)
             if sig:
                 side,entry,stop,target,risk,rank=sig
                 opened={"idx":i,"side":side,"entry":entry,"stop":stop,"target":target,
@@ -520,10 +520,12 @@ def main():
             add_subsession_steps(bars)
             profiles=btc_profiles if symbol=="BTCUSD" else xaut_profiles
             options=load_options(source,symbol)
+            oi_values=load_oi(source,symbol)
             if symbol=="BTCUSD":
                 all_trades["BTCUSD V1.4"]=run_v14(symbol,bars,profiles)
-            all_trades[f"{symbol} Candidate A"]=run_candidate(symbol,bars,profiles,options,"A")
-            all_trades[f"{symbol} Candidate B"]=run_candidate(symbol,bars,profiles,options,"B")
+            all_trades[f"{symbol} Candidate A"]=run_candidate(symbol,bars,profiles,options,oi_values,"A")
+            all_trades[f"{symbol} Candidate B"]=run_candidate(symbol,bars,profiles,options,oi_values,"B")
+            all_trades[f"{symbol} Candidate B+"]=run_candidate(symbol,bars,profiles,options,oi_values,"B+")
         summary={k:metrics(v) for k,v in all_trades.items()}
         audit={}
         for k,ts in all_trades.items():
@@ -533,13 +535,17 @@ def main():
             "project_id":PROJECT_ID,"source_branch":SOURCE_BRANCH,"profile_branch":PROFILE_BRANCH,
             "database":DATABASE,"window_utc":[START.isoformat(),END.isoformat()],
             "window_ist":["2026-11-28 05:30 IST","2026-12-05 05:30 IST"],
+            "xaut_evaluation_start_utc":XAUT_EVAL_START.isoformat(),
+            "atr_method":"Wilder ATR(20), seeded with SMA(20) of TR",
+            "candidate_b_skew":"1-DTE expiry_rank=2 continuously; wall rank=1 except final 2h pre-0DTE expiry where rank=2",
+            "candidate_b_plus_guard":"Regime A LONG blocked when 1-DTE RR25 <= -10.0; SHORT blocked when RR25 >= +10.0",
             "fee_model":"0.118% round-trip taker fee + 18% GST; fee_R = 0.00118*1.18*entry/risk",
             "btc_profile_source":"Canonical amt_engine_v17.session_profiles (AMT_ENGINE_V1.7)",
             "xaut_profile_source":"Python-reconstructed (non-V1.7), 48 completed bars/day, $1 rows, 70% VA",
             "candle_counts":{s:len(price[s]) for s in ("BTCUSD","XAUTUSD")},
             "btc_profile_dates":sorted(str(x) for x in btc_profiles),
             "xaut_profile_dates":sorted(str(x) for x in xaut_profiles),
-            "summary":summary,"btc_dec3_dec4_audit":audit
+            "summary":summary,"sequential_trade_ledgers":all_trades,"btc_dec3_dec4_audit":audit
         }
         print(json.dumps(payload,indent=2,default=str,allow_nan=False))
     finally:
