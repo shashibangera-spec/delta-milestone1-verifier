@@ -438,7 +438,7 @@ def candidate_signal(symbol, bars, i, profiles, options, oi_values, candidate):
             if side=="SHORT" and rr >= 10.0: return None
         entry=b["close"]; risk=b["atr20"]
         target = max(entry+risk, min(p["poc"], entry+2*risk)) if side=="LONG" else min(entry-risk, max(p["poc"], entry-2*risk))
-        return side,entry,(entry-risk if side=="LONG" else entry+risk),target,risk,wall_rank
+        return side,entry,(entry-risk if side=="LONG" else entry+risk),target,risk,2,wall_rank
 
     # Regime B breakout/failed retest; OI is the Delta Futures OI series.
     short_shape=(prev["close"] >= p["val"] and b["close"] < p["val"]) or (prev["close"] < p["val"] and b["high"] >= p["val"] and b["close"] < p["val"])
