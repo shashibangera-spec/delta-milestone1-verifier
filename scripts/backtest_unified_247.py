@@ -389,7 +389,7 @@ def session_contiguous(bars, i):
     return actual == expected
 
 
-def candidate_signal(symbol, bars, i, profiles, options, candidate):
+def candidate_signal(symbol, bars, i, profiles, options, oi_values, candidate):
     b = bars[i]
     prev = bars[i-1] if i else None
     if not prev or b["time"]-prev["time"] != BAR or b["atr20"] is None or b["regime"] is None:
@@ -398,28 +398,49 @@ def candidate_signal(symbol, bars, i, profiles, options, candidate):
     if not p: return None
     opt = options.get(b["time"])
     if not opt: return None
-    handover = (symbol=="BTCUSD" and 600 <= (b["time"].hour*60+b["time"].minute) < 720) or (
-               symbol=="XAUTUSD" and 840 <= (b["time"].hour*60+b["time"].minute) < 960)
-    rank = 2 if candidate=="B" and handover else 1
-    f = opt.get(rank)
-    if not f: return None
-    rr = f["rr25"]
-    oi_delta = None
-    prior_opt = options.get(b["time"]-BAR)
-    if prior_opt and rank in prior_opt and f["total_oi"] is not None:
-        oi_delta = f["total_oi"] - prior_opt[rank]["total_oi"]
+    minute = b["time"].hour*60+b["time"].minute
+    handover = (symbol=="BTCUSD" and 600 <= minute < 720) or (
+               symbol=="XAUTUSD" and 840 <= minute < 960)
+    wall_rank = 2 if handover else 1
+    wall_features = opt.get(wall_rank)
+    skew_features = opt.get(2 if candidate in ("B","B+") else 1)
+    if not wall_features or not skew_features: return None
+    rr = skew_features["rr25"]
+    prior_oi = oi_values.get(b["time"]-BAR)
+    current_oi = oi_values.get(b["time"])
+    oi_delta = current_oi-prior_oi if current_oi is not None and prior_oi is not None else None
     if candidate=="A":
-        if b["regime"] != "FLAT": return None
-        if prev["close"] < p["vah"] and b["high"] >= p["vah"] and b["close"] < p["vah"] and (f["call_wall_doi"] is not None and f["call_wall_doi"] >= 0):
+        if b["regime"] not in ("FLAT","YELLOW"): return None
+        if prev["close"] < p["vah"] and b["high"] >= p["vah"] and b["close"] < p["vah"] and (wall_features["call_wall_doi"] is not None and wall_features["call_wall_doi"] >= 0):
             side="SHORT"
-        elif prev["close"] > p["val"] and b["low"] <= p["val"] and b["close"] > p["val"] and (f["put_wall_doi"] is not None and f["put_wall_doi"] >= 0):
+        elif prev["close"] > p["val"] and b["low"] <= p["val"] and b["close"] > p["val"] and (wall_features["put_wall_doi"] is not None and wall_features["put_wall_doi"] >= 0):
             side="LONG"
         else: return None
         entry=b["close"]; risk=b["atr20"]
         target = max(entry+risk, min(p["poc"], entry+2*risk)) if side=="LONG" else min(entry-risk, max(p["poc"], entry-2*risk))
-        return side,entry,(entry-risk if side=="LONG" else entry+risk),target,risk,rank
-    # Candidate B: breakout / failed retest, with regime, sub-session, OI and RR filters.
+        return side,entry,(entry-risk if side=="LONG" else entry+risk),target,risk,wall_rank
+
+    # Candidate B: Regime A trap reclaim + Regime B trend breakout/retest.
+    # 1-DTE 25-delta skew is continuously active; wall rank hands over only
+    # during the final two hours before the 0-DTE expiry.
     step=b.get("step") or "OVERLAP"
+    long_reclaim = prev["close"] < p["val"] and p["val"] < b["close"] < p["vah"]
+    short_reclaim = prev["close"] > p["vah"] and p["val"] < b["close"] < p["vah"]
+    if b["regime"] in ("FLAT","YELLOW"):
+        if long_reclaim and wall_features["put_wall_doi"] is not None and wall_features["put_wall_doi"] >= 0:
+            side="LONG"
+        elif short_reclaim and wall_features["call_wall_doi"] is not None and wall_features["call_wall_doi"] >= 0:
+            side="SHORT"
+        else:
+            return None
+        if candidate=="B+" and rr is not None:
+            if side=="LONG" and rr <= -10.0: return None
+            if side=="SHORT" and rr >= 10.0: return None
+        entry=b["close"]; risk=b["atr20"]
+        target = max(entry+risk, min(p["poc"], entry+2*risk)) if side=="LONG" else min(entry-risk, max(p["poc"], entry-2*risk))
+        return side,entry,(entry-risk if side=="LONG" else entry+risk),target,risk,wall_rank
+
+    # Regime B breakout/failed retest; OI is the Delta Futures OI series.
     short_shape=(prev["close"] >= p["val"] and b["close"] < p["val"]) or (prev["close"] < p["val"] and b["high"] >= p["val"] and b["close"] < p["val"])
     long_shape=(prev["close"] <= p["vah"] and b["close"] > p["vah"]) or (prev["close"] > p["vah"] and b["low"] <= p["vah"] and b["close"] > p["vah"])
     short_rr=(-5 if symbol=="BTCUSD" else 0)
@@ -431,7 +452,7 @@ def candidate_signal(symbol, bars, i, profiles, options, candidate):
     else: return None
     entry=b["close"]; risk=b["atr20"]
     return side,entry,(entry-risk if side=="LONG" else entry+risk),(
-        entry+2.5*risk if side=="LONG" else entry-2.5*risk),risk,rank
+        entry+2.5*risk if side=="LONG" else entry-2.5*risk),risk,wall_rank
 
 
 def run_candidate(symbol, bars, profiles, options, candidate):
