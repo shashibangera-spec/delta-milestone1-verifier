@@ -73,7 +73,7 @@ def load_prices(conn):
         AND candle_time >= %s AND candle_time < %s
         AND candle_time + interval '30 minutes' <= %s
       ORDER BY symbol,candle_time
-    """, (START - timedelta(days=3), END, END)).fetchall()
+    """, (START - timedelta(days=1), END, END)).fetchall()
     out = defaultdict(list)
     for r in rows:
         out[r["symbol"]].append({
@@ -349,7 +349,7 @@ def run_v14(symbol, bars, profiles):
     trades, opened = [], None
     used = set()
     for i, b in enumerate(bars):
-        if b["time"] < (XAUT_EVAL_START if symbol=="XAUTUSD" else START) or b["time"] >= END: continue
+        if b["time"] < START or b["time"] >= END: continue
         if opened:
             if i <= opened["idx"]: continue
             result = evaluate_exit(opened, b)
