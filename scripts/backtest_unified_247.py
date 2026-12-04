@@ -337,7 +337,9 @@ def run_v14(symbol, bars, profiles):
                                   p["vah"], p["val"])
             if signal:
                 opened = {"idx": i, "side": signal.side, "entry": signal.entry_price,
-                          "stop": signal.stop_price, "target": signal.target_price,
+                          "entry_price": signal.entry_price,
+                          "stop": signal.stop_price, "stop_price": signal.stop_price,
+                          "target": signal.target_price, "target_price": signal.target_price,
                           "risk": signal.risk_points, "pattern": signal.pattern,
                           "entry_time": close_time, "profile": p["source"], "subsession": ss}
                 used.add((day, ss))
