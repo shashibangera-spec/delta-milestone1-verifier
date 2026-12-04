@@ -1,11 +1,6 @@
 name: Unified 24/7 Read-Only Backtest
 
-on:
-  push:
-    branches: [feat/phase1-unified-backtest]
-    paths:
-      - 'scripts/backtest_unified_247.py'
-      - '.github/workflows/unified-backtest-247.yml'
+on: [push, pull_request]
 
 permissions:
   contents: read
