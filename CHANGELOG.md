@@ -140,3 +140,11 @@
 - Runner exceptions are logged and isolated from the continuous collector. V2 remains `SHADOW_ONLY` with zero real capital and no order path.
 - Add offline tests for credential gating, collection gates, production branch environment pinning/restoration, and runner exception isolation.
 - No Supabase access or changes.
+
+
+## PR #120 — V2 source endpoint pin and project guardrails
+- Allow only the approved direct and `-pooler` hostnames for source branch `br-lingering-grass-ao07mgrx` in the canonical V2 logger; preserve the database path, read-only role/session identity, transaction read-only setting, and independent production writer/profile endpoint checks.
+- Add offline unittest coverage for both accepted endpoints and rejection of an unapproved host, wrong database, and non-PostgreSQL URL; run the test in the collector Docker build.
+- Add root `AGENTS.md` describing Milestone 1 through PR #120, the source/production schema split, and the $0 real-capital, zero-Supabase, and Draft PR #110 guardrails.
+- Clarify that legacy Supabase backup/migration descriptions are historical only and not active authorization. No Supabase connection, query, migration, or write is performed by this change.
+- No Neon data/schema writes, Railway environment changes, manual restarts, or manual deployments are part of this code change.
