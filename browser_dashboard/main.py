@@ -2359,7 +2359,7 @@ async function refreshOptionsOi(){
   const usd=value=>value===null||value===undefined?'N/A':'$'+fmt(value);
   const expiryMetrics=data.expiry_metrics||[];
   const frontExpirySkew=expiryMetrics.find(row=>row.expiry_rank===1);
-  const nextExpirySkew=expiryMetrics.find(row=>row.expiry_rank===2);
+  const nextExpirySkew=data.next_expiry_skew||expiryMetrics.find(row=>row.expiry_rank===2);
   const formatExpirySkew=row=>!row||row.iv_skew===null||row.iv_skew===undefined?'N/A':
    (Number(row.iv_skew)>0?'+':'')+Number(row.iv_skew).toFixed(2)+' vol pts';
   document.getElementById('options-oi-kpis').innerHTML=
@@ -2368,7 +2368,7 @@ async function refreshOptionsOi(){
    kpiValue('Call GEX Wall',usd(strikeContext.call_gex_wall))+
    kpiValue('Put GEX Wall',usd(strikeContext.put_gex_wall))+
    kpiValue('0-DTE · Front Expiry · 25Δ IV Skew',formatExpirySkew(frontExpirySkew))+
-   kpiValue('1-DTE · Next Expiry · 25Δ IV Skew',formatExpirySkew(data.next_expiry_skew||nextExpirySkew));
+   kpiValue('1-DTE · Next Expiry · 25Δ IV Skew',formatExpirySkew(nextExpirySkew));
   document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
    '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
   observeOiChart(document.getElementById('options-oi-strike-chart'));
