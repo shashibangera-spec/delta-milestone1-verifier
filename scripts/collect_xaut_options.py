@@ -56,7 +56,7 @@ def select_rows(rows,spot,snapshot_ts):
         strikes=sorted({r["strike_price"] for r in chain})
         if not strikes: continue
         atm=min(range(len(strikes)),key=lambda i:(abs(strikes[i]-spot),strikes[i]))
-        allowed=set(strikes[max(0,atm-12):atm+13])
+        allowed=set(strikes[max(0,atm-10):atm+11])
         selected.extend(r for r in chain if r["strike_price"] in allowed)
     selected.sort(key=lambda r:(r["expiry_ts"],r["strike_price"],r["option_type"]))
     return selected
@@ -83,7 +83,7 @@ def collect(database_url=None, snapshot_at=None, fetcher=None, connect=None):
     timestamp_us=int(payload.get("timestamp") or (max(timestamps) if timestamps else 0))
     now=datetime.fromtimestamp(timestamp_us/1_000_000,timezone.utc) if timestamp_us>0 else requested_at
     selected=select_rows(rows,spot,now)
-    if not selected: raise RuntimeError("No active XAUT options within ATM ±12 strikes")
+    if not selected: raise RuntimeError("No active XAUT options within ATM ±10 strikes")
     values=[(now,r["product_id"],r["symbol"],r["expiry_date"],r["expiry_ts"],r["option_type"],
       r["strike_price"],r["oi_contracts"],r["oi_xaut"],r["oi_usd"],r["change_oi_contracts"],
       r["implied_volatility"],r["delta"],r["gamma"],r["volume_contracts"],r["last_price"],spot)
