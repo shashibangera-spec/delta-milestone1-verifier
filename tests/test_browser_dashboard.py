@@ -339,7 +339,7 @@ def test_btc_prior_structure_status_has_dedicated_nifty_style_pill_renderer():
 
     assert 'id="btc-prior-structure-status"' in HTML
     assert 'id="nifty-prior-structure-status"' in HTML
-    assert "btcStatusNode.textContent=statusText" in HTML
+    assert "setText('btc-prior-structure-status',statusText)" in HTML
     assert "btcStatusNode.className='sub structure-status '" in HTML
     assert "liveNode.innerHTML=" not in HTML
 
@@ -738,7 +738,7 @@ def test_open_interest_chart_places_only_significant_change_pills_at_bar_tips():
     assert '-41.1 BTC' in svg
     assert 'oi-change-pill call' in svg
     assert 'oi-change-pill put' in svg
-    assert 'SIGNIFICANT Δ OI BADGES · ≥15 BTC VS ~30m BASELINE' in svg
+    assert 'SIGNIFICANT Δ OI BADGES · ≥1.0 BTC VS ~30m BASELINE' in svg
     assert svg.count('oi-change-pill') == 2  # one pill for each qualifying side/strike
 
 
@@ -1518,3 +1518,36 @@ def test_v2_shadow_panel_is_hidden_on_nifty_and_scoped_to_active_crypto_tab():
     assert "(data.closed_ledger||[]).filter(t=>t.symbol===symbol)" in HTML
     assert "(data.states||[]).find(x=>x.symbol===symbol)" in HTML
     assert "(data.totals||[]).find(x=>x.symbol===symbol)" in HTML
+
+
+def test_confluence_panels_receive_loaded_overview_data_for_all_tabs():
+    from browser_dashboard.main import HTML
+
+    assert "latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions)" in HTML
+    assert "latestXautOverview=d;renderConfluence('xaut',latestXautOverview,latestXautOptions)" in HTML
+    assert "latestNiftyOverview=d;renderConfluence('nifty',latestNiftyOverview,latestNiftyOptions)" in HTML
+    for market in ("btc", "xaut", "nifty"):
+        for suffix in ("auction", "slope", "oi", "options"):
+            assert f'id="{market}-confluence-{suffix}"' in HTML
+
+
+def test_dom_text_updates_are_null_safe_and_btc_progression_table_is_guarded():
+    from browser_dashboard.main import HTML
+
+    assert "function setText(id,val){const el=document.getElementById(id);if(el)el.textContent=val;}" in HTML
+    assert "setText('live-swing-vs-prior',liveSwingText)" in HTML
+    assert "if(progressionNode)progressionNode.innerHTML=progression.map(s=>" in HTML
+
+
+def test_next_expiry_skew_is_explicitly_exposed_for_btc_and_xaut_options_payloads():
+    import inspect
+    from browser_dashboard import main
+
+    btc_source = inspect.getsource(main.load_options_oi_context)
+    xaut_source = inspect.getsource(main.load_xaut_options_context)
+    HTML = main.HTML
+    assert '"next_expiry_skew": next((row for row in expiry_metrics if row.get("expiry_rank") == 2), None)' in btc_source
+    assert '"next_expiry_skew":expiries[1] if len(expiries)>1 else None' in xaut_source
+    assert "const nextExpirySkew=data.next_expiry_skew||expiryMetrics.find(row=>row.expiry_rank===2)" in HTML
+    assert "d.next_expiry_skew||next" in HTML
+    assert "1-DTE · Next Expiry · 25Δ IV Skew" in HTML
