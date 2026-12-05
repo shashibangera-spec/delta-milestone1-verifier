@@ -1013,7 +1013,7 @@ def _xaut_largest_oi(strikes, side):
 
 
 def _calculate_xaut_iv_skew(calls, puts, spot):
-    """Calculate XAUT 25-delta risk reversal, falling back to balanced OTM ±6."""
+    """Calculate bracketed XAUT 25-delta risk reversal; never substitute OTM averages."""
     import math
 
     def valid(rows):
@@ -1031,13 +1031,9 @@ def _calculate_xaut_iv_skew(calls, puts, spot):
             result.append((strike, iv, delta))
         return result
 
-    call_rows, put_rows = valid(calls), valid(puts)
-
     def interpolate_25d(rows):
-        points = sorted(
-            ((abs(delta), iv) for _, iv, delta in rows if delta is not None and delta != 0),
-            key=lambda item: item[0],
-        )
+        points = sorted(((abs(delta), iv) for _, iv, delta in rows
+                         if delta is not None and delta != 0), key=lambda item: item[0])
         if not points:
             return None
         exact = [iv for delta, iv in points if math.isclose(delta, 0.25, abs_tol=1e-9)]
@@ -1049,45 +1045,28 @@ def _calculate_xaut_iv_skew(calls, puts, spot):
             return None
         low_delta, low_iv = max(lower, key=lambda item: item[0])
         high_delta, high_iv = min(upper, key=lambda item: item[0])
-        if high_delta == low_delta:
+        if high_delta <= low_delta:
             return None
         weight = (0.25 - low_delta) / (high_delta - low_delta)
         return low_iv + weight * (high_iv - low_iv)
 
-    call_iv, put_iv = interpolate_25d(call_rows), interpolate_25d(put_rows)
-    method = "25_DELTA"
-    call_count = put_count = 1
-    if call_iv is None or put_iv is None:
-        otm_calls = sorted(
-            ((strike, iv) for strike, iv, _ in call_rows if strike > spot),
-            key=lambda item: (item[0] - spot, item[0]),
-        )[:6]
-        otm_puts = sorted(
-            ((strike, iv) for strike, iv, _ in put_rows if strike < spot),
-            key=lambda item: (spot - item[0], -item[0]),
-        )[:6]
-        call_count, put_count = len(otm_calls), len(otm_puts)
-        call_iv = sum(iv for _, iv in otm_calls) / call_count if call_count else None
-        put_iv = sum(iv for _, iv in otm_puts) / put_count if put_count else None
-        method = "OTM_6_FALLBACK"
-
-    # XAUT implied_volatility is stored as a decimal fraction; return true vol pts.
+    call_iv = interpolate_25d(valid(calls))
+    put_iv = interpolate_25d(valid(puts))
     skew = (call_iv - put_iv) * 100.0 if call_iv is not None and put_iv is not None else None
     if skew is None:
-        label, subtitle = "IV Skew Unavailable", "No complete 25Δ pair or OTM fallback on both sides"
-    elif method == "OTM_6_FALLBACK":
-        label = ("OTM ±6 Call IV Premium" if skew > 0 else
-                 "OTM ±6 Put IV Premium" if skew < 0 else "Neutral OTM ±6 Skew")
-        subtitle = f"Fallback · {call_count} OTM Calls / {put_count} OTM Puts"
+        label = "IV Skew Unavailable"
+        subtitle = "25Δ not bracketed on both sides · no extrapolation"
+        method = "UNAVAILABLE"
+        call_count = put_count = 0
     else:
         label = ("25Δ Call IV Premium" if skew > 0 else
                  "25Δ Put IV Premium" if skew < 0 else "Neutral 25Δ Skew")
-        subtitle = "Interpolated mark IV at |Delta| = 0.25 · no extrapolation"
-    return {
-        "iv_skew": skew, "iv_skew_label": label, "iv_skew_method": method,
-        "iv_skew_subtitle": subtitle,
-        "iv_skew_call_count": call_count, "iv_skew_put_count": put_count,
-    }
+        subtitle = "Interpolated IV at |Delta| = 0.25 · no extrapolation"
+        method = "25_DELTA"
+        call_count = put_count = 1
+    return {"iv_skew": skew, "iv_skew_label": label, "iv_skew_method": method,
+            "iv_skew_subtitle": subtitle, "iv_skew_call_count": call_count,
+            "iv_skew_put_count": put_count}
 
 
 def load_xaut_options_context():
@@ -1383,24 +1362,9 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=N
 
     call_25d = interpolate_25d(iv_by_side["call_options"])
     put_25d = interpolate_25d(iv_by_side["put_options"])
-    skew_method = "25_DELTA"
-    if call_25d is None or put_25d is None:
-        # Fallback: mean of up to six nearest strictly OTM marks on each side.
-        otm_calls = sorted(
-            ((strike, iv) for strike, iv, _ in iv_by_side["call_options"] if strike > spot),
-            key=lambda item: (item[0] - spot, item[0]),
-        )[:6]
-        otm_puts = sorted(
-            ((strike, iv) for strike, iv, _ in iv_by_side["put_options"] if strike < spot),
-            key=lambda item: (spot - item[0], -item[0]),
-        )[:6]
-        call_25d = (sum(iv for _, iv in otm_calls) / len(otm_calls)) if otm_calls else None
-        put_25d = (sum(iv for _, iv in otm_puts) / len(otm_puts)) if otm_puts else None
-        skew_method = "OTM_6_FALLBACK"
+    skew_method = "25_DELTA" if call_25d is not None and put_25d is not None else "UNAVAILABLE"
 
     def vol_points(value):
-        # Delta snapshots store IV as a decimal fraction (e.g. 0.27);
-        # tolerate percentage-point fixtures/sources (e.g. 27.0) as well.
         return value * 100.0 if value is not None and abs(value) <= 5 else value
 
     call_vol = vol_points(call_25d)
@@ -1408,23 +1372,9 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=N
     skew = call_vol - put_vol if call_vol is not None and put_vol is not None else None
     if skew is None:
         skew_label = "IV Skew Unavailable"
-    elif skew_method == "OTM_6_FALLBACK":
-        skew_label = ("OTM ±6 Call IV Premium" if skew > 0 else "OTM ±6 Put IV Premium" if skew < 0 else
-                      "Neutral OTM ±6 Skew")
     else:
         skew_label = ("25Δ Call IV Premium" if skew > 0 else "25Δ Put IV Premium" if skew < 0 else
                       "Neutral 25Δ Skew")
-    def top_walls(gex_by_strike, side):
-        oi_key = "call_oi_btc" if side == "call" else "put_oi_btc"
-        change_key = "call_change_btc" if side == "call" else "put_change_btc"
-        walls = []
-        for strike, exposure in sorted(gex_by_strike.items(), key=lambda item: (-item[1], item[0]))[:2]:
-            item = by_strike[strike]
-            change = item[change_key]
-            walls.append({"strike_price": strike, "gex": exposure, "oi_btc": item[oi_key],
-                          "change_in_oi_30m": change,
-                          "status": "UNAVAILABLE" if change is None else ("HOLDING" if change >= 0 else "REDUCING")})
-        return walls
     return {
         "status": "READY", "expiry_code": expiry_code, "spot_price": spot,
         "max_pain": max_pain, "max_pain_label": "Expiry Reference / OI-Derived Estimate",
