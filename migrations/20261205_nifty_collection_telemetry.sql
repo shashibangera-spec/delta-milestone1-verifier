@@ -6,12 +6,15 @@ CREATE TABLE IF NOT EXISTS options_oi.nifty_collection_runs (
     snapshot_ts TIMESTAMPTZ NULL,
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     http_status INTEGER NULL CHECK (http_status IS NULL OR http_status BETWEEN 100 AND 599),
+    http_status_history JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(http_status_history)='array'),
     rows_captured INTEGER NOT NULL DEFAULT 0 CHECK (rows_captured >= 0),
     attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
     success BOOLEAN NOT NULL,
     spot_price NUMERIC(14,4) NULL CHECK (spot_price IS NULL OR spot_price > 0),
     error_message TEXT NULL
 );
+ALTER TABLE options_oi.nifty_collection_runs
+    ADD COLUMN IF NOT EXISTS http_status_history JSONB NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX IF NOT EXISTS nifty_collection_runs_recorded_idx
     ON options_oi.nifty_collection_runs(recorded_at DESC);
 CREATE INDEX IF NOT EXISTS nifty_collection_runs_scheduled_idx
