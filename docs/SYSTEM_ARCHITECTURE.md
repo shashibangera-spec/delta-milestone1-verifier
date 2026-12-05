@@ -85,7 +85,7 @@ BTC prior-session profiles come from canonical amt_engine_v17.session_profiles r
 - 1-DTE (expiry_rank 2) 25Δ RR25 is the continuous skew context. Wall confirmation normally uses expiry rank 1 and hands over to rank 2 during 10:00–12:00 UTC, the final two hours before 0-DTE settlement.
 - Regime A — Trap Reclaim: internal slope FLAT; previous close outside prior value and current close reclaims inside; relevant option wall OI is not reducing; 1-DTE RR25 > -10 vol points for LONG and < +10 for SHORT. B+ blocks LONG at RR25 <= -10 and SHORT at RR25 >= +10. Stop is 1 ATR; target is prior POC constrained to 1R–2R; max hold 8 bars.
 - Regime B — 24/7 Trend Breakout / Failed Retest: GREEN LONG or RED SHORT; value step must not oppose the trade; Futures OI must expand; 1-DTE RR25 >= +5 vol points for LONG and <= -5 for SHORT. Stop is 1 ATR; hard target is 2.5R; close back across EMA19 trails the position; max hold 12 bars.
-- Regime C — Post-Washout Reversion: Futures OI contracts by at least 10% over the prior two bars; 0-DTE ATM IV is above 115% and contracting; take only the first reversal close after the washout. Stop is beyond the washout extreme by 1 ATR. Target is developing dVAL/dVAH when it is on the profitable side, otherwise 2R. Max hold 6 bars. Regime C is evaluated before Regime B and A.
+- Regime C — Post-Washout Reversion: Futures OI contracts by at least 10% over the prior two bars; 0-DTE ATM IV is above 115% and contracting; take only the first reversal close after the washout. Stop is beyond the washout extreme by 1 ATR. Target is developing dVAL/dVAH when it is on the profitable side, otherwise 2R. Max hold 6 bars. Regime C is evaluated before Regime B and A. The reported 7-day BTC Candidate B+ result (+1.0556R, 100%) came from only two trades and covers the B+ A/B rules; it does not validate the additional Regime C module. Regime C remains a separate shadow-validation hypothesis.
 
 ### XAUTUSD — Candidate A
 
@@ -95,7 +95,7 @@ BTC prior-session profiles come from canonical amt_engine_v17.session_profiles r
 - The directional Futures OI alignment is an additional shadow gate: contracting OI (<0) for LONG and expanding OI (>0) for SHORT.
 - Stop is 1 ATR; target is prior POC constrained to 1R–2R; max hold 8 bars.
 
-The XAUT Futures OI side filter is a conservative interpretation of the asset-calibrated OI requirement and is subject to shadow validation; it is not a claim of proven causality.
+The reported 7-day XAUT Candidate A result (+0.2882R, PF 1.10) came from four trades and did not include this added Futures OI filter. The XAUT Futures OI side filter is a conservative interpretation of the asset-calibrated OI requirement and is subject to shadow validation; it is not a claim of proven causality.
 
 ## 5. NSE NIFTY 50 Spot collector and synthetic Greeks
 
