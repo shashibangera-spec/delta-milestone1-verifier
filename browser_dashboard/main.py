@@ -1921,6 +1921,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 let activeMarket='btc';
 function selectMarket(market){
  activeMarket=market;
+ refreshShadowV2();
  document.getElementById('btc-view').hidden=market!=='btc';
  document.getElementById('nifty-view').hidden=market!=='nifty';
  document.getElementById('xaut-view').hidden=market!=='xaut';
