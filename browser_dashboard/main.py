@@ -2081,6 +2081,7 @@ function renderConfluence(market,overview,options){
 }
 function selectMarket(market){
  activeMarket=market;
+ document.getElementById('shadow-v2-panel').hidden=market==='nifty';
  refreshShadowV2();
  document.getElementById('btc-view').hidden=market!=='btc';
  document.getElementById('nifty-view').hidden=market!=='nifty';
@@ -2384,24 +2385,26 @@ function fmtGammaEntryTime(value){
  return hhmm(ist)+' IST / '+hhmm(utc)+' UTC';
 }
 async function refreshShadowV2(){
+ const panel=document.getElementById('shadow-v2-panel');
  const status=document.getElementById('shadow-v2-status');
+ if(activeMarket==='nifty'){panel.hidden=true;return;}
+ panel.hidden=false;
+ const symbol=activeMarket==='xaut'?'XAUTUSD':'BTCUSD';
  try{
   const response=await fetch('/api/shadow-v2',{cache:'no-store'});
   if(!response.ok)throw new Error('API '+response.status);
   const data=await response.json();
+  if(activeMarket==='nifty'){panel.hidden=true;return;}
   const n=v=>v===null||v===undefined?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
-  const states=data.states||[],totals=data.totals||[];
-  const cards=['BTCUSD','XAUTUSD'].map(symbol=>{
-   const state=states.find(x=>x.symbol===symbol),total=totals.find(x=>x.symbol===symbol);
-   const processed=state&&state.last_processed_candle_open?new Date(state.last_processed_candle_open).toISOString().replace('T',' ').slice(0,16)+' UTC':'Awaiting first completed bar';
-   return '<div class="shadow-v2-card"><h3>'+symbol+'</h3><div class="metric">'+(total?n(total.cumulative_net_r)+'R':'0.00R')+'</div><div class="shadow-v2-muted">'+(total?Number(total.trades||0)+' closed · '+Number(total.wins||0)+' wins':'No closed trades yet')+' · cursor '+escHtml(processed)+'</div></div>';
-  });
-  document.getElementById('shadow-v2-state-cards').innerHTML=cards.join('');
-  const open=data.open_positions||[];
-  document.getElementById('shadow-v2-open').innerHTML=open.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.stop_price)+'</td><td>'+n(t.target_price)+'</td><td>'+Number(t.bars_held||0)+' / '+Number(t.max_hold_bars||0)+'</td><td>'+escHtml(t.entry_time_utc)+'</td></tr>').join('')||'<tr><td colspan="8">No open shadow positions</td></tr>';
-  const closed=data.closed_ledger||[];
-  document.getElementById('shadow-v2-closed').innerHTML=closed.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.exit_price)+'</td><td>'+n(t.gross_r)+'</td><td>'+n(t.fee_r)+'</td><td>'+n(t.net_r)+'</td><td>'+escHtml(t.exit_reason)+'</td></tr>').join('')||'<tr><td colspan="9">No closed shadow trades yet</td></tr>';
-  status.textContent=data.status==='NOT_INITIALIZED'?'V2.0 database migration pending · '+data.notice:(data.notice||'$0 REAL CAPITAL · SHADOW ONLY · NO ORDERS')+' · '+open.length+' open positions · '+closed.length+' recent closed rows';
+  const state=(data.states||[]).find(x=>x.symbol===symbol);
+  const total=(data.totals||[]).find(x=>x.symbol===symbol);
+  const processed=state&&state.last_processed_candle_open?new Date(state.last_processed_candle_open).toISOString().replace('T',' ').slice(0,16)+' UTC':'Awaiting first completed bar';
+  document.getElementById('shadow-v2-state-cards').innerHTML='<div class="shadow-v2-card"><h3>'+symbol+'</h3><div class="metric">'+(total?n(total.cumulative_net_r)+'R':'0.00R')+'</div><div class="shadow-v2-muted">'+(total?Number(total.trades||0)+' closed · '+Number(total.wins||0)+' wins':'No closed trades yet')+' · cursor '+escHtml(processed)+'</div></div>';
+  const open=(data.open_positions||[]).filter(t=>t.symbol===symbol);
+  document.getElementById('shadow-v2-open').innerHTML=open.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.stop_price)+'</td><td>'+n(t.target_price)+'</td><td>'+Number(t.bars_held||0)+' / '+Number(t.max_hold_bars||0)+'</td><td>'+escHtml(t.entry_time_utc)+'</td></tr>').join('')||'<tr><td colspan="8">No open '+symbol+' shadow positions</td></tr>';
+  const closed=(data.closed_ledger||[]).filter(t=>t.symbol===symbol);
+  document.getElementById('shadow-v2-closed').innerHTML=closed.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.exit_price)+'</td><td>'+n(t.gross_r)+'</td><td>'+n(t.fee_r)+'</td><td>'+n(t.net_r)+'</td><td>'+escHtml(t.exit_reason)+'</td></tr>').join('')||'<tr><td colspan="9">No closed '+symbol+' shadow trades yet</td></tr>';
+  status.textContent=data.status==='NOT_INITIALIZED'?'V2.0 database migration pending · '+data.notice:(data.notice||'$0 REAL CAPITAL · SHADOW ONLY · NO ORDERS')+' · '+symbol+' · '+open.length+' open positions · '+closed.length+' recent closed rows';
  }catch(e){status.textContent='Shadow V2.0 unavailable: '+e.message+' · $0 REAL CAPITAL · NO ORDERS';}
 }
 async function refreshGammaBlast(){
