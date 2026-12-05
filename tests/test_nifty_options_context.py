@@ -47,3 +47,55 @@ def test_nifty_30m_baseline_query_has_bounded_freshness_window():
     source=inspect.getsource(load_nifty_options_context)
     assert "snapshot_ts >= latest.ts - interval '45 minutes'" in source
     assert "snapshot_ts <= latest.ts - interval '20 minutes'" in source
+
+
+def test_black76_greeks_return_signed_forward_delta_and_positive_gamma():
+    from options_oi.nifty_context import black76_greeks
+    call = black76_greeks(24100, 24100, 0.25, 7/365, 1.0, "CE")
+    put = black76_greeks(24100, 24100, 0.25, 7/365, 1.0, "PE")
+    assert call["delta"] == pytest.approx(0.5, abs=0.01)
+    assert put["delta"] == pytest.approx(-0.5, abs=0.01)
+    assert call["gamma"] > 0
+    assert put["gamma"] == pytest.approx(call["gamma"])
+
+
+def test_synthetic_forward_uses_three_or_more_matched_put_call_pairs():
+    from options_oi.nifty_context import derive_synthetic_forward
+    rows = []
+    for strike, call, put in ((100, 5, 3), (101, 4, 3), (102, 2, 2)):
+        rows.extend([
+            {"strike_price": strike, "option_type": "CE", "last_price": call},
+            {"strike_price": strike, "option_type": "PE", "last_price": put},
+        ])
+    forward = derive_synthetic_forward(rows, 102)
+    assert forward["forward"] == pytest.approx(102)
+    assert forward["matched_strikes"] == 3
+    assert forward["method"] == "PUT_CALL_PARITY_ZERO_CARRY_INDICATIVE"
+
+
+def test_25_delta_skew_and_top_two_gamma_oi_walls_use_bracketed_greeks():
+    expiry = date(2026, 12, 8)
+    expiry_ts = datetime(2026, 12, 8, 10, tzinfo=timezone.utc)
+    snap = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)
+    rows = []
+    for strike, call_delta, put_delta, call_iv, put_iv, call_oi, put_oi in (
+        (24000, 0.10, -0.10, 18, 20, 1000, 1200),
+        (24100, 0.25, -0.25, 19, 22, 2000, 2200),
+        (24200, 0.40, -0.40, 20, 24, 1500, 1600),
+    ):
+        rows.extend([
+            {"expiry_date": expiry, "expiry_ts": expiry_ts, "strike_price": strike,
+             "option_type": "CE", "open_interest": call_oi, "implied_volatility": call_iv,
+             "synthetic_delta": call_delta, "synthetic_gamma": 0.01},
+            {"expiry_date": expiry, "expiry_ts": expiry_ts, "strike_price": strike,
+             "option_type": "PE", "open_interest": put_oi, "implied_volatility": put_iv,
+             "synthetic_delta": put_delta, "synthetic_gamma": 0.02},
+        ])
+    prior = [dict(row, open_interest=row["open_interest"] - 100) for row in rows]
+    out = build_nifty_context(rows, 24100, snap, {"30m": prior})
+    assert out["metrics"]["rr25"] == pytest.approx(-3.0)
+    assert len(out["metrics"]["call_gex_walls"]) == 2
+    assert len(out["metrics"]["put_gex_walls"]) == 2
+    assert out["metrics"]["call_gex_walls"][0]["status"] == "HOLDING"
+    assert out["metrics"]["put_gex_walls"][0]["status"] == "HOLDING"
+    assert out["metrics"]["max_pain_label"] == "Expiry Reference / OI-Derived Estimate"
