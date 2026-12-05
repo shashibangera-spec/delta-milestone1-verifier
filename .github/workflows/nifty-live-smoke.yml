@@ -1,0 +1,92 @@
+name: NIFTY live collection smoke verification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  collect-and-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      DATABASE_URL: ${{ secrets.NIFTY_OPTIONS_DATABASE_URL }}
+      V17_SOURCE_READONLY_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install collector dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Validate source Neon writer and read-only identities
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          import psycopg
+          writer = urlparse(os.environ["DATABASE_URL"])
+          assert writer.hostname == "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech"
+          assert writer.path.lstrip("/") == "amt_research"
+          with psycopg.connect(os.environ["DATABASE_URL"], sslmode="require") as conn:
+              with conn.cursor() as cur:
+                  cur.execute("SELECT current_database(),current_user,session_user")
+                  assert cur.fetchone() == ("amt_research","amt_research_owner","amt_research_owner")
+          ro = urlparse(os.environ["V17_SOURCE_READONLY_DATABASE_URL"])
+          assert ro.hostname == "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech"
+          assert ro.path.lstrip("/") == "amt_research"
+          with psycopg.connect(os.environ["V17_SOURCE_READONLY_DATABASE_URL"], sslmode="require") as conn:
+              with conn.cursor() as cur:
+                  cur.execute("SET TRANSACTION READ ONLY")
+                  cur.execute("SELECT current_database(),current_user,session_user")
+                  assert cur.fetchone() == ("amt_research","amt_dashboard_ro","amt_dashboard_ro")
+          PY
+      - name: Run one-shot NSE collection during a scheduled weekday slot
+        run: |
+          python scripts/collect_nifty_options.py | tee nifty-smoke-output.txt
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("nifty-smoke-output.txt").read_text().strip().splitlines()[-1])
+          assert result["http_status"] == 200, result
+          assert result["rows_saved"] > 0, result
+          assert result["greeks_rows"] > 0, result
+          print("NIFTY LIVE SMOKE PASS", result)
+          PY
+      - name: Verify latest snapshot and telemetry persisted in Neon
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          import psycopg
+          result = json.loads(Path("nifty-smoke-output.txt").read_text().strip().splitlines()[-1])
+          with psycopg.connect(os.environ["V17_SOURCE_READONLY_DATABASE_URL"], sslmode="require") as conn:
+              with conn.cursor() as cur:
+                  cur.execute("SET TRANSACTION READ ONLY")
+                  cur.execute("""SELECT count(*),count(synthetic_delta),count(synthetic_gamma)
+                                 FROM options_oi.nifty_chain_snapshots WHERE snapshot_ts=%s""",
+                              (result["snapshot_ts"],))
+                  rows, deltas, gammas = cur.fetchone()
+                  cur.execute("""SELECT http_status,rows_captured,success,attempt_count
+                                 FROM options_oi.nifty_collection_runs
+                                 WHERE snapshot_ts=%s ORDER BY recorded_at DESC LIMIT 1""",
+                              (result["snapshot_ts"],))
+                  telemetry = cur.fetchone()
+          assert rows == result["rows_saved"] and rows > 0
+          assert deltas > 0 and gammas > 0
+          assert telemetry and telemetry[0] == 200 and telemetry[1] == rows and telemetry[2] is True
+          print({"persisted_rows": rows, "delta_rows": deltas, "gamma_rows": gammas,
+                 "telemetry": telemetry})
+          PY
+      - name: Upload smoke output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nifty-live-smoke-output
+          path: nifty-smoke-output.txt
+          if-no-files-found: ignore
