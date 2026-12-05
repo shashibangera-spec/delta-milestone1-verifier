@@ -797,7 +797,6 @@ def test_subsession_summary_cards_are_removed_and_value_progression_table_remain
 def test_load_overview_passes_unfiltered_price_history_to_subsession_calculator():
     import inspect
     from browser_dashboard import main
-
     source = inspect.getsource(main.load_overview)
     assert "btc_progression = _calculate_subsession_value_progression(" in source
     assert "latest_price_rows, session_start.date(), now" in source
@@ -1551,7 +1550,7 @@ def test_next_expiry_skew_is_explicitly_exposed_for_btc_and_xaut_options_payload
     assert "next_expiry_skew = {" in btc_source
     assert "next_expiry_group = ordered_expiry_groups[1]" in xaut_source
     assert "_calculate_xaut_iv_skew(" in xaut_source
-    assert "next_expiry_skew=next_expiry_skew" in xaut_source
+    assert '"next_expiry_skew":next_expiry_skew' in xaut_source
     assert "const nextExpirySkew=data.next_expiry_skew||expiryMetrics.find(row=>row.expiry_rank===2)" in HTML
     assert "d.next_expiry_skew||next" in HTML
     assert "1-DTE · Next Expiry · 25Δ IV Skew" in HTML
