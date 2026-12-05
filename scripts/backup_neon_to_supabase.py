@@ -40,6 +40,9 @@ SOURCE_TABLES = (
 )
 PLAYBOOK_TABLES = (
     ("amt_engine_v17", "session_profiles", ("profile_id",), "calculated_at"),
+    ("amt_engine_v17", "playbook_v13_shadow_state", ("singleton",), "updated_at"),
+    ("amt_engine_v17", "playbook_v13_shadow_trades", ("trade_key",), "updated_at"),
+    ("amt_engine_v17", "playbook_v13_shadow_events", ("event_id",), "event_at"),
     ("amt_engine_v17", "playbook_v14_shadow_events", ("event_id",), "event_at"),
     ("amt_engine_v17", "playbook_v14_shadow_trades", ("trade_key",), "updated_at"),
     ("amt_engine_v17", "playbook_v14_shadow_state", ("singleton",), "updated_at"),
