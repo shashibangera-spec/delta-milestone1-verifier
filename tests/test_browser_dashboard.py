@@ -1453,3 +1453,9 @@ def test_v2_shadow_api_is_read_only_display_of_new_schema_and_zero_capital():
     assert "to_regclass('amt_engine_v20.shadow_state')" in source
     assert "FROM amt_engine_v20.shadow_trades" in source
     assert "real_capital_usd" in source
+
+
+def test_dashboard_container_copies_shadow_v20_engine_module():
+    from pathlib import Path
+    dockerfile = Path("browser_dashboard/Dockerfile").read_text()
+    assert "COPY amt_engine/playbook_v20.py ./amt_engine/playbook_v20.py" in dockerfile
