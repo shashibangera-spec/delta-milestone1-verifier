@@ -67,6 +67,43 @@ def derive_synthetic_forward(rows, spot_price):
             "method": "PUT_CALL_PARITY_ZERO_CARRY_INDICATIVE"}
 
 
+def enrich_nifty_chain_with_greeks(rows, spot_price, expiry_ts, snapshot_ts):
+    """Add indicative Black-76 Greeks using a zero-carry put-call-parity forward.
+
+    No external rates/futures feed is queried. The parity forward uses matched CE/PE
+    last prices and is explicitly marked indicative; fewer than three pairs fails closed.
+    """
+    if expiry_ts.tzinfo is None:
+        expiry_ts = expiry_ts.replace(tzinfo=timezone.utc)
+    if snapshot_ts.tzinfo is None:
+        snapshot_ts = snapshot_ts.replace(tzinfo=timezone.utc)
+    expiry_utc = expiry_ts.astimezone(timezone.utc)
+    snapshot_utc = snapshot_ts.astimezone(timezone.utc)
+    t_years = (expiry_utc - snapshot_utc).total_seconds() / (365.0 * 24 * 60 * 60)
+    parity = derive_synthetic_forward(rows, spot_price)
+    result = []
+    for original in rows or []:
+        row = dict(original)
+        row["synthetic_forward"] = parity["forward"] if parity else None
+        row["synthetic_forward_mad"] = parity["median_abs_deviation"] if parity else None
+        row["synthetic_forward_pair_count"] = parity["matched_strikes"] if parity else 0
+        row["discount_factor"] = 1.0
+        row["time_to_expiry_years"] = t_years if t_years > 0 else None
+        row["synthetic_delta"] = None
+        row["synthetic_gamma"] = None
+        row["greeks_method"] = "UNAVAILABLE_INSUFFICIENT_PARITY_PAIRS" if parity is None else "BLACK76_PUT_CALL_PARITY_ZERO_CARRY_INDICATIVE"
+        iv_percent = _number(row.get("implied_volatility"))
+        strike = _number(row.get("strike_price"))
+        if parity is not None and t_years > 0 and iv_percent is not None and iv_percent > 0 and strike is not None:
+            greeks = black76_greeks(parity["forward"], strike, iv_percent / 100.0,
+                                    t_years, 1.0, row.get("option_type", "CE"))
+            if greeks is not None:
+                row["synthetic_delta"] = greeks["delta"]
+                row["synthetic_gamma"] = greeks["gamma"]
+        result.append(row)
+    return result
+
+
 def interpolate_25d(points):
     """Interpolate at |delta|=.25 only with an observed lower and upper bracket."""
     valid = sorted((abs(float(delta)), float(iv)) for delta, iv in points
