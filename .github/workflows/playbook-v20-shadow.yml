@@ -1,0 +1,74 @@
+name: Shadow Playbook v2.0 multi-asset shadow logger
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shadow-playbook-v2-production
+  cancel-in-progress: false
+
+jobs:
+  shadow-log:
+    name: Process completed 30m BTCUSD and XAUTUSD bars into SHADOW_V2_0
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      DATABASE_URL: ${{ secrets.V17_PROD_DATABASE_URL }}
+      V17_SOURCE_READONLY_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+      V17_TARGET_READONLY_DATABASE_URL: ${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
+      NEON_PROJECT_ID: old-surf-34279165
+      NEON_BRANCH_ID: br-snowy-water-aog0ilqw
+      NEON_DATABASE_NAME: amt_research
+      V17_WRITER_DATABASE_ROLE: amt_v17_writer_login
+      V17_SOURCE_BRANCH_ID: br-lingering-grass-ao07mgrx
+      V17_TARGET_READ_BRANCH_ID: br-snowy-water-aog0ilqw
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Validate required production credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in DATABASE_URL V17_SOURCE_READONLY_DATABASE_URL V17_TARGET_READONLY_DATABASE_URL; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required secret mapped to $name is missing."
+              exit 1
+            fi
+          done
+      - name: Verify production writer and read-only branch identities
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          import psycopg
+          expected = {
+              "DATABASE_URL": ("ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech", "amt_v17_writer_login"),
+              "V17_TARGET_READONLY_DATABASE_URL": ("ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech", "amt_dashboard_ro"),
+              "V17_SOURCE_READONLY_DATABASE_URL": ("ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech", "amt_dashboard_ro"),
+          }
+          for variable, (host, role) in expected.items():
+              parsed = urlparse(os.environ[variable])
+              assert parsed.hostname == host and parsed.path.lstrip("/") == "amt_research", variable
+              with psycopg.connect(os.environ[variable], sslmode="require") as conn:
+                  with conn.cursor() as cur:
+                      if variable != "DATABASE_URL":
+                          cur.execute("SET TRANSACTION READ ONLY")
+                      cur.execute("SELECT current_database(),current_user,session_user")
+                      assert cur.fetchone() == ("amt_research", role, role), variable
+          print("SHADOW_V2_0 DATABASE IDENTITY PASS")
+          PY
+      - name: Run SHADOW_V2_0 logger (no orders)
+        run: python -m amt_engine.playbook_v20_shadow_logger
