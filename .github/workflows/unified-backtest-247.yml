@@ -1,0 +1,46 @@
+name: Unified 24/7 Read-Only Backtest
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/phase1-unified-backtest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install read-only runner dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile runner and canonical strategy module
+        run: python -m compileall -q scripts/backtest_unified_247.py amt_engine/playbook_v14.py
+      - name: Verify read-only credentials are present
+        env:
+          SOURCE_DSN: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+          PROFILE_DSN: ${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE_DSN"
+          test -n "$PROFILE_DSN"
+      - name: Run historical backtest and post full output to Draft PR #110
+        env:
+          V17_SOURCE_READONLY_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+          V17_PROFILE_READONLY_DATABASE_URL: ${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/backtest_unified_247.py > backtest_out.txt 2>&1 || true
+          gh pr comment 110 --body-file backtest_out.txt
+      - name: Upload backtest output
+        uses: actions/upload-artifact@v4
+        with:
+          name: unified-backtest-247
+          path: backtest_out.txt
+          if-no-files-found: error
+          retention-days: 14
