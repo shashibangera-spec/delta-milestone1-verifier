@@ -2072,9 +2072,9 @@ function renderConfluence(market,overview,options){
  const expiryLabel=(row,rank)=>{const raw=row&&(row.expiry_date||row.expiry_ts);if(!raw)return 'Rank '+rank;const day=String(raw).slice(0,10),today=new Date().toISOString().slice(0,10);const days=Math.round((Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);return days===0?'0-DTE':days===1?'1-DTE':'Rank '+rank+' · '+days+'d';};
  const maxPain=front?(front.max_pain??front.max_pain_price):null;
  const maxLabel=front?(front.max_pain_label||'Expiry Reference / OI-Derived Estimate'):'Expiry Reference / OI-Derived Estimate';
- put('options','<div class="primary">0-DTE 25Δ RR25: '+skew(front)+' · 1-DTE: '+skew(next)+'</div>'+
-  wallLines('Call GEX walls · '+(front?'#1 / #2':'—'),front&&front.call_gex_walls)+
-  wallLines('Put GEX walls · '+(front?'#1 / #2':'—'),front&&front.put_gex_walls)+
+ put('options','<div class="primary">'+expiryLabel(front,1)+' 25Δ RR25: '+skew(front)+' · '+expiryLabel(next,2)+': '+skew(next)+'</div>'+
+  wallLines('Call GEX walls · '+expiryLabel(front,1),front&&front.call_gex_walls)+
+  wallLines('Put GEX walls · '+expiryLabel(front,1),front&&front.put_gex_walls)+
   '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>Gamma × OI estimates option concentration; wall ΔOI is the recent change. HOLDING means OI did not fall; REDUCING means it fell.'+
   (market==='nifty'?'<br>Synthetic forward '+n(front&&front.synthetic_forward)+' · '+escHtml(front&&front.greeks_method||'Black-76 unavailable')+' · matched pairs '+n(front&&front.synthetic_forward_pair_count):'')+'</div>');
 }
