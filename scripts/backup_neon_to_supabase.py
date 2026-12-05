@@ -102,7 +102,7 @@ def record_key(row: dict, key_columns: tuple[str, ...]) -> str:
 
 def _fetch_records(conn, source_branch: str, spec, cutoff: datetime):
     schema, table, key_columns, timestamp_column = spec
-    query = sql.SQL("SELECT * FROM {}.{} WHERE {} >= %s ORDER BY {}").format(
+    query = sql.SQL("SELECT t.*,row_to_json(t)::text AS __payload_json FROM {}.{} AS t WHERE t.{} >= %s ORDER BY t.{}").format(
         sql.Identifier(schema), sql.Identifier(table),
         sql.Identifier(timestamp_column), sql.Identifier(timestamp_column),
     )
@@ -111,12 +111,13 @@ def _fetch_records(conn, source_branch: str, spec, cutoff: datetime):
         rows = cur.fetchall()
     records = []
     for row in rows:
+        payload_json = row.pop("__payload_json")
         timestamp = row[timestamp_column]
         if timestamp is None:
             continue
         records.append((
             source_branch, schema, table, record_key(row, key_columns), timestamp,
-            Jsonb(_json_safe(dict(row))),
+            payload_json,
         ))
     return records
 
@@ -124,7 +125,7 @@ def _fetch_records(conn, source_branch: str, spec, cutoff: datetime):
 UPSERT_SQL = """
 INSERT INTO neon_backup.records
     (source_branch,source_schema,source_table,record_key,source_time,payload,synced_at)
-VALUES (%s,%s,%s,%s,%s,%s,now())
+VALUES (%s,%s,%s,%s,%s,%s::jsonb,now())
 ON CONFLICT (source_branch,source_schema,source_table,record_key)
 DO UPDATE SET source_time=EXCLUDED.source_time,
               payload=EXCLUDED.payload,
