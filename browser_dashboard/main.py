@@ -2062,6 +2062,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <section class="panel section"><h2>ARCHIVE · Playbook v1.4 · SHADOW_V1_4 — frozen historical reference</h2>
  <div class="scroll"><table><thead><tr><th>Session</th><th>Entry Time</th><th>Pattern</th><th>Side</th><th>Status</th><th>Entry</th><th>Stop</th><th>Target</th><th>Discovery</th><th>OI class</th><th>Exit Time</th><th>Exit</th><th>R</th></tr></thead><tbody id="trades"><tr><td colspan="13">Loading…</td></tr></tbody></table></div>
 </section>
+</details>
 <footer>Research-only. No order routing, alerts, or execution. Developing values show persisted candle-by-candle V1.7 snapshots; live price and causal state use the latest available completed source candles. Refreshes every 60 seconds while this browser tab is visible.</footer>
 </div><!-- /btc-view -->
 </main>
@@ -2069,9 +2070,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 let activeMarket='btc';
 let latestBtcOverview=null,latestBtcOptions=null;
 let latestXautOverview=null,latestXautOptions=null;
-l
-</details>
-et latestNiftyOverview=null,latestNiftyOptions=null;
+let latestNiftyOverview=null,latestNiftyOptions=null;
 function setText(id,val){const el=document.getElementById(id);if(el)el.textContent=val;}
 
 function renderConfluence(market,overview,options){
