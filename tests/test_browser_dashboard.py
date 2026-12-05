@@ -797,7 +797,6 @@ def test_subsession_summary_cards_are_removed_and_value_progression_table_remain
 def test_load_overview_passes_unfiltered_price_history_to_subsession_calculator():
     import inspect
     from browser_dashboard import main
-
     source = inspect.getsource(main.load_overview)
     assert "btc_progression = _calculate_subsession_value_progression(" in source
     assert "latest_price_rows, session_start.date(), now" in source
@@ -1546,8 +1545,54 @@ def test_next_expiry_skew_is_explicitly_exposed_for_btc_and_xaut_options_payload
     btc_source = inspect.getsource(main.load_options_oi_context)
     xaut_source = inspect.getsource(main.load_xaut_options_context)
     HTML = main.HTML
-    assert '"next_expiry_skew": next((row for row in expiry_metrics if row.get("expiry_rank") == 2), None)' in btc_source
-    assert '"next_expiry_skew":expiries[1] if len(expiries)>1 else None' in xaut_source
+    assert "next_expiry_rows = [row for row in current if row.get(\"expiry_ts\") == next_expiry_ts]" in btc_source
+    assert "next_expiry_context = _build_options_strike_context(" in btc_source
+    assert "next_expiry_skew = {" in btc_source
+    assert "next_expiry_group = ordered_expiry_groups[1]" in xaut_source
+    assert "_calculate_xaut_iv_skew(" in xaut_source
+    assert '"next_expiry_skew":next_expiry_skew' in xaut_source
     assert "const nextExpirySkew=data.next_expiry_skew||expiryMetrics.find(row=>row.expiry_rank===2)" in HTML
     assert "d.next_expiry_skew||next" in HTML
     assert "1-DTE · Next Expiry · 25Δ IV Skew" in HTML
+
+
+def test_next_expiry_25_delta_skew_is_computed_from_next_expiry_rows_even_when_front_is_selected():
+    import inspect
+    from browser_dashboard import main
+
+    btc_source = inspect.getsource(main.load_options_oi_context)
+    xaut_source = inspect.getsource(main.load_xaut_options_context)
+
+    assert "next_expiry_rows = [row for row in current if row.get(\"expiry_ts\") == next_expiry_ts]" in btc_source
+    assert "next_expiry_context = _build_options_strike_context(" in btc_source
+    assert "next_expiry_group = ordered_expiry_groups[1]" in xaut_source
+    assert "_calculate_xaut_iv_skew(" in xaut_source
+
+    btc_snapshot = datetime(2026, 12, 5, 1, 30, tzinfo=timezone.utc)
+    btc_rows = []
+    for expiry, iv_offset in ((btc_snapshot + timedelta(hours=10), 0.0),
+                              (btc_snapshot + timedelta(days=1, hours=10), 0.10)):
+        for product_id, contract_type, delta, iv in (
+            (1, "call_options", 0.20, 0.50 + iv_offset),
+            (2, "call_options", 0.30, 0.54 + iv_offset),
+            (3, "put_options", -0.20, 0.60 + iv_offset),
+            (4, "put_options", -0.30, 0.64 + iv_offset),
+        ):
+            btc_rows.append({
+                "expiry_ts": expiry, "expiry_date": expiry.date(),
+                "product_id": product_id, "contract_type": contract_type,
+                "strike_price": 100.0 + product_id, "oi_btc": 1.0,
+                "gamma": 0.01, "mark_iv": iv, "delta": delta,
+            })
+    next_rows = [row for row in btc_rows if row["expiry_ts"] > btc_snapshot + timedelta(hours=12)]
+    btc_next = main._build_options_strike_context(next_rows, 100.0, btc_snapshot, [])
+    assert btc_next["iv_skew_method"] == "25_DELTA"
+    assert btc_next["iv_skew"] == pytest.approx(-10.0)
+
+    xaut_next = main._calculate_xaut_iv_skew(
+        [(105, 0.30, 0.20), (110, 0.34, 0.30)],
+        [(95, 0.40, -0.20), (90, 0.44, -0.30)],
+        100.0,
+    )
+    assert xaut_next["iv_skew_method"] == "25_DELTA"
+    assert xaut_next["iv_skew"] == pytest.approx(-10.0)
