@@ -1891,7 +1891,8 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 .oi-chart-svg .oi-change-text{font-size:13px!important;font-weight:800!important}
 .oi-chart-svg .oi-cmp-text{font-size:14px!important;font-weight:850!important}
 .oi-chart-svg .oi-axis-label{font-size:11px!important}
- .shadow-v2-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.shadow-v2-header h2{margin:0 0 3px}.shadow-v2-badge{white-space:nowrap;flex-shrink:0}.shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.shadow-v2-card{min-width:0}.shadow-v2-card strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}.shadow-v2-card .detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere}@media(max-width:767px){.shadow-v2-header{gap:6px}.shadow-v2-header h2{font-size:11px}.shadow-v2-header .sub{font-size:10px}.shadow-v2-badge{font-size:9px;padding:4px 6px}.shadow-v2-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.shadow-v2-card{padding:7px 6px}.shadow-v2-card small{font-size:9px;line-height:1.25}.shadow-v2-card strong{font-size:clamp(10px,2.8vw,14px)}.shadow-v2-card .detail{font-size:9px;line-height:1.3}}@media(max-width:390px){.shadow-v2-card{padding:6px 4px}.shadow-v2-card strong{font-size:10px}.shadow-v2-card .detail{font-size:8px}}
+ .confluence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.confluence-card{min-width:0;padding:13px;border:1px solid var(--line);border-radius:10px;background:#0e1723}.confluence-card h3{margin:0 0 8px;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.confluence-card .primary{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700}.confluence-card .secondary{margin-top:7px;color:var(--muted);font-size:11px;line-height:1.55;overflow-wrap:anywhere}.status-pill{display:inline-flex;align-items:center;flex-shrink:0;border:1px solid currentColor;border-radius:999px;padding:2px 8px;font-size:9px;line-height:1.5;letter-spacing:.06em;font-weight:800}.status-pill.green{color:var(--green);background:#123d30}.status-pill.red{color:var(--red);background:#48252c}.status-pill.amber{color:var(--amber);background:#3a2d13}.status-pill.cyan{color:var(--cyan);background:#123541}.status-pill.neutral{color:var(--muted);background:#172232}@media(max-width:650px){.confluence-grid{grid-template-columns:1fr}.confluence-card{padding:10px}}
+.archive-drawer{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:0 14px}.archive-drawer>summary{cursor:pointer;list-style:none;padding:14px 2px;color:var(--muted);font-size:12px;font-weight:750;letter-spacing:.07em}.archive-drawer>summary::-webkit-details-marker{display:none}.archive-drawer>summary:before{content:"＋";display:inline-block;margin-right:9px;color:var(--cyan)}.archive-drawer[open]>summary:before{content:"−"}.archive-drawer>section{margin-top:8px;margin-bottom:14px}.archive-drawer>section:last-of-type{margin-bottom:16px}.shadow-v2-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.shadow-v2-header h2{margin:0 0 3px}.shadow-v2-badge{white-space:nowrap;flex-shrink:0}.shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.shadow-v2-card{min-width:0}.shadow-v2-card strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}.shadow-v2-card .detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere}@media(max-width:767px){.shadow-v2-header{gap:6px}.shadow-v2-header h2{font-size:11px}.shadow-v2-header .sub{font-size:10px}.shadow-v2-badge{font-size:9px;padding:4px 6px}.shadow-v2-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.shadow-v2-card{padding:7px 6px}.shadow-v2-card small{font-size:9px;line-height:1.25}.shadow-v2-card strong{font-size:clamp(10px,2.8vw,14px)}.shadow-v2-card .detail{font-size:9px;line-height:1.3}}@media(max-width:390px){.shadow-v2-card{padding:6px 4px}.shadow-v2-card strong{font-size:10px}.shadow-v2-card .detail{font-size:8px}}
 </style></head>
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
@@ -2024,7 +2025,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   </div>
   <aside class="oi-expiry-summary next" id="btc-next-expiry-summary" aria-label="BTC next expiry summary"></aside>
  </div>
- <div class="sub">PCR = put OI / call OI in the selected ATM ±10 strike window. Walls are highest observed OI in that same window. Missing comparison snapshots are not inferred.</div>
+ <div class="sub">PCR = put OI / call OI in the selected BTC ATM ±18 strike window. Walls are highest observed OI in that same window. Missing comparison snapshots are not inferred.</div>
 </section>
 </div>
 <section class="grid">
@@ -2043,6 +2044,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  </div>
 </section>
 
+<details class="archive-drawer section" id="frozen-archive-drawer"><summary>FROZEN ARCHIVE PANELS · GAMMA BLAST & PLAYBOOK V1.4</summary>
 <section class="panel section" id="gamma-blast-shadow-card">
  <div class="ladder-heading"><div><h2>OPTIONS GAMMA BLAST · SHADOW v0.1 ($1.00 / ~₹93 RISK)</h2>
  <div class="sub">SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS · 0-DTE debit-ticket research</div></div><span class="pill">READ-ONLY</span></div>
@@ -2060,6 +2062,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <section class="panel section"><h2>ARCHIVE · Playbook v1.4 · SHADOW_V1_4 — frozen historical reference</h2>
  <div class="scroll"><table><thead><tr><th>Session</th><th>Entry Time</th><th>Pattern</th><th>Side</th><th>Status</th><th>Entry</th><th>Stop</th><th>Target</th><th>Discovery</th><th>OI class</th><th>Exit Time</th><th>Exit</th><th>R</th></tr></thead><tbody id="trades"><tr><td colspan="13">Loading…</td></tr></tbody></table></div>
 </section>
+</details>
 <footer>Research-only. No order routing, alerts, or execution. Developing values show persisted candle-by-candle V1.7 snapshots; live price and causal state use the latest available completed source candles. Refreshes every 60 seconds while this browser tab is visible.</footer>
 </div><!-- /btc-view -->
 </main>
@@ -2072,7 +2075,7 @@ function setText(id,val){const el=document.getElementById(id);if(el)el.textConte
 
 function renderConfluence(market,overview,options){
  if(!overview)return;
- const put=(suffix,html)=>{const el=document.getElementById(market+'-confluence-'+suffix);if(el)el.innerHTML=html;};
+ const put=(suffix,html,label='OBSERVED',tone='neutral')=>{const el=document.getElementById(market+'-confluence-'+suffix);if(el)el.innerHTML=html.replace('<div class="primary">','<div class="primary"><span class="status-pill '+tone+'">'+escHtml(label)+'</span>');};
  const n=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
  const prior=market==='btc'?(overview.prior_profile||{}):(overview.prior||{});
  const vah=prior.vah_upper??prior.vah??null,val=prior.val_lower??prior.val??null;
@@ -2087,16 +2090,16 @@ function renderConfluence(market,overview,options){
   else if(range&&priorRange&&range.high!==null&&range.low!==null&&priorRange.high!==null&&priorRange.low!==null&&Number(range.high)<=Number(priorRange.high)&&Number(range.low)>=Number(priorRange.low))location='Inside-day balance';
   else location='Within prior value · balance / stasis';
  }
- put('auction','<div class="primary">'+escHtml(location)+'</div><div class="secondary">VAH (upper value) '+n(vah)+' · POC (point of control) '+n(poc)+' · VAL (lower value) '+n(val)+'<br>Latest completed close '+n(cmp)+(prior.session_date?' · Profile '+escHtml(prior.session_date):'')+'</div>');
+ put('auction','<div class="primary">'+escHtml(location)+'</div><div class="secondary">VAH (upper value) '+n(vah)+' · POC (point of control) '+n(poc)+' · VAL (lower value) '+n(val)+'<br>Latest completed close '+n(cmp)+(prior.session_date?' · Profile '+escHtml(prior.session_date):'')+'</div>',location==='Prior value unavailable'?'UNAVAILABLE':(location==='Inside-day balance'||location.startsWith('Within prior value')?'IN VALUE':'OUTSIDE VALUE'),location==='Prior value unavailable'?'neutral':(location==='Inside-day balance'||location.startsWith('Within prior value')?'cyan':'amber'));
  const slope=overview.slope_context||{},regime=slope.status==='WARMING'?'WARMING':(slope.display_label||({GREEN:'GREEN',RED:'RED',FLAT:'YELLOW'}[slope.regime]||'UNAVAILABLE'));
  let step=overview.subsession_value_step;
  if(!step){const rows=overview.subsession_value_progression||overview.intraday_value_progression||[];step=rows.length?rows[rows.length-1].value_step:null;}
  const stepLabel=step==='STEP_UP'?'Value stepping above the previous range':step==='STEP_DOWN'?'Value stepping below the previous range':step==='OVERLAP'?'Value overlapping the previous range':'UNAVAILABLE';
- put('slope','<div class="primary">30m slope: '+escHtml(regime)+'</div><div class="secondary">GREEN = rising · RED = falling · YELLOW = flat / mixed<br>'+escHtml(stepLabel)+'<br>EMA19 '+n(slope.ema19)+' · Wilder ATR20 '+n(slope.atr20)+' · NormSlope '+n(slope.norm_slope)+'</div>');
+ put('slope','<div class="primary">30m slope: '+escHtml(regime)+'</div><div class="secondary">GREEN = rising · RED = falling · YELLOW = flat / mixed<br>'+escHtml(stepLabel)+'<br>EMA19 '+n(slope.ema19)+' · Wilder ATR20 '+n(slope.atr20)+' · NormSlope '+n(slope.norm_slope)+'</div>',regime,regime==='GREEN'?'green':regime==='RED'?'red':regime==='YELLOW'?'amber':'neutral');
  const oi=overview.futures_oi_flow||{};
- if(oi.status!=='READY')put('oi','<div class="primary">Futures OI feed unavailable</div><div class="secondary">'+escHtml(oi.reason||'No aligned 30m Futures OI series for this spot feed')+'</div>');
- else put('oi','<div class="primary">'+escHtml(oi.classification==='NEW_POSITIONING'?'OI expanding · new positioning':oi.classification==='UNWINDING'?'OI contracting · position reduction':'OI unchanged')+'</div><div class="secondary">30m Δ OI '+(oi.delta_30m>0?'+':'')+n(oi.delta_30m)+' · Session Δ OI '+(oi.delta_session>0?'+':'')+n(oi.delta_session)+'<br>ΔOI = change in Futures Open Interest. Rising can indicate new positioning; falling indicates position reduction, not directional proof.</div>');
- if(!options){put('options','<div class="primary">Options context unavailable</div><div class="secondary">Waiting for the latest aligned expiry snapshots.</div>');return;}
+ if(oi.status!=='READY')put('oi','<div class="primary">Futures OI feed unavailable</div><div class="secondary">'+escHtml(oi.reason||'No aligned 30m Futures OI series for this spot feed')+'</div>','UNAVAILABLE','neutral');
+ else put('oi','<div class="primary">'+escHtml(oi.classification==='NEW_POSITIONING'?'OI expanding · new positioning':oi.classification==='UNWINDING'?'OI contracting · position reduction':'OI unchanged')+'</div><div class="secondary">30m Δ OI '+(oi.delta_30m>0?'+':'')+n(oi.delta_30m)+' · Session Δ OI '+(oi.delta_session>0?'+':'')+n(oi.delta_session)+'<br>ΔOI = change in Futures Open Interest. Rising can indicate new positioning; falling indicates position reduction, not directional proof.</div>',oi.classification==='NEW_POSITIONING'?'NEW POSITIONING':oi.classification==='UNWINDING'?'UNWINDING':'FLAT',oi.classification==='NEW_POSITIONING'?'cyan':oi.classification==='UNWINDING'?'amber':'neutral');
+ if(!options){put('options','<div class="primary">Options context unavailable</div><div class="secondary">Waiting for the latest aligned expiry snapshots.</div>','UNAVAILABLE','neutral');return;}
  let expiries=market==='btc'?(options.expiry_metrics||[]):(options.expiries||[]);
  let front=expiries[0]||(market==='nifty'?options.metrics:null);
  let next=expiries[1]||(market==='nifty'?options.next_expiry:null);
@@ -2109,7 +2112,7 @@ function renderConfluence(market,overview,options){
   wallLines('Call GEX walls · '+expiryLabel(front,1),front&&front.call_gex_walls)+
   wallLines('Put GEX walls · '+expiryLabel(front,1),front&&front.put_gex_walls)+
   '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>Gamma × OI estimates option concentration; wall ΔOI is the recent change. HOLDING means OI did not fall; REDUCING means it fell.'+
-  (market==='nifty'?'<br>Synthetic forward '+n(front&&front.synthetic_forward)+' · '+escHtml(front&&front.greeks_method||'Black-76 unavailable')+' · matched pairs '+n(front&&front.synthetic_forward_pair_count):'')+'</div>');
+  (market==='nifty'?'<br>Synthetic forward '+n(front&&front.synthetic_forward)+' · '+escHtml(front&&front.greeks_method||'Black-76 unavailable')+' · matched pairs '+n(front&&front.synthetic_forward_pair_count):'')+'</div>',front?'AVAILABLE':'UNAVAILABLE',front?'cyan':'neutral');
 }
 function selectMarket(market){
  activeMarket=market;

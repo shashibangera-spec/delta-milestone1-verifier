@@ -11,8 +11,11 @@ COPY scripts/collect_xaut_options.py ./scripts/collect_xaut_options.py
 COPY options_oi_tracker.py .
 COPY options_oi ./options_oi
 COPY amt_engine ./amt_engine
+COPY Dockerfile ./Dockerfile
 COPY tests ./tests
 RUN python -m unittest tests/test_continuous_collector.py
+RUN python -m unittest tests/test_options_oi_tracker.py
+RUN python -m unittest tests/test_xaut_strike_slice.py
 RUN python -m unittest tests/test_shadow_v20_image_packaging.py
 ENV PYTHONUNBUFFERED=1
 CMD ["python", "continuous_collector.py"]

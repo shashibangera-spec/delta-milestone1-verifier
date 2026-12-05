@@ -17,7 +17,7 @@ TICKERS_URL = (
     "?contract_types=call_options,put_options&underlying_asset_symbols=BTC"
 )
 SYMBOL_RE = re.compile(r"^(?P<kind>[CP])-BTC-(?P<strike>\d+)-(?P<expiry>\d{6})$")
-MAX_ROWS = 84
+MAX_ROWS = 148
 
 
 def parse_option_symbol(symbol: str) -> dict[str, Any]:
@@ -68,9 +68,9 @@ def normalize_ticker(row: dict[str, Any]) -> dict[str, Any]:
 
 def select_chain_rows(rows: list[dict[str, Any]], spot_price: float,
                       snapshot_ts: datetime) -> list[dict[str, Any]]:
-    """Select nearest two future expiries and ATM +/- ten listed strikes.
+    """Select nearest two future expiries and ATM +/- eighteen listed strikes.
 
-    Dynamic cap: 21 strikes x two option types x two expiries = 84 rows.
+    Dynamic cap: 37 strikes x two option types x two expiries = 148 rows.
     Missing listings naturally produce fewer rows.
     """
     if not math.isfinite(float(spot_price)) or float(spot_price) <= 0:
@@ -85,7 +85,7 @@ def select_chain_rows(rows: list[dict[str, Any]], spot_price: float,
         if not strikes:
             continue
         atm = min(range(len(strikes)), key=lambda i: (abs(strikes[i] - spot_price), strikes[i]))
-        allowed = set(strikes[max(0, atm - 10):atm + 11])
+        allowed = set(strikes[max(0, atm - 18):atm + 19])
         selected.extend(r for r in expiry_rows if r["strike_price"] in allowed)
     selected.sort(key=lambda r: (r["expiry_ts"], r["strike_price"], r["contract_type"], r["product_id"]))
     if len(selected) > MAX_ROWS:
