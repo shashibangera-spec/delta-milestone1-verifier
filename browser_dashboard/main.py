@@ -1103,19 +1103,32 @@ def load_xaut_options_context():
         st["call_gex" if side=="C" else "put_gex"]+=gamma*oi*spot*spot
         if change is not None:st["call_change" if side=="C" else "put_change"]=change
     expiries=[]
-    for expiry,g in sorted(grouped.items()):
+    for expiry_rank,(expiry,g) in enumerate(sorted(grouped.items())[:2],start=1):
         calls,puts=g["calls"],g["puts"]; ct=sum(x[1] for x in calls);pt=sum(x[1] for x in puts)
         strikes=sorted(g["strikes"])
         payouts={k:sum(max(k-s,0)*v for s,v,_,_ in calls)+sum(max(s-k,0)*v for s,v,_,_ in puts) for k in strikes}
         cg={k:v["call_gex"] for k,v in g["strikes"].items()}; pg={k:v["put_gex"] for k,v in g["strikes"].items()}
         cwall=max(cg,key=cg.get) if cg and max(cg.values())>0 else None
         pwall=max(pg,key=pg.get) if pg and max(pg.values())>0 else None
+        def wall_rows(gex,side):
+            change_key=side+"_change"
+            oi_key=side+"_oi"
+            result=[]
+            for strike,exposure in sorted(gex.items(),key=lambda item:(-item[1],item[0]))[:2]:
+                change=g["strikes"][strike][change_key]
+                result.append({"strike_price":strike,"gex":exposure,"oi":g["strikes"][strike][oi_key],
+                    "change_in_oi_30m":change,
+                    "status":"UNAVAILABLE" if change is None else ("HOLDING" if change>=0 else "REDUCING")})
+            return result
         skew = _calculate_xaut_iv_skew(g["iv_calls"],g["iv_puts"],spot)
         largest_call_strike,largest_call_oi=_xaut_largest_oi(g["strikes"],"call")
         largest_put_strike,largest_put_oi=_xaut_largest_oi(g["strikes"],"put")
-        expiries.append({"expiry_date":g["expiry_date"],"expiry_ts":expiry,"call_oi":ct,"put_oi":pt,
-          "pcr":pt/ct if ct else None,"max_pain":min(payouts,key=payouts.get) if payouts else None,
+        expiries.append({"expiry_rank":expiry_rank,"expiry_date":g["expiry_date"],"expiry_ts":expiry,
+          "call_oi":ct,"put_oi":pt,"pcr":pt/ct if ct else None,
+          "max_pain":min(payouts,key=payouts.get) if payouts else None,
+          "max_pain_label":"Expiry Reference / OI-Derived Estimate",
           "call_gex_wall":cwall,"put_gex_wall":pwall,
+          "call_gex_walls":wall_rows(cg,"call"),"put_gex_walls":wall_rows(pg,"put"),
           "largest_call_strike":largest_call_strike,"largest_call_oi":largest_call_oi,
           "largest_put_strike":largest_put_strike,"largest_put_oi":largest_put_oi,**skew})
     front=expiries[0] if expiries else {}
