@@ -1212,7 +1212,7 @@ def test_rendered_dashboard_inline_script_passes_node_syntax_check():
     assert result.returncode == 0, result.stderr
     assert "fetch('/api/overview'" in script
     assert "formatExpirySkew(frontExpirySkew)" in script
-    assert "formatExpirySkew(data.next_expiry_skew||nextExpirySkew)" in script
+    assert "formatExpirySkew(nextExpirySkew)" in script
     assert script.rstrip().endswith("});")
 
 
@@ -1548,6 +1548,6 @@ def test_next_expiry_skew_is_explicitly_exposed_for_btc_and_xaut_options_payload
     HTML = main.HTML
     assert '"next_expiry_skew": next((row for row in expiry_metrics if row.get("expiry_rank") == 2), None)' in btc_source
     assert '"next_expiry_skew":expiries[1] if len(expiries)>1 else None' in xaut_source
-    assert "data.next_expiry_skew||nextExpirySkew" in HTML
+    assert "const nextExpirySkew=data.next_expiry_skew||expiryMetrics.find(row=>row.expiry_rank===2)" in HTML
     assert "d.next_expiry_skew||next" in HTML
     assert "1-DTE · Next Expiry · 25Δ IV Skew" in HTML
