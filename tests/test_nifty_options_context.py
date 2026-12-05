@@ -34,7 +34,9 @@ def test_nifty_market_hours_include_five_minute_closing_grace():
     ist=ZoneInfo("Asia/Kolkata")
     assert _within_market_hours(datetime(2026,12,1,15,30,tzinfo=ist))
     assert _within_market_hours(datetime(2026,12,1,15,35,tzinfo=ist))
-    assert _within_market_hours(datetime(2026,12,1,15,45,tzinfo=ist))
+    assert _within_market_hours(datetime(2026,12,1,15,46,tzinfo=ist))
+    assert _within_market_hours(datetime(2026,12,1,15,50,tzinfo=ist))
+    assert not _within_market_hours(datetime(2026,12,1,15,50,1,tzinfo=ist))
     assert not _within_market_hours(datetime(2026,12,5,10,0,tzinfo=ist))
     assert not _within_market_hours(datetime(2026,12,1,9,14,tzinfo=ist))
 
