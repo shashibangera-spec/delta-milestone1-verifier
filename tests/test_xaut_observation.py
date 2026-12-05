@@ -27,7 +27,7 @@ def test_xaut_chain_selects_two_expiries_and_atm_plus_minus_10_strikes():
             for side in ("C","P"):
                 rows.append(option(f"{side}-XAUT-{strike}-{expiry}",pid,side,expiry,strike));pid+=1
     selected=select_rows(rows,4020,datetime(2026,11,30,10,tzinfo=timezone.utc))
-    assert len(selected)==100
+    assert len(selected)==84
     assert len({r["expiry_ts"] for r in selected})==2
     for expiry in {r["expiry_ts"] for r in selected}:
         strikes={r["strike_price"] for r in selected if r["expiry_ts"]==expiry}
