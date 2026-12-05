@@ -243,18 +243,19 @@ class NiftyCollectionSchedulerTests(unittest.TestCase):
         self.assertEqual(
             [(slot.astimezone(ist).hour, slot.astimezone(ist).minute) for slot in slots],
             [(9,16),(9,46),(10,16),(10,46),(11,16),(11,46),(12,16),(12,46),
-             (13,16),(13,46),(14,16),(14,46),(15,16),(15,41)],
+             (13,16),(13,46),(14,16),(14,46),(15,16),(15,31),(15,46)],
         )
 
-    def test_nifty_collector_market_hours_include_final_1541_slot_but_stop_at_1545(self):
+    def test_nifty_collector_market_hours_include_1531_and_1546_post_close_slots(self):
         from zoneinfo import ZoneInfo
         from scripts.collect_nifty_options import _within_market_hours
 
         ist = ZoneInfo("Asia/Kolkata")
-        self.assertTrue(_within_market_hours(datetime(2026, 11, 30, 15, 41, tzinfo=ist)))
-        self.assertTrue(_within_market_hours(datetime(2026, 11, 30, 15, 45, tzinfo=ist)))
-        self.assertFalse(_within_market_hours(datetime(2026, 11, 30, 15, 45, 1, tzinfo=ist)))
-        self.assertFalse(_within_market_hours(datetime(2026, 11, 29, 15, 41, tzinfo=ist)))
+        self.assertTrue(_within_market_hours(datetime(2026, 11, 30, 15, 31, tzinfo=ist)))
+        self.assertTrue(_within_market_hours(datetime(2026, 11, 30, 15, 46, tzinfo=ist)))
+        self.assertTrue(_within_market_hours(datetime(2026, 11, 30, 15, 50, tzinfo=ist)))
+        self.assertFalse(_within_market_hours(datetime(2026, 11, 30, 15, 50, 1, tzinfo=ist)))
+        self.assertFalse(_within_market_hours(datetime(2026, 11, 29, 15, 46, tzinfo=ist)))
 
     def test_weekends_have_no_nifty_collection_slots(self):
         from continuous_collector import nifty_collection_slots_for_date
@@ -292,7 +293,9 @@ class NiftyCollectionSchedulerTests(unittest.TestCase):
         from scripts import collect_nifty_options
         source = inspect.getsource(collect_nifty_options.collect)
         self.assertIn("def collect(database_url=None, snapshot_at=None)", source)
-        self.assertIn("rows.append((snapshot_ts", source)
+        self.assertIn("rows.append((", source)
+        self.assertIn("snapshot_ts = snapshot_at or now", source)
+        self.assertIn('row["snapshot_ts"], row["expiry_date"], row["strike_price"],', source)
         self.assertIn("ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type)", source)
 
 

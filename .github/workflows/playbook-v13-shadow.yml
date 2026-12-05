@@ -1,8 +1,6 @@
-name: Playbook v1.4 production shadow logger
+name: Playbook v1.4 archived shadow logger (manual only)
 
 on:
-  schedule:
-    - cron: '7,37 * * * *'
   workflow_dispatch:
 
 permissions:

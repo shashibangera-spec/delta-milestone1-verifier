@@ -18,6 +18,16 @@ on:
       - "amt_engine/playbook_v14.py"
       - "amt_engine/playbook_v13_shadow_logger.py"
       - "amt_engine/playbook_v14_shadow_logger.py"
+      - "amt_engine/playbook_v20.py"
+      - "amt_engine/playbook_v20_shadow_logger.py"
+      - "tests/test_playbook_v20.py"
+      - "scripts/backup_neon_to_supabase.py"
+      - "tests/test_backup_neon_to_supabase.py"
+      - "migrations/20261205_playbook_v20_shadow.sql"
+      - "migrations/20261205_nifty_collection_telemetry.sql"
+      - ".github/workflows/playbook-v20-shadow.yml"
+      - ".github/workflows/daily_neon_to_supabase_backup.yml"
+      - ".github/workflows/nifty-live-smoke.yml"
       - "migrations/20261126_playbook_v13_shadow.sql"
       - "migrations/20261127_playbook_v14_shadow.sql"
       - ".github/workflows/playbook-v13-shadow.yml"
@@ -40,7 +50,7 @@ concurrency:
 
 jobs:
   offline-pipeline-tests:
-    if: github.event_name == 'pull_request' && (github.head_ref == 'feat/v17-historical-backfill-daily-pipeline' || github.head_ref == 'feat/gate-d-e-playbook-v13-dashboard' || github.head_ref == 'feat/playbook-v1-4-shadow') || github.ref == 'refs/heads/feat/v17-historical-backfill-daily-pipeline' || github.ref == 'refs/heads/feat/gate-d-e-playbook-v13-dashboard' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' && (github.head_ref == 'feat/v17-historical-backfill-daily-pipeline' || github.head_ref == 'feat/gate-d-e-playbook-v13-dashboard' || github.head_ref == 'feat/playbook-v1-4-shadow' || github.head_ref == 'feat/phases-2-4-shadow-v2-nifty-dashboard-backup') || github.ref == 'refs/heads/feat/v17-historical-backfill-daily-pipeline' || github.ref == 'refs/heads/feat/gate-d-e-playbook-v13-dashboard' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -54,10 +64,10 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install pytest==8.3.4
           python -m pip install -r browser_dashboard/requirements.txt
-      - name: Compile pipeline and writer
-        run: python -m compileall -q amt_engine/v17_pipeline.py amt_engine/v17_writer.py amt_engine/playbook_v13.py amt_engine/playbook_v13_shadow_logger.py amt_engine/playbook_v14.py amt_engine/playbook_v14_shadow_logger.py browser_dashboard/main.py tests/test_v17_pipeline.py tests/test_playbook_v13.py tests/test_playbook_v14.py tests/test_browser_dashboard.py
+      - name: Compile pipeline, shadow engines, backup and dashboard
+        run: python -m compileall -q amt_engine/v17_pipeline.py amt_engine/v17_writer.py amt_engine/playbook_v13.py amt_engine/playbook_v13_shadow_logger.py amt_engine/playbook_v14.py amt_engine/playbook_v14_shadow_logger.py amt_engine/playbook_v20.py amt_engine/playbook_v20_shadow_logger.py scripts/backup_neon_to_supabase.py browser_dashboard/main.py tests/test_v17_pipeline.py tests/test_playbook_v13.py tests/test_playbook_v14.py tests/test_playbook_v20.py tests/test_backup_neon_to_supabase.py tests/test_browser_dashboard.py
       - name: Build read-only browser dashboard container
         run: docker build -f browser_dashboard/Dockerfile -t btc-v17-v13-dashboard .
 
       - name: Run pipeline and writer offline tests
-        run: python -m pytest -q tests/test_v17_pipeline.py tests/test_v17_writer.py tests/test_v17_service.py tests/test_playbook_v13.py tests/test_playbook_v14.py tests/test_browser_dashboard.py
+        run: python -m pytest -q tests/test_v17_pipeline.py tests/test_v17_writer.py tests/test_v17_service.py tests/test_playbook_v13.py tests/test_playbook_v14.py tests/test_playbook_v20.py tests/test_backup_neon_to_supabase.py tests/test_browser_dashboard.py

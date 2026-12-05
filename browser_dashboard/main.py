@@ -1,4 +1,4 @@
-"""Single-page read-only V1.7 / Playbook v1.4 observation dashboard."""
+"""Single-page read-only V1.7 / Shadow Playbook v2.0 observation dashboard."""
 from __future__ import annotations
 
 import os
@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from psycopg.rows import dict_row
 
 from amt_engine.playbook_v13 import classify_discovery
+from amt_engine.playbook_v20 import slope_context as playbook_slope_context, display_slope_label
 from browser_dashboard.auction_context import (
     build_prior_auction_context, classify_live_range, build_prior_structure_status,
 )
@@ -26,9 +27,9 @@ EXPECTED_SOURCE_HOST = "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.
 EXPECTED_DATABASE = "amt_research"
 EXPECTED_ROLE = "amt_dashboard_ro"
 
-app = FastAPI(title="BTC V1.7 / Playbook V1.4 Observation Dashboard")
+app = FastAPI(title="BTC V1.7 / Shadow Playbook V2.0 Observation Dashboard")
 security = HTTPBasic()
-OVERVIEW_CACHE_TTL_SECONDS = 45
+OVERVIEW_CACHE_TTL_SECONDS = 60
 _response_cache = {}
 _response_cache_lock = threading.Lock()
 
@@ -43,6 +44,44 @@ def _cached_json(cache_key, loader):
         data = loader()
         _response_cache[cache_key] = {"at": time.monotonic(), "data": data}
         return JSONResponse(data)
+
+
+def _market_slope_context(rows):
+    candles = []
+    for row in rows or []:
+        candles.append({
+            "open": row.get("open_value", row.get("open")),
+            "high": row.get("high_value", row.get("high")),
+            "low": row.get("low_value", row.get("low")),
+            "close": row.get("close_value", row.get("close")),
+        })
+    if not candles:
+        return {"status": "UNAVAILABLE", "regime": None, "display_label": "UNAVAILABLE",
+                "norm_slope": None, "ema19": None, "atr20": None}
+    values = playbook_slope_context(candles)
+    latest = values[-1] if values else {}
+    return {"status": "READY" if latest.get("atr20") is not None else "WARMING",
+            **latest, "display_label": display_slope_label(latest.get("regime"))}
+
+
+def _futures_oi_flow(rows):
+    ordered = sorted((row for row in (rows or []) if row.get("close_value") is not None),
+                     key=lambda row: row.get("candle_time"))
+    if not ordered:
+        return {"status": "UNAVAILABLE", "delta_30m": None, "delta_session": None,
+                "classification": "UNAVAILABLE"}
+    latest = float(ordered[-1]["close_value"])
+    previous = float(ordered[-2]["close_value"]) if len(ordered) > 1 else None
+    opening = ordered[0].get("open_value")
+    delta_30m = latest - previous if previous is not None else None
+    delta_session = latest - float(opening) if opening is not None else None
+    classification = ("UNAVAILABLE" if delta_30m is None else
+                      "NEW_POSITIONING" if delta_30m > 0 else
+                      "UNWINDING" if delta_30m < 0 else "FLAT")
+    return {"status": "READY", "latest": latest, "previous": previous,
+            "session_open": float(opening) if opening is not None else None,
+            "delta_30m": delta_30m, "delta_session": delta_session,
+            "classification": classification}
 
 
 def require_dashboard_auth(credentials: HTTPBasicCredentials = Depends(security)):
@@ -692,6 +731,13 @@ def load_overview():
         delta = oi_context["entry_oi"] - oi_context["opening_oi"]
         oi_context.update({"delta": delta, "class": "EXPANSION" if delta > 0 else "CONTRACTION_OR_FLAT"})
 
+    futures_oi_flow = _futures_oi_flow(oi_rows)
+    btc_slope = _market_slope_context(latest_price_rows)
+    btc_progression = _calculate_subsession_value_progression(
+        latest_price_rows, session_start.date(), now
+    )
+    latest_step = btc_progression[-1].get("value_step") if btc_progression else None
+
     btc_ladder = _build_value_ladder_model(
         "BTCUSD",
         latest_price_rows[-1]["close_value"] if latest_price_rows else None,
@@ -718,9 +764,10 @@ def load_overview():
         "profile": profile,
         "prior_profile": prior_profile,
         "developing": live_developing,
-        "subsession_value_progression": _calculate_subsession_value_progression(
-            latest_price_rows, session_start.date(), now
-        ),
+        "subsession_value_progression": btc_progression,
+        "slope_context": btc_slope,
+        "subsession_value_step": latest_step,
+        "futures_oi_flow": futures_oi_flow,
         "auction_context": auction_context,
         "live": {
             "price": latest_price_rows[-1] if latest_price_rows else None,
@@ -882,21 +929,39 @@ def load_nifty_overview():
     nifty_ladder["atr20"] = _calculate_atr20(
         frame.to_dict("records"), canonical_cmp["close"], 15, now,
     )
+    nifty_30m_history=[]
+    for session_day in sorted(frame["session_date"].dropna().unique()):
+        day_bars,_=aggregate_session(frame,session_day)
+        for bar in day_bars:
+            if bar["bracket"] == 13:
+                continue  # final 15-minute NSE close bracket is not a completed 30m bar
+            bar_start=datetime.fromisoformat(bar["start"]).replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+            if bar_start+timedelta(minutes=30) <= local_now:
+                nifty_30m_history.append({"open":bar["open"],"high":bar["high"],
+                                          "low":bar["low"],"close":bar["close"]})
+    nifty_slope=_market_slope_context(nifty_30m_history)
+    nifty_progression=_calculate_nifty_intraday_value_progression(
+        bars, day, local_now, calculate_profile
+    )
+    nifty_step=nifty_progression[-1].get("value_step") if nifty_progression else None
+    nifty_oi_flow={"status":"UNAVAILABLE","delta_30m":None,"delta_session":None,
+                   "classification":"UNAVAILABLE",
+                   "reason":"NIFTY 50 Spot feed has no aligned Futures OI series"}
     return _json({"value_ladder":nifty_ladder,"as_of_utc":now,"latest_price":None if canonical_cmp["close"] is None else {
         **canonical_cmp},
         "prior":prior,"developing":None if developing is None else {
         "dvah":developing["vah"],"dpoc":developing["poc"],"dval":developing["val"],"status":"READY"},
         "progress":f"{len(prefix)}/13","diagnostics":diagnostics,
         "current_range":current_range,"prior_range":prior_range,
-        "intraday_value_progression":_calculate_nifty_intraday_value_progression(
-            bars, day, local_now, calculate_profile
-        ),
+        "intraday_value_progression":nifty_progression,
+        "slope_context":nifty_slope,"subsession_value_step":nifty_step,
+        "futures_oi_flow":nifty_oi_flow,
         "live_intraday_swing":nifty_live_swing})
 
 
 
 
-def _xaut_profile(rows, start, end, row_size=5.0):
+def _xaut_profile(rows, start, end, row_size=1.0):
     """Small-granularity descriptive 70% TPO profile for XAUT 30m candles."""
     from math import ceil
     selected=[r for r in rows if start <= r["candle_time"] < end and
@@ -954,9 +1019,10 @@ def load_xaut_overview():
           AND series_type='PRICE' AND symbol='XAUTUSD'
           AND candle_time >= %s ORDER BY candle_time""",(today-timedelta(days=3),))
         prices=[dict(r) for r in cur.fetchall()]
-        cur.execute("""SELECT candle_time,close_value FROM research.delta_candles
+        cur.execute("""SELECT candle_time,open_value,close_value FROM research.delta_candles
           WHERE source='delta_india' AND resolution='30m' AND series_type='OI'
-          AND symbol='OI:XAUTUSD' ORDER BY candle_time DESC LIMIT 2""")
+          AND symbol='OI:XAUTUSD' AND candle_time >= %s AND candle_time + interval '30 minutes' <= %s
+          ORDER BY candle_time""",(today,now))
         oi=cur.fetchall()
     prior=_xaut_profile(prices,today-timedelta(days=1),today)
     developing=_xaut_profile(prices,today,now+timedelta(minutes=30))
@@ -964,6 +1030,14 @@ def load_xaut_overview():
     cmp=float(latest["close_value"]) if latest and latest["close_value"] is not None else None
     ladder=_build_value_ladder_model("XAUTUSD",cmp,prior,developing,developing["candles"],plot_height=320)
     ladder["atr20"]=_calculate_atr20(prices,cmp,30,now)
+    xaut_slope=_market_slope_context(prices)
+    xaut_oi_flow=_futures_oi_flow(oi)
+    current_rows=[r for r in prices if today <= r["candle_time"] < now and r["candle_time"]+timedelta(minutes=30)<=now]
+    previous_rows=[r for r in prices if today-timedelta(days=1)<=r["candle_time"]<today and r["candle_time"]+timedelta(minutes=30)<=now]
+    current_range={"high":max((float(r["high_value"]) for r in current_rows if r["high_value"] is not None),default=None),
+                   "low":min((float(r["low_value"]) for r in current_rows if r["low_value"] is not None),default=None)}
+    prior_range={"high":max((float(r["high_value"]) for r in previous_rows if r["high_value"] is not None),default=None),
+                 "low":min((float(r["low_value"]) for r in previous_rows if r["low_value"] is not None),default=None)}
     windows=[("Prior US Overnight",today-timedelta(hours=4),today),
              ("Asia",today,today+timedelta(hours=8)),
              ("Europe",today+timedelta(hours=8),today+timedelta(hours=13,minutes=30)),
@@ -984,13 +1058,15 @@ def load_xaut_overview():
           "value_step":value_step})
         if now>=end and all(profile.get(key) is not None for key in ("val","poc","vah")):
             previous_completed_profile=profile
+    latest_step=progression[-1].get("value_step") if progression else None
     return _json({"value_ladder":ladder,"latest_price":None if latest is None else {
       "close":cmp,"timestamp":latest["candle_time"]},"prior":prior,"developing":developing,
-      "subsession_value_progression":progression,
-      "futures_oi":{"latest":oi[0]["close_value"] if oi else None,
-                    "previous":oi[1]["close_value"] if len(oi)>1 else None,
-                    "delta":(float(oi[0]["close_value"])-float(oi[1]["close_value"])) if len(oi)>1 and oi[0]["close_value"] is not None and oi[1]["close_value"] is not None else None},
-      "as_of_utc":now,"row_size":5,"value_area_percent":70})
+      "current_range":current_range,"prior_range":prior_range,
+      "subsession_value_progression":progression,"subsession_value_step":latest_step,
+      "slope_context":xaut_slope,"futures_oi_flow":xaut_oi_flow,
+      "futures_oi":{"latest":xaut_oi_flow.get("latest"),"previous":xaut_oi_flow.get("previous"),
+                    "delta":xaut_oi_flow.get("delta_30m"),"delta_session":xaut_oi_flow.get("delta_session")},
+      "as_of_utc":now,"row_size":1,"value_area_percent":70})
 
 def _xaut_largest_oi(strikes, side):
     """Return the largest per-strike OI and its strike for one XAUT option side."""
@@ -1013,7 +1089,7 @@ def _xaut_largest_oi(strikes, side):
 
 
 def _calculate_xaut_iv_skew(calls, puts, spot):
-    """Calculate XAUT 25-delta risk reversal, falling back to balanced OTM ±6."""
+    """Calculate bracketed XAUT 25-delta risk reversal; never substitute OTM averages."""
     import math
 
     def valid(rows):
@@ -1031,13 +1107,9 @@ def _calculate_xaut_iv_skew(calls, puts, spot):
             result.append((strike, iv, delta))
         return result
 
-    call_rows, put_rows = valid(calls), valid(puts)
-
     def interpolate_25d(rows):
-        points = sorted(
-            ((abs(delta), iv) for _, iv, delta in rows if delta is not None and delta != 0),
-            key=lambda item: item[0],
-        )
+        points = sorted(((abs(delta), iv) for _, iv, delta in rows
+                         if delta is not None and delta != 0), key=lambda item: item[0])
         if not points:
             return None
         exact = [iv for delta, iv in points if math.isclose(delta, 0.25, abs_tol=1e-9)]
@@ -1049,45 +1121,28 @@ def _calculate_xaut_iv_skew(calls, puts, spot):
             return None
         low_delta, low_iv = max(lower, key=lambda item: item[0])
         high_delta, high_iv = min(upper, key=lambda item: item[0])
-        if high_delta == low_delta:
+        if high_delta <= low_delta:
             return None
         weight = (0.25 - low_delta) / (high_delta - low_delta)
         return low_iv + weight * (high_iv - low_iv)
 
-    call_iv, put_iv = interpolate_25d(call_rows), interpolate_25d(put_rows)
-    method = "25_DELTA"
-    call_count = put_count = 1
-    if call_iv is None or put_iv is None:
-        otm_calls = sorted(
-            ((strike, iv) for strike, iv, _ in call_rows if strike > spot),
-            key=lambda item: (item[0] - spot, item[0]),
-        )[:6]
-        otm_puts = sorted(
-            ((strike, iv) for strike, iv, _ in put_rows if strike < spot),
-            key=lambda item: (spot - item[0], -item[0]),
-        )[:6]
-        call_count, put_count = len(otm_calls), len(otm_puts)
-        call_iv = sum(iv for _, iv in otm_calls) / call_count if call_count else None
-        put_iv = sum(iv for _, iv in otm_puts) / put_count if put_count else None
-        method = "OTM_6_FALLBACK"
-
-    # XAUT implied_volatility is stored as a decimal fraction; return true vol pts.
+    call_iv = interpolate_25d(valid(calls))
+    put_iv = interpolate_25d(valid(puts))
     skew = (call_iv - put_iv) * 100.0 if call_iv is not None and put_iv is not None else None
     if skew is None:
-        label, subtitle = "IV Skew Unavailable", "No complete 25Δ pair or OTM fallback on both sides"
-    elif method == "OTM_6_FALLBACK":
-        label = ("OTM ±6 Call IV Premium" if skew > 0 else
-                 "OTM ±6 Put IV Premium" if skew < 0 else "Neutral OTM ±6 Skew")
-        subtitle = f"Fallback · {call_count} OTM Calls / {put_count} OTM Puts"
+        label = "IV Skew Unavailable"
+        subtitle = "25Δ not bracketed on both sides · no extrapolation"
+        method = "UNAVAILABLE"
+        call_count = put_count = 0
     else:
         label = ("25Δ Call IV Premium" if skew > 0 else
                  "25Δ Put IV Premium" if skew < 0 else "Neutral 25Δ Skew")
-        subtitle = "Interpolated mark IV at |Delta| = 0.25 · no extrapolation"
-    return {
-        "iv_skew": skew, "iv_skew_label": label, "iv_skew_method": method,
-        "iv_skew_subtitle": subtitle,
-        "iv_skew_call_count": call_count, "iv_skew_put_count": put_count,
-    }
+        subtitle = "Interpolated IV at |Delta| = 0.25 · no extrapolation"
+        method = "25_DELTA"
+        call_count = put_count = 1
+    return {"iv_skew": skew, "iv_skew_label": label, "iv_skew_method": method,
+            "iv_skew_subtitle": subtitle, "iv_skew_call_count": call_count,
+            "iv_skew_put_count": put_count}
 
 
 def load_xaut_options_context():
@@ -1124,19 +1179,32 @@ def load_xaut_options_context():
         st["call_gex" if side=="C" else "put_gex"]+=gamma*oi*spot*spot
         if change is not None:st["call_change" if side=="C" else "put_change"]=change
     expiries=[]
-    for expiry,g in sorted(grouped.items()):
+    for expiry_rank,(expiry,g) in enumerate(sorted(grouped.items())[:2],start=1):
         calls,puts=g["calls"],g["puts"]; ct=sum(x[1] for x in calls);pt=sum(x[1] for x in puts)
         strikes=sorted(g["strikes"])
         payouts={k:sum(max(k-s,0)*v for s,v,_,_ in calls)+sum(max(s-k,0)*v for s,v,_,_ in puts) for k in strikes}
         cg={k:v["call_gex"] for k,v in g["strikes"].items()}; pg={k:v["put_gex"] for k,v in g["strikes"].items()}
         cwall=max(cg,key=cg.get) if cg and max(cg.values())>0 else None
         pwall=max(pg,key=pg.get) if pg and max(pg.values())>0 else None
+        def wall_rows(gex,side):
+            change_key=side+"_change"
+            oi_key=side+"_oi"
+            result=[]
+            for strike,exposure in sorted(gex.items(),key=lambda item:(-item[1],item[0]))[:2]:
+                change=g["strikes"][strike][change_key]
+                result.append({"strike_price":strike,"gex":exposure,"oi":g["strikes"][strike][oi_key],
+                    "change_in_oi_30m":change,
+                    "status":"UNAVAILABLE" if change is None else ("HOLDING" if change>=0 else "REDUCING")})
+            return result
         skew = _calculate_xaut_iv_skew(g["iv_calls"],g["iv_puts"],spot)
         largest_call_strike,largest_call_oi=_xaut_largest_oi(g["strikes"],"call")
         largest_put_strike,largest_put_oi=_xaut_largest_oi(g["strikes"],"put")
-        expiries.append({"expiry_date":g["expiry_date"],"expiry_ts":expiry,"call_oi":ct,"put_oi":pt,
-          "pcr":pt/ct if ct else None,"max_pain":min(payouts,key=payouts.get) if payouts else None,
+        expiries.append({"expiry_rank":expiry_rank,"expiry_date":g["expiry_date"],"expiry_ts":expiry,
+          "call_oi":ct,"put_oi":pt,"pcr":pt/ct if ct else None,
+          "max_pain":min(payouts,key=payouts.get) if payouts else None,
+          "max_pain_label":"Expiry Reference / OI-Derived Estimate",
           "call_gex_wall":cwall,"put_gex_wall":pwall,
+          "call_gex_walls":wall_rows(cg,"call"),"put_gex_walls":wall_rows(pg,"put"),
           "largest_call_strike":largest_call_strike,"largest_call_oi":largest_call_oi,
           "largest_put_strike":largest_put_strike,"largest_put_oi":largest_put_oi,**skew})
     front=expiries[0] if expiries else {}
@@ -1234,7 +1302,10 @@ def load_nifty_options_context():
                 )
                 SELECT a.label,s.snapshot_ts,s.expiry_date,s.strike_price,s.option_type,
                        s.open_interest,s.change_in_oi,s.implied_volatility,s.last_price,
-                       s.total_traded_volume,s.spot_price,s.expiry_ts
+                       s.total_traded_volume,s.spot_price,s.expiry_ts,
+                       s.synthetic_forward,s.synthetic_forward_mad,s.synthetic_forward_pair_count,
+                       s.synthetic_delta,s.synthetic_gamma,s.discount_factor,
+                       s.time_to_expiry_years,s.greeks_method
                 FROM anchors a LEFT JOIN options_oi.nifty_chain_snapshots s
                   ON s.snapshot_ts=a.ts
                 WHERE a.ts IS NOT NULL ORDER BY a.label,s.expiry_ts,s.strike_price
@@ -1262,7 +1333,7 @@ def nifty_options_overview(_username: str = Depends(require_dashboard_auth)):
     except Exception as exc:
         raise HTTPException(status_code=503,detail=f"NIFTY options unavailable: {type(exc).__name__}") from exc
 
-def _build_options_strike_context(rows, spot_price, snapshot_ts):
+def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=None):
     """Build read-only front-expiry options metrics from the existing chain snapshot."""
     import math
 
@@ -1277,7 +1348,7 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
     unavailable = {
         "status": "UNAVAILABLE", "expiry_code": None, "spot_price": spot,
         "max_pain": None, "local_pcr": None, "call_gex_wall": None,
-        "put_gex_wall": None, "iv_skew": None, "strikes": [],
+        "put_gex_wall": None, "iv_skew": None, "call_gex_walls": [], "put_gex_walls": [], "strikes": [],
     }
     if spot is None or spot <= 0 or snapshot_ts is None:
         return unavailable
@@ -1315,22 +1386,33 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
     call_total = put_total = 0.0
     call_gex, put_gex = {}, {}
     iv_by_side = {"call_options": [], "put_options": []}
+    previous_by_product = {
+        int(row["product_id"]): row for row in (baseline_rows or [])
+        if row.get("product_id") is not None
+    }
     for row, strike, oi, kind in selected:
         item = by_strike.setdefault(strike, {
             "strike_price": strike, "call_oi_btc": 0.0, "put_oi_btc": 0.0,
             "call_gex": 0.0, "put_gex": 0.0,
+            "call_change_btc": None, "put_change_btc": None,
         })
         gamma, iv, delta = num(row.get("gamma")), num(row.get("mark_iv")), num(row.get("delta"))
         exposure = gamma * oi * spot * spot if gamma is not None and gamma >= 0 else None
+        prior = previous_by_product.get(int(row["product_id"])) if row.get("product_id") is not None else None
+        oi_change = None if prior is None else oi - float(prior.get("oi_btc") or 0)
         if kind == "call_options":
             item["call_oi_btc"] += oi
             call_total += oi
+            if oi_change is not None:
+                item["call_change_btc"] = (item["call_change_btc"] or 0.0) + oi_change
             if exposure is not None:
                 item["call_gex"] += exposure
                 call_gex[strike] = call_gex.get(strike, 0.0) + exposure
         else:
             item["put_oi_btc"] += oi
             put_total += oi
+            if oi_change is not None:
+                item["put_change_btc"] = (item["put_change_btc"] or 0.0) + oi_change
             if exposure is not None:
                 item["put_gex"] += exposure
                 put_gex[strike] = put_gex.get(strike, 0.0) + exposure
@@ -1372,24 +1454,9 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
 
     call_25d = interpolate_25d(iv_by_side["call_options"])
     put_25d = interpolate_25d(iv_by_side["put_options"])
-    skew_method = "25_DELTA"
-    if call_25d is None or put_25d is None:
-        # Fallback: mean of up to six nearest strictly OTM marks on each side.
-        otm_calls = sorted(
-            ((strike, iv) for strike, iv, _ in iv_by_side["call_options"] if strike > spot),
-            key=lambda item: (item[0] - spot, item[0]),
-        )[:6]
-        otm_puts = sorted(
-            ((strike, iv) for strike, iv, _ in iv_by_side["put_options"] if strike < spot),
-            key=lambda item: (spot - item[0], -item[0]),
-        )[:6]
-        call_25d = (sum(iv for _, iv in otm_calls) / len(otm_calls)) if otm_calls else None
-        put_25d = (sum(iv for _, iv in otm_puts) / len(otm_puts)) if otm_puts else None
-        skew_method = "OTM_6_FALLBACK"
+    skew_method = "25_DELTA" if call_25d is not None and put_25d is not None else "UNAVAILABLE"
 
     def vol_points(value):
-        # Delta snapshots store IV as a decimal fraction (e.g. 0.27);
-        # tolerate percentage-point fixtures/sources (e.g. 27.0) as well.
         return value * 100.0 if value is not None and abs(value) <= 5 else value
 
     call_vol = vol_points(call_25d)
@@ -1397,23 +1464,37 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
     skew = call_vol - put_vol if call_vol is not None and put_vol is not None else None
     if skew is None:
         skew_label = "IV Skew Unavailable"
-    elif skew_method == "OTM_6_FALLBACK":
-        skew_label = ("OTM ±6 Call IV Premium" if skew > 0 else "OTM ±6 Put IV Premium" if skew < 0 else
-                      "Neutral OTM ±6 Skew")
     else:
         skew_label = ("25Δ Call IV Premium" if skew > 0 else "25Δ Put IV Premium" if skew < 0 else
                       "Neutral 25Δ Skew")
+
+    def top_walls(gex_by_strike, side):
+        oi_key = "call_oi_btc" if side == "call" else "put_oi_btc"
+        change_key = "call_change_btc" if side == "call" else "put_change_btc"
+        walls = []
+        for strike, exposure in sorted(gex_by_strike.items(), key=lambda item: (-item[1], item[0]))[:2]:
+            item = by_strike[strike]
+            change = item[change_key]
+            walls.append({"strike_price": strike, "gex": exposure, "oi_btc": item[oi_key],
+                          "change_in_oi_30m": change,
+                          "status": "UNAVAILABLE" if change is None else ("HOLDING" if change >= 0 else "REDUCING")})
+        return walls
+
     return {
         "status": "READY", "expiry_code": expiry_code, "spot_price": spot,
-        "max_pain": max_pain, "local_pcr": put_total / call_total if call_total else None,
+        "max_pain": max_pain, "max_pain_label": "Expiry Reference / OI-Derived Estimate",
+        "local_pcr": put_total / call_total if call_total else None,
         "call_gex_wall": max(call_gex, key=lambda k: (call_gex[k], -k)) if call_gex else None,
         "put_gex_wall": max(put_gex, key=lambda k: (put_gex[k], -k)) if put_gex else None,
+        "call_gex_walls": top_walls(call_gex, "call"),
+        "put_gex_walls": top_walls(put_gex, "put"),
         "iv_skew": skew, "iv_skew_label": skew_label, "iv_skew_method": skew_method,
+        "rr25_status": "READY" if skew is not None and skew_method == "25_DELTA" else "UNAVAILABLE",
         "strikes": [by_strike[k] for k in sorted(by_strike, reverse=True)],
     }
 
 
-def _build_significant_strike_oi_changes(current_rows, baselines, threshold_btc=15.0):
+def _build_significant_strike_oi_changes(current_rows, baselines, threshold_btc=1.0):
     """Select front-expiry strike changes >= threshold; prefer ~30m, else session open."""
     def utc(value):
         if value is None:
@@ -1577,16 +1658,68 @@ def load_options_oi_context():
                 "strike_context": empty_context, "strike_chart_svg": _render_open_interest_by_strike_chart(empty_context),
                 "strike_chart_baseline": "session_open"}
     model = build_options_context(current, {k: grouped[k] for k in ("30m", "1h", "session_open")})
-    strike_context = _build_options_strike_context(current, current[0]["spot_price"], current[0]["snapshot_ts"])
+    strike_context = _build_options_strike_context(
+        current, current[0]["spot_price"], current[0]["snapshot_ts"], grouped["30m"]
+    )
+    active_expiries = sorted({row["expiry_ts"] for row in current if row.get("expiry_ts") is not None})
+    expiry_metrics = []
+    for expiry_rank, expiry_ts in enumerate(active_expiries[:2], start=1):
+        expiry_rows = [row for row in current if row.get("expiry_ts") == expiry_ts]
+        expiry_context = _build_options_strike_context(
+            expiry_rows, current[0]["spot_price"], current[0]["snapshot_ts"], grouped["30m"]
+        )
+        expiry_metrics.append({"expiry_rank": expiry_rank, "expiry_ts": expiry_ts,
+                               "expiry_date": expiry_rows[0].get("expiry_date") if expiry_rows else None,
+                               **expiry_context})
     oi_change_context = _build_significant_strike_oi_changes(
         current, {"30m": grouped["30m"], "session_open": grouped["session_open"]}
     )
     return _json({"status": "READY", **model, "snapshot_times": timestamps,
                   "spot_price": current[0]["spot_price"], "strike_context": strike_context,
+                  "expiry_metrics": expiry_metrics,
                   "strike_chart_baseline": oi_change_context["baseline"],
                   "strike_chart_svg": _render_open_interest_by_strike_chart(
                       strike_context, oi_change_context["changes"], oi_change_context["baseline"]
                   )})
+
+
+def load_v2_shadow_context():
+    with _connect() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT to_regclass('amt_engine_v20.shadow_state') AS state_table")
+            if cur.fetchone()["state_table"] is None:
+                return {"status": "NOT_INITIALIZED", "mode": "SHADOW_ONLY",
+                        "real_capital_usd": 0, "states": [], "open_positions": [],
+                        "closed_ledger": [], "totals": []}
+            cur.execute("SELECT * FROM amt_engine_v20.shadow_state ORDER BY symbol")
+            states = cur.fetchall()
+            cur.execute("""SELECT * FROM amt_engine_v20.shadow_trades
+                           WHERE status='OPEN' ORDER BY symbol,entry_time_utc""")
+            open_positions = cur.fetchall()
+            cur.execute("""SELECT * FROM amt_engine_v20.shadow_trades
+                           WHERE status='CLOSED' ORDER BY exit_candle_close DESC LIMIT 25""")
+            closed_ledger = cur.fetchall()
+            cur.execute("""SELECT symbol,COUNT(*) FILTER (WHERE status='CLOSED') AS trades,
+                                  COUNT(*) FILTER (WHERE status='CLOSED' AND net_r>0) AS wins,
+                                  COALESCE(SUM(net_r) FILTER (WHERE status='CLOSED'),0) AS cumulative_net_r
+                           FROM amt_engine_v20.shadow_trades GROUP BY symbol ORDER BY symbol""")
+            totals = cur.fetchall()
+    return _json({"status": "READY", "strategy_version": "SHADOW_V2_0",
+                  "mode": "SHADOW_ONLY", "real_capital_usd": 0,
+                  "states": states, "open_positions": open_positions,
+                  "closed_ledger": closed_ledger, "totals": totals,
+                  "notice": "$0 REAL CAPITAL · SHADOW ONLY · NO ORDERS"})
+
+
+@app.get("/api/shadow-v2")
+def shadow_v2_overview(_username: str = Depends(require_dashboard_auth)):
+    try:
+        return _cached_json("shadow_v2", load_v2_shadow_context)
+    except Exception as exc:
+        return JSONResponse({"status": "UNAVAILABLE", "mode": "SHADOW_ONLY",
+            "real_capital_usd": 0, "states": [], "open_positions": [],
+            "closed_ledger": [], "totals": [],
+            "notice": f"SHADOW_V2_0 ledger unavailable: {type(exc).__name__}"})
 
 
 @app.get("/api/options-oi")
@@ -1626,7 +1759,7 @@ def index(_username: str = Depends(require_dashboard_auth)):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "btc-v17-v14-dashboard"}
+    return {"status": "ok", "service": "btc-v17-v2-dashboard"}
 
 
 @app.get("/api/overview")
@@ -1641,7 +1774,7 @@ HTML = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BTCUSD | NIFTY 50 Spot · AMT Dashboard</title>
+<title>BTCUSD | NIFTY 50 Spot · Shadow Playbook V2.0 Dashboard</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1018;--panel:#121b28;--line:#243247;--muted:#93a4b8;--text:#e8eef7;--cyan:#58c7dc;--green:#52d6a1;--red:#ff7b86;--amber:#f2c66d}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,sans-serif}
@@ -1732,6 +1865,15 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
 <nav class="tabbar" aria-label="Market dashboard"><button id="tab-btc" class="tab active" type="button">BTCUSD</button><button id="tab-nifty" class="tab" type="button">NIFTY 50 SPOT</button><button id="tab-xaut" class="tab" type="button">XAUTUSD</button></nav>
+<section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.0 ledger">
+ <div class="shadow-v2-header"><div><h2>SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
+ <div class="shadow-v2-grid" id="shadow-v2-state-cards"><div class="shadow-v2-card">Loading shadow state…</div></div>
+ <h3>LIVE SHADOW POSITIONS</h3>
+ <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Bars</th><th>Entry UTC</th></tr></thead><tbody id="shadow-v2-open"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
+ <h3>CLOSED SHADOW LEDGER · RECENT 25</h3>
+ <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Exit</th><th>Gross R</th><th>Fee R</th><th>Net R</th><th>Exit</th></tr></thead><tbody id="shadow-v2-closed"><tr><td colspan="9">Loading…</td></tr></tbody></table></div>
+ <div class="sub" id="shadow-v2-status">Shadow ledger status: waiting…</div>
+</section>
 <section id="nifty-view" class="section" hidden>
 <div class="context-chart-grid nifty-context-grid">
 <section class="panel section ladder-card" id="nifty-value-ladder-card" aria-label="NIFTY 50 Spot prior and developing value ladder">
@@ -1749,7 +1891,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="options-kpis" id="nifty-options-kpis">
   <div class="options-kpi"><small>Local Max Pain</small><strong>N/A</strong></div><div class="options-kpi"><small>Local OI PCR</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>Largest Call OI Wall</small><strong>N/A</strong></div><div class="options-kpi"><small>Largest Put OI Wall</small><strong>N/A</strong></div>
-  <div class="options-kpi"><small>OTM ±10 IV Skew</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>25Δ Risk Reversal</small><strong>N/A</strong></div>
  </div>
  <div class="oi-expiry-layout" id="nifty-oi-expiry-layout">
  <aside class="oi-expiry-summary" id="nifty-front-expiry-summary" aria-label="NIFTY active expiry summary"></aside>
@@ -1758,6 +1900,15 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 </div>
  </section>
 </div>
+<section class="panel section confluence-panel" id="nifty-confluence-panel">
+ <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
+ <div class="confluence-grid">
+  <article class="confluence-card"><h3>1 · Auction Location</h3><div id="nifty-confluence-auction">Waiting for completed auction…</div></article>
+  <article class="confluence-card"><h3>2 · Slope & Sub-Session Flow</h3><div id="nifty-confluence-slope">Waiting for 30m indicators…</div></article>
+  <article class="confluence-card"><h3>3 · Futures OI Flow</h3><div id="nifty-confluence-oi">Waiting for aligned OI…</div></article>
+  <article class="confluence-card"><h3>4 · Options Regime</h3><div id="nifty-confluence-options">Waiting for expiry snapshots…</div></article>
+ </div>
+</section>
 <section class="grid">
 <div class="panel"><h2>Latest NIFTY 50 Spot</h2><div class="metric" id="nifty-price">—</div><div class="sub" id="nifty-price-time">Completed 15m Yahoo candle</div></div>
 <div class="panel"><h2>Prior Session Close Location</h2><div class="metric" id="nifty-close-location">—</div><div class="sub" id="nifty-session-date">—</div></div>
@@ -1771,14 +1922,23 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 
 <section id="xaut-view" class="section" hidden>
  <section class="panel section ladder-card" id="xaut-value-ladder-card" aria-label="XAUTUSD prior and live developing value ladder">
-  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">XAUTUSD · 5.00 price rows · 70% value area · descriptive only</div></div><span class="pill">READ-ONLY</span></div>
+  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">XAUTUSD · 1.00 price rows · 70% value area · descriptive only</div></div><span class="pill">READ-ONLY</span></div>
   <div class="ladder-metrics" id="xaut-ladder-metrics"></div><div class="ladder-plot" id="xaut-ladder-plot" aria-live="polite"></div>
   <div class="sub ladder-note">TPO profile from completed 30m XAUTUSD candles. No Playbook, directional trigger, or execution logic.</div>
  </section>
- <section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>
+ <section class="panel section confluence-panel" id="xaut-confluence-panel">
+ <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
+ <div class="confluence-grid">
+  <article class="confluence-card"><h3>1 · Auction Location</h3><div id="xaut-confluence-auction">Waiting for completed auction…</div></article>
+  <article class="confluence-card"><h3>2 · Slope & Sub-Session Flow</h3><div id="xaut-confluence-slope">Waiting for 30m indicators…</div></article>
+  <article class="confluence-card"><h3>3 · Futures OI Flow</h3><div id="xaut-confluence-oi">Waiting for aligned OI…</div></article>
+  <article class="confluence-card"><h3>4 · Options Regime</h3><div id="xaut-confluence-options">Waiting for expiry snapshots…</div></article>
+ </div>
+</section>
+<section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>
   <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
   <tbody id="xaut-subsession-progression"><tr><td colspan="10">Loading completed XAUT candles…</td></tr></tbody></table></div>
-  <div class="sub">Prior US Overnight · Asia · Europe · US Cash · 5.00 TPO rows · 70% value area.</div>
+  <div class="sub">Prior US Overnight · Asia · Europe · US Cash · 1.00 TPO rows · 70% value area.</div>
  </section>
  <section class="panel section" id="xaut-options-card">
   <div class="ladder-heading"><div><h2>OPTIONS OI · EXPIRY & STRIKE CONTEXT</h2><div class="sub">Delta India XAUT options · 0.001 XAUT contract multiplier · descriptive context only</div></div><span class="pill">READ-ONLY</span></div>
@@ -1832,7 +1992,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   </div>
   <aside class="oi-expiry-summary next" id="btc-next-expiry-summary" aria-label="BTC next expiry summary"></aside>
  </div>
- <div class="sub">PCR = put OI / call OI in the selected ATM ±6 strike window. Walls are highest observed OI in that same window. Missing comparison snapshots are not inferred.</div>
+ <div class="sub">PCR = put OI / call OI in the selected ATM ±10 strike window. Walls are highest observed OI in that same window. Missing comparison snapshots are not inferred.</div>
 </section>
 </div>
 <section class="grid">
@@ -1841,12 +2001,14 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="panel"><h2>Live OI class</h2><div class="metric" id="oi-class">—</div><div class="sub" id="oi-delta">—</div></div>
  <div class="panel"><h2>Shadow ledger</h2><div class="metric" id="shadow-r">0.0R</div><div class="sub" id="shadow-state">—</div></div>
 </section>
-<section class="panel section"><h2>Prior Completed Auction · 00:00–00:00 UTC / 05:30–05:30 IST</h2>
- <div class="levels">
-  <div class="level"><small>Close Location</small><b id="auction-close">—</b></div>
-  <div class="level"><small>Value Migration</small><b id="auction-migration">—</b></div>
-  <div class="level"><small>Swing Structure</small><b id="auction-swing">—</b></div>
- </div><div class="sub" id="auction-date">Descriptive context only · compares the latest two completed auctions</div>
+<section class="panel section confluence-panel" id="btc-confluence-panel">
+ <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
+ <div class="confluence-grid">
+  <article class="confluence-card"><h3>1 · Auction Location</h3><div id="btc-confluence-auction">Waiting for completed auction…</div></article>
+  <article class="confluence-card"><h3>2 · Slope & Sub-Session Flow</h3><div id="btc-confluence-slope">Waiting for 30m indicators…</div></article>
+  <article class="confluence-card"><h3>3 · Futures OI Flow</h3><div id="btc-confluence-oi">Waiting for aligned OI…</div></article>
+  <article class="confluence-card"><h3>4 · Options Regime</h3><div id="btc-confluence-options">Waiting for expiry snapshots…</div></article>
+ </div>
 </section>
 
 <section class="panel section" id="gamma-blast-shadow-card">
@@ -1863,7 +2025,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <tbody id="gamma-blast-recent"><tr><td colspan="10">Loading shadow ledger…</td></tr></tbody></table></div>
  <div class="sub">Fixed $1.00 premium debit (1R) before fees. Approximate taker fees + 18% GST are deducted in net R.</div>
 </section>
-<section class="panel section"><h2>Playbook v1.4 · SHADOW_V1_4 — active and recent shadow trades</h2>
+<section class="panel section"><h2>ARCHIVE · Playbook v1.4 · SHADOW_V1_4 — frozen historical reference</h2>
  <div class="scroll"><table><thead><tr><th>Session</th><th>Entry Time</th><th>Pattern</th><th>Side</th><th>Status</th><th>Entry</th><th>Stop</th><th>Target</th><th>Discovery</th><th>OI class</th><th>Exit Time</th><th>Exit</th><th>R</th></tr></thead><tbody id="trades"><tr><td colspan="13">Loading…</td></tr></tbody></table></div>
 </section>
 <footer>Research-only. No order routing, alerts, or execution. Developing values show persisted candle-by-candle V1.7 snapshots; live price and causal state use the latest available completed source candles. Refreshes every 60 seconds while this browser tab is visible.</footer>
@@ -1871,8 +2033,54 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 </main>
 <script>
 let activeMarket='btc';
+let latestBtcOverview=null,latestBtcOptions=null;
+let latestXautOverview=null,latestXautOptions=null;
+let latestNiftyOverview=null,latestNiftyOptions=null;
+
+function renderConfluence(market,overview,options){
+ if(!overview)return;
+ const put=(suffix,html)=>{const el=document.getElementById(market+'-confluence-'+suffix);if(el)el.innerHTML=html;};
+ const n=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
+ const prior=market==='btc'?(overview.prior_profile||{}):(overview.prior||{});
+ const vah=prior.vah_upper??prior.vah??null,val=prior.val_lower??prior.val??null;
+ const poc=prior.poc??(prior.poc_lower!==undefined&&prior.poc_upper!==undefined?(Number(prior.poc_lower)+Number(prior.poc_upper))/2:null);
+ const cmp=market==='btc'?overview.live?.price?.close_value:(overview.latest_price?.close??overview.canonical_cmp?.close);
+ const range=market==='btc'?overview.auction_context?.live_intraday_swing?.current_range:overview.current_range;
+ const priorRange=market==='btc'?overview.auction_context?.live_intraday_swing?.prior_range:overview.prior_range;
+ let location='Prior value unavailable';
+ if(cmp!==null&&cmp!==undefined&&vah!==null&&val!==null){
+  if(Number(cmp)>Number(vah))location='Above prior VAH · breakout area';
+  else if(Number(cmp)<Number(val))location='Below prior VAL · breakdown area';
+  else if(range&&priorRange&&range.high!==null&&range.low!==null&&priorRange.high!==null&&priorRange.low!==null&&Number(range.high)<=Number(priorRange.high)&&Number(range.low)>=Number(priorRange.low))location='Inside-day balance';
+  else location='Within prior value · balance / stasis';
+ }
+ put('auction','<div class="primary">'+escHtml(location)+'</div><div class="secondary">VAH (upper value) '+n(vah)+' · POC (point of control) '+n(poc)+' · VAL (lower value) '+n(val)+'<br>Latest completed close '+n(cmp)+(prior.session_date?' · Profile '+escHtml(prior.session_date):'')+'</div>');
+ const slope=overview.slope_context||{},regime=slope.status==='WARMING'?'WARMING':(slope.display_label||({GREEN:'GREEN',RED:'RED',FLAT:'YELLOW'}[slope.regime]||'UNAVAILABLE'));
+ let step=overview.subsession_value_step;
+ if(!step){const rows=overview.subsession_value_progression||overview.intraday_value_progression||[];step=rows.length?rows[rows.length-1].value_step:null;}
+ const stepLabel=step==='STEP_UP'?'Value stepping above the previous range':step==='STEP_DOWN'?'Value stepping below the previous range':step==='OVERLAP'?'Value overlapping the previous range':'UNAVAILABLE';
+ put('slope','<div class="primary">30m slope: '+escHtml(regime)+'</div><div class="secondary">GREEN = rising · RED = falling · YELLOW = flat / mixed<br>'+escHtml(stepLabel)+'<br>EMA19 '+n(slope.ema19)+' · Wilder ATR20 '+n(slope.atr20)+' · NormSlope '+n(slope.norm_slope)+'</div>');
+ const oi=overview.futures_oi_flow||{};
+ if(oi.status!=='READY')put('oi','<div class="primary">Futures OI feed unavailable</div><div class="secondary">'+escHtml(oi.reason||'No aligned 30m Futures OI series for this spot feed')+'</div>');
+ else put('oi','<div class="primary">'+escHtml(oi.classification==='NEW_POSITIONING'?'OI expanding · new positioning':oi.classification==='UNWINDING'?'OI contracting · position reduction':'OI unchanged')+'</div><div class="secondary">30m Δ OI '+(oi.delta_30m>0?'+':'')+n(oi.delta_30m)+' · Session Δ OI '+(oi.delta_session>0?'+':'')+n(oi.delta_session)+'<br>ΔOI = change in Futures Open Interest. Rising can indicate new positioning; falling indicates position reduction, not directional proof.</div>');
+ if(!options){put('options','<div class="primary">Options context unavailable</div><div class="secondary">Waiting for the latest aligned expiry snapshots.</div>');return;}
+ let expiries=market==='btc'?(options.expiry_metrics||[]):(options.expiries||[]);
+ let front=expiries[0]||(market==='nifty'?options.metrics:null);
+ let next=expiries[1]||(market==='nifty'?options.next_expiry:null);
+ const wallLines=(label,walls)=>'<div class="wall-line"><b>'+label+'</b> '+((walls||[]).length?(walls||[]).map((w,i)=>'#'+(i+1)+' '+n(w.strike_price)+' · ΔOI '+(w.change_in_oi_30m>0?'+':'')+n(w.change_in_oi_30m)+' · '+escHtml(w.status||'UNAVAILABLE')).join(' · '):'N/A')+'</div>';
+ const skew=row=>{const value=row?(row.rr25??row.iv_skew):null;return value===null||value===undefined?'N/A':(Number(value)>0?'+':'')+n(value)+' vol pts';};
+ const expiryLabel=(row,rank)=>{const raw=row&&(row.expiry_date||row.expiry_ts);if(!raw)return 'Rank '+rank;const day=String(raw).slice(0,10),today=new Date().toISOString().slice(0,10);const days=Math.round((Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);return days===0?'0-DTE':days===1?'1-DTE':'Rank '+rank+' · '+days+'d';};
+ const maxPain=front?(front.max_pain??front.max_pain_price):null;
+ const maxLabel=front?(front.max_pain_label||'Expiry Reference / OI-Derived Estimate'):'Expiry Reference / OI-Derived Estimate';
+ put('options','<div class="primary">'+expiryLabel(front,1)+' 25Δ RR25: '+skew(front)+' · '+expiryLabel(next,2)+': '+skew(next)+'</div>'+
+  wallLines('Call GEX walls · '+expiryLabel(front,1),front&&front.call_gex_walls)+
+  wallLines('Put GEX walls · '+expiryLabel(front,1),front&&front.put_gex_walls)+
+  '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>Gamma × OI estimates option concentration; wall ΔOI is the recent change. HOLDING means OI did not fall; REDUCING means it fell.'+
+  (market==='nifty'?'<br>Synthetic forward '+n(front&&front.synthetic_forward)+' · '+escHtml(front&&front.greeks_method||'Black-76 unavailable')+' · matched pairs '+n(front&&front.synthetic_forward_pair_count):'')+'</div>');
+}
 function selectMarket(market){
  activeMarket=market;
+ refreshShadowV2();
  document.getElementById('btc-view').hidden=market!=='btc';
  document.getElementById('nifty-view').hidden=market!=='nifty';
  document.getElementById('xaut-view').hidden=market!=='xaut';
@@ -1913,6 +2121,7 @@ async function refreshNiftyOptions(){
  try{
   const r=await fetch('/api/nifty-options-oi',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
   const d=await r.json(),m=d.metrics||{};
+  latestNiftyOptions=d;renderConfluence('nifty',latestNiftyOverview,latestNiftyOptions);
   if(d.status!=='READY'){
    status.textContent=d.reason||'NIFTY options context unavailable';
    document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">NIFTY option-chain context unavailable · N/A</div>';
@@ -1923,7 +2132,7 @@ async function refreshNiftyOptions(){
   const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
   renderNiftyExpirySummaries(d,m);
   const card=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
-  document.getElementById('nifty-options-kpis').innerHTML=card('Local Max Pain',n(m.max_pain))+card('Local OI PCR',n(m.local_pcr))+card('Largest Call OI Wall',n(m.call_oi_wall))+card('Largest Put OI Wall',n(m.put_oi_wall))+card('OTM ±10 IV Skew',m.otm_iv_skew==null?'N/A':(m.otm_iv_skew>0?'+':'')+n(m.otm_iv_skew)+' vol pts');
+  document.getElementById('nifty-options-kpis').innerHTML=card('Local Max Pain',n(m.max_pain))+card('Local OI PCR',n(m.local_pcr))+card('Largest Call OI Wall',n(m.call_oi_wall))+card('Largest Put OI Wall',n(m.put_oi_wall))+card('25Δ Risk Reversal',m.rr25==null?'N/A':(m.rr25>0?'+':'')+n(m.rr25)+' vol pts');
   const rows=d.strikes||[],spot=Number(d.spot_price),max=Math.max(1,...rows.flatMap(x=>[Number(x.call_oi)||0,Number(x.put_oi)||0]));
   if(!rows.length){document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">No strike rows</div>';return;}
   const changes=d.changes||[],baseline=changes.some(x=>x.baseline==='30m')?'30m':'session_open';
@@ -1941,7 +2150,7 @@ async function refreshNiftyOptions(){
   svg+='<line class="oi-cmp-line" x1="18" y1="'+cmpY.toFixed(1)+'" x2="982" y2="'+cmpY.toFixed(1)+'"/><rect class="oi-cmp-tag" x="850" y="'+(cmpY-11).toFixed(1)+'" width="132" height="22" rx="5"/><text class="oi-cmp-text" x="916" y="'+(cmpY+4).toFixed(1)+'" text-anchor="middle">CMP '+n(spot)+'</text></svg>';
   document.getElementById('nifty-options-chart').innerHTML=svg;
   observeOiChart(document.getElementById('nifty-options-chart'));
-  const b=d.baseline_status||{};status.textContent='Expiry '+d.expiry_date+' · Spot '+n(spot)+' · Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · ~30m '+(b['30m']?'available':'unavailable')+' · Session open '+(b.session_open?'available':'unavailable')+' · IV sample '+m.otm_call_iv_count+'/10 Calls, '+m.otm_put_iv_count+'/10 Puts';
+  const b=d.baseline_status||{};status.textContent='Expiry '+d.expiry_date+' · Spot '+n(spot)+' · Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · ~30m '+(b['30m']?'available':'unavailable')+' · Session open '+(b.session_open?'available':'unavailable')+' · 25Δ bracket '+(m.rr25_status||'UNAVAILABLE');
  }catch(e){status.textContent='NIFTY options context unavailable: '+e.message;document.getElementById('nifty-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);document.getElementById('nifty-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','Not supplied',null,null,null,null,null,true);}
 }
 async function refreshNiftyOptionsSafe(){refreshNiftyOptions();}
@@ -1987,6 +2196,7 @@ async function refreshXautOptions(){
  try{
   const r=await fetch('/api/xaut-options',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
   const d=await r.json();
+  latestXautOptions=d;renderConfluence('xaut',latestXautOverview,latestXautOptions);
   if(d.status!=='READY'){status.textContent=d.reason||'XAUT options unavailable';return;}
   const expiries=d.expiries||[],m=expiries[0]||{},next=expiries[1]||{};
   document.getElementById('xaut-front-expiry-summary').innerHTML=xautExpirySummary('Active Expiry',m,d.spot_price);
@@ -2118,7 +2328,7 @@ async function refreshOptionsOi(){
  const status=document.getElementById('options-oi-status');
  try{
   const response=await fetch('/api/options-oi',{cache:'no-store'});
-  const data=await response.json();
+  const data=await response.json();latestBtcOptions=data;renderConfluence('btc',latestBtcOverview,latestBtcOptions);
   if(data.status!=='READY'){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('btc-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);
@@ -2150,7 +2360,7 @@ async function refreshOptionsOi(){
   observeOiChart(document.getElementById('options-oi-strike-chart'));
   const chartBaseline=data.strike_chart_baseline||'session_open';
   document.getElementById('options-oi-chart-subtitle').textContent=
-   'Front expiry · Call OI (green) / Put OI (red) · Badges show |Δ OI| ≥15.0 BTC vs '+
+   'Front expiry · Call OI (green) / Put OI (red) · Badges show |Δ OI| ≥1.0 BTC vs '+
    (chartBaseline==='~30m'?'~30m baseline':'session_open fallback')+' · Dashed yellow line = snapshot CMP';
   status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
    ' · ~30m '+(times['30m']?'available':'unavailable')+' · ~1h '+(times['1h']?'available':'unavailable')+
@@ -2166,6 +2376,27 @@ function fmtGammaEntryTime(value){
  const ist=new Date(utc.getTime()+330*60000);
  const hhmm=d=>String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0');
  return hhmm(ist)+' IST / '+hhmm(utc)+' UTC';
+}
+async function refreshShadowV2(){
+ const status=document.getElementById('shadow-v2-status');
+ try{
+  const response=await fetch('/api/shadow-v2',{cache:'no-store'});
+  if(!response.ok)throw new Error('API '+response.status);
+  const data=await response.json();
+  const n=v=>v===null||v===undefined?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
+  const states=data.states||[],totals=data.totals||[];
+  const cards=['BTCUSD','XAUTUSD'].map(symbol=>{
+   const state=states.find(x=>x.symbol===symbol),total=totals.find(x=>x.symbol===symbol);
+   const processed=state&&state.last_processed_candle_open?new Date(state.last_processed_candle_open).toISOString().replace('T',' ').slice(0,16)+' UTC':'Awaiting first completed bar';
+   return '<div class="shadow-v2-card"><h3>'+symbol+'</h3><div class="metric">'+(total?n(total.cumulative_net_r)+'R':'0.00R')+'</div><div class="shadow-v2-muted">'+(total?Number(total.trades||0)+' closed · '+Number(total.wins||0)+' wins':'No closed trades yet')+' · cursor '+escHtml(processed)+'</div></div>';
+  });
+  document.getElementById('shadow-v2-state-cards').innerHTML=cards.join('');
+  const open=data.open_positions||[];
+  document.getElementById('shadow-v2-open').innerHTML=open.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.stop_price)+'</td><td>'+n(t.target_price)+'</td><td>'+Number(t.bars_held||0)+' / '+Number(t.max_hold_bars||0)+'</td><td>'+escHtml(t.entry_time_utc)+'</td></tr>').join('')||'<tr><td colspan="8">No open shadow positions</td></tr>';
+  const closed=data.closed_ledger||[];
+  document.getElementById('shadow-v2-closed').innerHTML=closed.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.exit_price)+'</td><td>'+n(t.gross_r)+'</td><td>'+n(t.fee_r)+'</td><td>'+n(t.net_r)+'</td><td>'+escHtml(t.exit_reason)+'</td></tr>').join('')||'<tr><td colspan="9">No closed shadow trades yet</td></tr>';
+  status.textContent=data.status==='NOT_INITIALIZED'?'V2.0 database migration pending · '+data.notice:(data.notice||'$0 REAL CAPITAL · SHADOW ONLY · NO ORDERS')+' · '+open.length+' open positions · '+closed.length+' recent closed rows';
+ }catch(e){status.textContent='Shadow V2.0 unavailable: '+e.message+' · $0 REAL CAPITAL · NO ORDERS';}
 }
 async function refreshGammaBlast(){
  const status=document.getElementById('gamma-blast-active');
@@ -2191,7 +2422,7 @@ async function refreshGammaBlast(){
 }
 async function refresh(){
  const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();refreshOptionsOi();refreshGammaBlast();const l=d.live||{},sh=d.shadow||{};
+ const d=await r.json();refreshOptionsOi();refreshGammaBlast();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
  renderValueLadder('btc',d.value_ladder);
  document.getElementById('asof').textContent='UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19);
  const px=l.price||{};document.getElementById('price').textContent=fmt(px.close_value);
@@ -2236,7 +2467,9 @@ const REFRESH_INTERVAL_MS=60000;
 let refreshTimer=null;
 function refreshActiveMarket(){
  if(document.hidden)return;
+ refreshShadowV2();
  if(activeMarket==='btc')refresh().catch(()=>{});
+ else if(activeMarket==='xaut')refreshXaut().catch(()=>{});
  else refreshNifty().catch(()=>{});
 }
 function stopRefreshTimer(){

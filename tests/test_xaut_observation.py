@@ -20,18 +20,18 @@ def test_xaut_option_contract_multiplier_and_1600_utc_expiry():
     assert row["expiry_ts"]==datetime(2026,12,1,16,tzinfo=timezone.utc)
 
 
-def test_xaut_chain_selects_two_expiries_and_atm_plus_minus_12_strikes():
+def test_xaut_chain_selects_two_expiries_and_atm_plus_minus_10_strikes():
     rows=[];pid=1
     for expiry in ("011226","041226"):
         for strike in range(3900,4150,10):
             for side in ("C","P"):
                 rows.append(option(f"{side}-XAUT-{strike}-{expiry}",pid,side,expiry,strike));pid+=1
     selected=select_rows(rows,4020,datetime(2026,11,30,10,tzinfo=timezone.utc))
-    assert len(selected)==100
+    assert len(selected)==84
     assert len({r["expiry_ts"] for r in selected})==2
     for expiry in {r["expiry_ts"] for r in selected}:
         strikes={r["strike_price"] for r in selected if r["expiry_ts"]==expiry}
-        assert len(strikes)==25
+        assert len(strikes)==21
         assert min(strikes)<=4020<=max(strikes)
 
 

@@ -106,6 +106,23 @@
 
 ## XAUTUSD observation-only extension
 - Add an independent XAUTUSD 30m PRICE/OI collector with a seven-day idempotent backfill and separate error isolation from BTC integrity checks.
-- Add the separate XAUT options-chain collector for the two nearest active expiries and ATM ±12 strikes, persisting contract and XAUT-normalized OI to `options_oi.xaut_chain_snapshots` (0.001 XAUT contract value; 16:00 UTC settlement).
+- Add the separate XAUT options-chain collector for the two nearest active expiries and ATM ±10 strikes, persisting contract and XAUT-normalized OI to `options_oi.xaut_chain_snapshots` (0.001 XAUT contract value; 16:00 UTC settlement).
 - Add XAUT read-only dashboard APIs and a third XAUTUSD tab with prior/developing value ladder, expiry/strike OI context, sub-session value progression, and Futures OI context. No Playbook v1.4 or Options-Gamma v0.1 logic is applied to XAUT.
 - Add offline tests; the additive Neon migration is manual and is not run by CI.
+
+
+## Phase 3 — BTC/XAUT options strike coverage
+- Expand Delta BTC and XAUT chain snapshots to ATM ±10 listed strikes for both nearest expiries (up to 84 BTC rows per cycle).
+- Preserve existing 25Δ interpolation bracketing and descriptive-only options context; no order or signal routing is introduced.
+
+## Phase 1 promotion and Phases 2–4 unified release (draft PR #111)
+- Add the isolated amt_engine.playbook_v20 SHADOW_V2_0 engine with True Wilder ATR(20), EMA19 slope regimes, BTC Candidate B+ Regimes A/B/C, deterministic shadow trade keys, stop-first exits, and entry/exit-notional taker fee plus 18% GST in R.
+- Add the scheduled BTC/XAUT 30m shadow logger and separate amt_engine_v20 state/trade/event schema. Freeze scheduled V1.4 logging as manual-only while preserving its source and historical ledger. Enforce $0 real capital and no order routing.
+- Harden NSE NIFTY collection with curl_cffi Chrome impersonation, homepage cookie warm-up, bounded 401/403 backoff, v3/indices fallback, and persistent Neon collection telemetry. Move final weekday collection slots to 15:31 and 15:46 IST.
+- Add NIFTY-only synthetic Black-76 delta/gamma using a labelled zero-carry put-call-parity forward, store forward-quality metadata, and calculate strictly bracketed 25Δ risk reversal plus Gamma × OI walls.
+- Keep BTC/XAUT options collection at ATM ±10 listed strikes and reduce BTC strike OI badges to |ΔOI| ≥1.0 BTC.
+- Replace the prior-auction strip with four 30m bar-close confluence cards across BTCUSD, XAUTUSD and NIFTY 50 Spot. Show top-two Call/Put GEX walls with ~30m ΔOI status, 0-DTE/1-DTE 25Δ skew and explicitly labelled Max Pain reference.
+- Add the V2 $0 real-capital shadow positions/closed-ledger dashboard panel and 60-second in-memory Neon query cache.
+- Add a daily 00:15 UTC rolling 48-hour Neon → Supabase backup into a private neon_backup schema, preserving all Supabase V1.0 tables.
+- Add unit tests for ATR, regimes, exits, fee math, NIFTY Black-76, strict 25Δ interpolation, collector retries/telemetry, backup idempotency, dashboard synthesis and embedded JavaScript syntax.
+- All database migrations remain manual; the backup workflow requires the SUPABASE_DB_URL GitHub secret. No live NIFTY smoke collection is run on weekends/off-session; perform the HTTP 200 + persisted-row verification during the next NSE session.

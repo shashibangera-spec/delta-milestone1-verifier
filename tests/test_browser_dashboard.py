@@ -415,7 +415,7 @@ def test_nifty_intraday_value_progression_excludes_uncompleted_and_breaks_on_gap
     assert result[2]["candles"] == 0
 
 
-def test_overview_cache_is_per_endpoint_and_expires_after_45_seconds(monkeypatch):
+def test_overview_cache_is_per_endpoint_and_expires_after_60_seconds(monkeypatch):
     import browser_dashboard.main as dashboard
 
     dashboard._response_cache.clear()
@@ -430,12 +430,12 @@ def test_overview_cache_is_per_endpoint_and_expires_after_45_seconds(monkeypatch
     assert dashboard.nifty_overview("observer").body == b'{"source":"nifty"}'
     assert calls == {"btc": 1, "nifty": 1}
 
-    clock["now"] = 144.9
+    clock["now"] = 159.9
     dashboard.overview("observer")
     dashboard.nifty_overview("observer")
     assert calls == {"btc": 1, "nifty": 1}
 
-    clock["now"] = 145.0
+    clock["now"] = 160.0
     dashboard.overview("observer")
     dashboard.nifty_overview("observer")
     assert calls == {"btc": 2, "nifty": 2}
@@ -699,11 +699,11 @@ def test_significant_strike_oi_badges_use_30m_and_ignore_minor_changes():
             }
 
 
-def test_significant_strike_oi_badges_fall_back_to_session_open_when_30m_has_no_15_btc_move():
+def test_significant_strike_oi_badges_fall_back_to_session_open_when_30m_has_no_1_btc_move():
     from browser_dashboard.main import _build_significant_strike_oi_changes
 
     rows, _ = _sample_front_expiry_option_rows()
-    baseline_30m = [dict(row, oi_btc=max(0.0, row["oi_btc"] - 5.0)) for row in rows]
+    baseline_30m = [dict(row, oi_btc=max(0.0, row["oi_btc"] - 0.5)) for row in rows]
     baseline_session = [
         dict(row, oi_btc=(0.0 if row["product_id"] == 3 else row["oi_btc"]))
         for row in rows
@@ -746,7 +746,7 @@ def test_strike_oi_changes_are_displayed_only_as_chart_bar_tip_badges():
     from browser_dashboard.main import HTML
 
     assert 'id="options-oi-strike-chart"' in HTML
-    assert 'Badges show |Δ OI| ≥15.0 BTC vs ' in HTML
+    assert 'Badges show |Δ OI| ≥1.0 BTC vs ' in HTML
     assert 'STRIKE OI CHANGES VS ~30M BASELINE' not in HTML
     assert 'options-oi-events' not in HTML
     assert 'tableEvents' not in HTML
@@ -799,7 +799,8 @@ def test_load_overview_passes_unfiltered_price_history_to_subsession_calculator(
     from browser_dashboard import main
 
     source = inspect.getsource(main.load_overview)
-    assert "_calculate_subsession_value_progression(\n            latest_price_rows, session_start.date(), now" in source
+    assert "btc_progression = _calculate_subsession_value_progression(" in source
+    assert "latest_price_rows, session_start.date(), now" in source
 
 
 def _sample_front_expiry_option_rows():
@@ -842,7 +843,7 @@ def test_options_front_expiry_call_and_put_gex_walls_use_gamma_oi_and_spot_squar
     assert context["put_gex_wall"] == 90000
 
 
-def test_options_front_expiry_iv_skew_uses_strict_otm_strikes_and_dynamic_put_label():
+def test_options_front_expiry_iv_skew_is_unavailable_without_bracketed_25_delta():
     from browser_dashboard.main import _build_options_strike_context
 
     rows, snapshot = _sample_front_expiry_option_rows()
@@ -852,8 +853,9 @@ def test_options_front_expiry_iv_skew_uses_strict_otm_strikes_and_dynamic_put_la
     ])
     context = _build_options_strike_context(rows, 100000, snapshot)
 
-    assert context["iv_skew"] == pytest.approx(-8.0)
-    assert context["iv_skew_label"] == "OTM ±6 Put IV Premium"
+    assert context["iv_skew"] is None
+    assert context["iv_skew_method"] == "UNAVAILABLE"
+    assert context["iv_skew_label"] == "IV Skew Unavailable"
 
 
 def test_options_iv_skew_fallback_is_unavailable_when_an_otm_side_is_missing():
@@ -866,7 +868,7 @@ def test_options_iv_skew_fallback_is_unavailable_when_an_otm_side_is_missing():
     context = _build_options_strike_context(rows, 100000, snapshot)
 
     assert context["iv_skew"] is None
-    assert context["iv_skew_method"] == "OTM_6_FALLBACK"
+    assert context["iv_skew_method"] == "UNAVAILABLE"
     assert context["iv_skew_label"] == "IV Skew Unavailable"
 
 
@@ -886,7 +888,7 @@ def test_options_iv_skew_interpolates_absolute_25_delta_and_reports_vol_points()
     assert context["iv_skew_label"] == "25Δ Put IV Premium"
 
 
-def test_options_iv_skew_uses_otm_six_average_when_25_delta_is_not_bracketed():
+def test_options_iv_skew_does_not_extrapolate_or_fall_back_when_25_delta_is_not_bracketed():
     from browser_dashboard.main import _build_options_strike_context
 
     rows, snapshot = _sample_front_expiry_option_rows()
@@ -896,9 +898,9 @@ def test_options_iv_skew_uses_otm_six_average_when_25_delta_is_not_bracketed():
     ])
     context = _build_options_strike_context(rows, 100000, snapshot)
 
-    assert context["iv_skew"] == pytest.approx(-8.0)
-    assert context["iv_skew_method"] == "OTM_6_FALLBACK"
-    assert context["iv_skew_label"] == "OTM ±6 Put IV Premium"
+    assert context["iv_skew"] is None
+    assert context["iv_skew_method"] == "UNAVAILABLE"
+    assert context["iv_skew_label"] == "IV Skew Unavailable"
 
 
 def test_options_iv_skew_label_handles_call_premium_and_neutral():
@@ -1388,23 +1390,18 @@ def test_xaut_iv_skew_interpolates_25_delta_without_extrapolation_and_scales_vol
         [(105, 0.2, 0.35), (110, 0.3, 0.40)],
         [(95, 0.3, -0.35), (90, 0.4, -0.40)], 100,
     )
-    assert no_bracket["iv_skew_method"] == "OTM_6_FALLBACK"
+    assert no_bracket["iv_skew_method"] == "UNAVAILABLE"
 
 
-def test_xaut_iv_skew_fallback_uses_six_nearest_strictly_otm_contracts_per_side():
+def test_xaut_iv_skew_does_not_extrapolate_or_fall_back_to_otm_averages():
     from browser_dashboard.main import _calculate_xaut_iv_skew
 
     calls = [(101 + i, 0.20 + i * 0.01, None) for i in range(8)]
     puts = [(99 - i, 0.30 + i * 0.01, None) for i in range(8)]
-    calls += [(100, 9.0, None), (99, 8.0, None)]
-    puts += [(100, 7.0, None), (101, 6.0, None)]
     result = _calculate_xaut_iv_skew(calls, puts, 100)
-    expected_call = sum(0.20 + i * 0.01 for i in range(6)) / 6
-    expected_put = sum(0.30 + i * 0.01 for i in range(6)) / 6
-    assert result["iv_skew"] == pytest.approx((expected_call - expected_put) * 100)
-    assert result["iv_skew_method"] == "OTM_6_FALLBACK"
-    assert result["iv_skew_call_count"] == result["iv_skew_put_count"] == 6
-    assert result["iv_skew_label"] == "OTM ±6 Put IV Premium"
+    assert result["iv_skew"] is None
+    assert result["iv_skew_method"] == "UNAVAILABLE"
+    assert result["iv_skew_label"] == "IV Skew Unavailable"
 
 
 def test_xaut_iv_skew_fallback_is_unavailable_if_one_otm_side_is_missing():
@@ -1413,7 +1410,7 @@ def test_xaut_iv_skew_fallback_is_unavailable_if_one_otm_side_is_missing():
     result = _calculate_xaut_iv_skew([(101, 0.3, 0.1)], [], 100)
     assert result["iv_skew"] is None
     assert result["iv_skew_label"] == "IV Skew Unavailable"
-    assert result["iv_skew_method"] == "OTM_6_FALLBACK"
+    assert result["iv_skew_method"] == "UNAVAILABLE"
 
 
 def test_xaut_iv_skew_ui_uses_dynamic_method_label_and_subtitle():
@@ -1421,3 +1418,38 @@ def test_xaut_iv_skew_ui_uses_dynamic_method_label_and_subtitle():
 
     assert "const skewLabel='IV Skew · '+(m.iv_skew_label||'Unavailable')" in HTML
     assert "m.iv_skew_subtitle" in HTML
+
+
+def test_btc_top_two_gex_walls_include_30m_oi_change_status():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    baseline = [dict(row, oi_btc=max(0, row["oi_btc"] - 100)) for row in rows]
+    context = _build_options_strike_context(rows, 100000, snapshot, baseline)
+    assert len(context["call_gex_walls"]) == 2
+    assert len(context["put_gex_walls"]) == 2
+    assert all(row["status"] == "HOLDING" for row in context["call_gex_walls"])
+    assert all(row["status"] == "HOLDING" for row in context["put_gex_walls"])
+    assert context["max_pain_label"] == "Expiry Reference / OI-Derived Estimate"
+
+
+def test_all_market_tabs_have_four_bar_close_confluence_cards_and_v2_shadow_panel():
+    from browser_dashboard.main import HTML
+
+    for market in ("btc", "xaut", "nifty"):
+        for suffix in ("auction", "slope", "oi", "options"):
+            assert f'id="{market}-confluence-{suffix}"' in HTML
+    assert "LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M" in HTML
+    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" in HTML
+    assert "$0 REAL CAPITAL · SHADOW ONLY" in HTML
+    assert "ARCHIVE · Playbook v1.4 · SHADOW_V1_4" in HTML
+
+
+def test_v2_shadow_api_is_read_only_display_of_new_schema_and_zero_capital():
+    import inspect
+    from browser_dashboard.main import load_v2_shadow_context
+
+    source = inspect.getsource(load_v2_shadow_context)
+    assert "to_regclass('amt_engine_v20.shadow_state')" in source
+    assert "FROM amt_engine_v20.shadow_trades" in source
+    assert "real_capital_usd" in source

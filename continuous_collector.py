@@ -41,7 +41,7 @@ EXPECTED_PRICE_BASELINE_CHECKSUM = "34bd6fcf72967e1338ed0d1b174042c4"
 EXPECTED_OI_BASELINE_CHECKSUM = "dfe391968a55d970170c7ed7af6c7bbd"
 EXPECTED_NEON_BRANCH_ID = "br-lingering-grass-ao07mgrx"
 NIFTY_IST = ZoneInfo("Asia/Kolkata")
-NIFTY_COLLECTION_TIMES_IST = ((9,16),(9,46),(10,16),(10,46),(11,16),(11,46),(12,16),(12,46),(13,16),(13,46),(14,16),(14,46),(15,16),(15,41))
+NIFTY_COLLECTION_TIMES_IST = ((9,16),(9,46),(10,16),(10,46),(11,16),(11,46),(12,16),(12,46),(13,16),(13,46),(14,16),(14,46),(15,16),(15,31),(15,46))
 NIFTY_COLLECTION_CATCHUP_SECONDS = 300
 STOP = False
 
@@ -555,10 +555,11 @@ def main():
             current_time = datetime.now(timezone.utc)
             due_nifty_slot = latest_due_nifty_collection_slot(current_time)
             if due_nifty_slot is not None and due_nifty_slot != last_nifty_slot:
-                if collect_nifty_safely(DATABASE_URL, due_nifty_slot):
-                    last_nifty_slot = due_nifty_slot
-                else:
-                    time.sleep(RETRY_SECONDS)
+                # The collector performs at most two bounded HTTP attempts.
+                # Consume this slot even on failure: never hammer NSE every
+                # RETRY_SECONDS throughout the five-minute catch-up window.
+                collect_nifty_safely(DATABASE_URL, due_nifty_slot)
+                last_nifty_slot = due_nifty_slot
                 continue
             remaining = (wake_at - current_time).total_seconds()
             if remaining <= 0:
