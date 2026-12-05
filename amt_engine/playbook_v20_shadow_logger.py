@@ -30,7 +30,12 @@ PROJECT_ID = "old-surf-34279165"
 DATABASE = "amt_research"
 SOURCE_BRANCH = "br-lingering-grass-ao07mgrx"
 TARGET_BRANCH = "br-snowy-water-aog0ilqw"
-SOURCE_HOST = "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech"
+# Railway SOURCE_DATABASE_URL may use either Neon endpoint form. Both resolve
+# to the same approved source branch; no other branch hostname is accepted.
+SOURCE_HOSTS = frozenset({
+    "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech",
+    "ep-sparkling-queen-aoqgp0mw-pooler.c-2.ap-southeast-1.aws.neon.tech",
+})
 TARGET_HOST = "ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech"
 BAR = timedelta(minutes=30)
 MAX_OPTION_AGE = timedelta(minutes=45)
@@ -49,12 +54,19 @@ def _aware(value):
     return value.astimezone(timezone.utc)
 
 
-def _connect_readonly(url, expected_host, expected_role, label):
+def _validate_readonly_url(url, expected_hosts, label):
+    """Validate endpoint syntax and the exact allowlisted Neon branch hostname."""
+    allowed_hosts = {expected_hosts} if isinstance(expected_hosts, str) else set(expected_hosts)
     parsed = urlparse(url or "")
-    if parsed.scheme not in ("postgres", "postgresql") or parsed.hostname != expected_host:
+    if parsed.scheme not in ("postgres", "postgresql") or parsed.hostname not in allowed_hosts:
         raise ShadowLoggerError(f"{label} URL is not pinned to the approved Neon branch")
     if parsed.path.lstrip("/") != DATABASE:
         raise ShadowLoggerError(f"{label} database must be {DATABASE}")
+    return parsed
+
+
+def _connect_readonly(url, expected_hosts, expected_role, label):
+    _validate_readonly_url(url, expected_hosts, label)
     conn = psycopg.connect(url, sslmode="require", connect_timeout=20, row_factory=dict_row)
     try:
         with conn.cursor() as cur:
@@ -502,7 +514,7 @@ def run_shadow_v20(now=None):
     if not source_url or not target_ro_url:
         raise ShadowLoggerError("V17_SOURCE_READONLY_DATABASE_URL and V17_TARGET_READONLY_DATABASE_URL are required")
     results=[]
-    with _connect_readonly(source_url,SOURCE_HOST,"amt_dashboard_ro","source branch") as source, \
+    with _connect_readonly(source_url,SOURCE_HOSTS,"amt_dashboard_ro","source branch") as source, \
          _connect_readonly(target_ro_url,TARGET_HOST,"amt_dashboard_ro","profile branch") as profiles, \
          _connect_writer() as writer:
         for symbol in ("BTCUSD","XAUTUSD"):

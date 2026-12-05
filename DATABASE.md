@@ -1,5 +1,7 @@
 # Neon database layout — Delta BTC research
 
+> **Current operating boundary:** $0 real capital; shadow-only/no order routing. Supabase is 100% untouched. Do not connect, query, migrate, or write to Supabase. Draft PR #110 must remain open and unmerged. Any legacy Supabase migration/backup text below is historical reference only, not authorization to execute it.
+
 ## Existing immutable research objects
 The existing `research.delta_candles`, `research.delta_candles_provisional`,
 `research.amt_30m_features`, and `amt_engine` objects are outside the scope of
@@ -124,3 +126,12 @@ a source-branch amt_research_owner PostgreSQL URL, plus the existing
 V17_SOURCE_READONLY_DATABASE_URL. It must be dispatched during a weekday
 15:31 or 15:46 IST slot; weekend/off-session runs are intentionally not used
 to create a falsely fresh snapshot.
+
+
+## PR #120 — approved V2 source endpoint identity
+
+The V2 shadow logger source connection is pinned to source branch `br-lingering-grass-ao07mgrx` and database `amt_research`. Its only accepted source URL hostnames are the explicit direct endpoint `ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech` and pooler endpoint `ep-sparkling-queen-aoqgp0mw-pooler.c-2.ap-southeast-1.aws.neon.tech`. Both retain the existing `amt_dashboard_ro` connected-role/session-role checks and transaction read-only setting. The production writer remains pinned to `br-snowy-water-aog0ilqw`; the target profile read remains separately pinned to that branch and its read-only identity.
+
+Canonical branch placement: source branch contains `research.delta_candles` (PRICE/OI distinguished by `series_type`) and `options_oi.btc_chain_snapshots` / `options_oi.xaut_chain_snapshots`. The production branch contains `amt_engine_v17.session_profiles` and `amt_engine_v20.shadow_state` (plus the V2 event/trade ledgers). Do not assume the source candle relation is mirrored to production.
+
+No schema, migration, Supabase, or collector data changes are part of the endpoint allowlist fix.
