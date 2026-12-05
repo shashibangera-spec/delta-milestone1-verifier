@@ -263,10 +263,11 @@ def collect(database_url=None, snapshot_at=None):
                     )
                     cur.execute(
                         """INSERT INTO options_oi.nifty_collection_runs
-                           (scheduled_at,snapshot_ts,http_status,rows_captured,attempt_count,
-                            success,spot_price,error_message)
-                           VALUES (%s,%s,%s,%s,%s,true,%s,NULL)""",
-                        (snapshot_ts, snapshot_ts, status_sink["http_status"], len(rows),
+                           (scheduled_at,snapshot_ts,http_status,http_status_history,
+                            rows_captured,attempt_count,success,spot_price,error_message)
+                           VALUES (%s,%s,%s,%s,%s,%s,true,%s,NULL)""",
+                        (snapshot_ts, snapshot_ts, status_sink["http_status"],
+                         Jsonb(status_sink["http_statuses"]), len(rows),
                          status_sink["attempts"], spot),
                     )
             return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot,
@@ -280,6 +281,7 @@ def collect(database_url=None, snapshot_at=None):
         _record_telemetry(
             url, scheduled_at=snapshot_ts, snapshot_ts=None,
             http_status=getattr(exc, "status_code", status_sink["http_status"]),
+            http_status_history=status_sink["http_statuses"],
             rows_captured=len(rows), attempt_count=status_sink["attempts"],
             success=False, spot_price=spot,
             error_message=f"{type(exc).__name__}: {exc}",
