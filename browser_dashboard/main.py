@@ -1466,6 +1466,19 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=N
     else:
         skew_label = ("25Δ Call IV Premium" if skew > 0 else "25Δ Put IV Premium" if skew < 0 else
                       "Neutral 25Δ Skew")
+
+    def top_walls(gex_by_strike, side):
+        oi_key = "call_oi_btc" if side == "call" else "put_oi_btc"
+        change_key = "call_change_btc" if side == "call" else "put_change_btc"
+        walls = []
+        for strike, exposure in sorted(gex_by_strike.items(), key=lambda item: (-item[1], item[0]))[:2]:
+            item = by_strike[strike]
+            change = item[change_key]
+            walls.append({"strike_price": strike, "gex": exposure, "oi_btc": item[oi_key],
+                          "change_in_oi_30m": change,
+                          "status": "UNAVAILABLE" if change is None else ("HOLDING" if change >= 0 else "REDUCING")})
+        return walls
+
     return {
         "status": "READY", "expiry_code": expiry_code, "spot_price": spot,
         "max_pain": max_pain, "max_pain_label": "Expiry Reference / OI-Derived Estimate",
