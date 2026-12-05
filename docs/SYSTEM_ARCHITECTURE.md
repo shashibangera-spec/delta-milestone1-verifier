@@ -142,10 +142,9 @@ The backup is a bounded rolling mirror, not a permanent historical archive. It w
 
 ## 9. Migrations, CI and rollout
 
-Manual migrations included in this PR:
+Neon migrations included in this PR and applied manually before enabling the relevant services:
 
 - migrations/20261205_playbook_v20_shadow.sql → amt_research on br-snowy-water-aog0ilqw.
 - migrations/20261205_nifty_collection_telemetry.sql → amt_research on br-lingering-grass-ao07mgrx.
-- migrations/20261205_supabase_neon_backup.sql → btc-live-db Supabase project.
 
-CI must pass before merge. After migrations and merge, verify the SHADOW_V2_0 logger workflow, the dashboard Railway service and the continuous collector Railway service. The NIFTY HTTP 200 + persisted-row smoke test should be performed during the next NSE weekday session; do not create a false “live” snapshot during a weekend/off-session period.
+The Supabase migration migrations/20261205_supabase_neon_backup.sql is applied idempotently by the daily backup workflow before each copy. CI must pass before merge. After Neon migrations and merge, verify the SHADOW_V2_0 logger workflow, the dashboard Railway service and the continuous collector Railway service. The NIFTY HTTP 200 + persisted-row smoke test should be performed during the next NSE weekday session; do not create a false “live” snapshot during a weekend/off-session period.
