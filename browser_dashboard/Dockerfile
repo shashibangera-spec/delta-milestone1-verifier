@@ -10,6 +10,7 @@ COPY browser_dashboard/__init__.py ./browser_dashboard/__init__.py
 COPY browser_dashboard/auction_context.py ./browser_dashboard/auction_context.py
 COPY amt_engine/__init__.py ./amt_engine/__init__.py
 COPY amt_engine/playbook_v13.py ./amt_engine/playbook_v13.py
+COPY amt_engine/playbook_v20.py ./amt_engine/playbook_v20.py
 COPY amt_engine/nifty_v17.py ./amt_engine/nifty_v17.py
 EXPOSE 8080
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]
