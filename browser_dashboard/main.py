@@ -1001,9 +1001,10 @@ def load_xaut_overview():
           AND series_type='PRICE' AND symbol='XAUTUSD'
           AND candle_time >= %s ORDER BY candle_time""",(today-timedelta(days=3),))
         prices=[dict(r) for r in cur.fetchall()]
-        cur.execute("""SELECT candle_time,close_value FROM research.delta_candles
+        cur.execute("""SELECT candle_time,open_value,close_value FROM research.delta_candles
           WHERE source='delta_india' AND resolution='30m' AND series_type='OI'
-          AND symbol='OI:XAUTUSD' ORDER BY candle_time DESC LIMIT 2""")
+          AND symbol='OI:XAUTUSD' AND candle_time >= %s AND candle_time + interval '30 minutes' <= %s
+          ORDER BY candle_time""",(today,now))
         oi=cur.fetchall()
     prior=_xaut_profile(prices,today-timedelta(days=1),today)
     developing=_xaut_profile(prices,today,now+timedelta(minutes=30))
@@ -1011,6 +1012,14 @@ def load_xaut_overview():
     cmp=float(latest["close_value"]) if latest and latest["close_value"] is not None else None
     ladder=_build_value_ladder_model("XAUTUSD",cmp,prior,developing,developing["candles"],plot_height=320)
     ladder["atr20"]=_calculate_atr20(prices,cmp,30,now)
+    xaut_slope=_market_slope_context(prices)
+    xaut_oi_flow=_futures_oi_flow(oi)
+    current_rows=[r for r in prices if today <= r["candle_time"] < now and r["candle_time"]+timedelta(minutes=30)<=now]
+    previous_rows=[r for r in prices if today-timedelta(days=1)<=r["candle_time"]<today and r["candle_time"]+timedelta(minutes=30)<=now]
+    current_range={"high":max((float(r["high_value"]) for r in current_rows if r["high_value"] is not None),default=None),
+                   "low":min((float(r["low_value"]) for r in current_rows if r["low_value"] is not None),default=None)}
+    prior_range={"high":max((float(r["high_value"]) for r in previous_rows if r["high_value"] is not None),default=None),
+                 "low":min((float(r["low_value"]) for r in previous_rows if r["low_value"] is not None),default=None)}
     windows=[("Prior US Overnight",today-timedelta(hours=4),today),
              ("Asia",today,today+timedelta(hours=8)),
              ("Europe",today+timedelta(hours=8),today+timedelta(hours=13,minutes=30)),
@@ -1031,12 +1040,14 @@ def load_xaut_overview():
           "value_step":value_step})
         if now>=end and all(profile.get(key) is not None for key in ("val","poc","vah")):
             previous_completed_profile=profile
+    latest_step=progression[-1].get("value_step") if progression else None
     return _json({"value_ladder":ladder,"latest_price":None if latest is None else {
       "close":cmp,"timestamp":latest["candle_time"]},"prior":prior,"developing":developing,
-      "subsession_value_progression":progression,
-      "futures_oi":{"latest":oi[0]["close_value"] if oi else None,
-                    "previous":oi[1]["close_value"] if len(oi)>1 else None,
-                    "delta":(float(oi[0]["close_value"])-float(oi[1]["close_value"])) if len(oi)>1 and oi[0]["close_value"] is not None and oi[1]["close_value"] is not None else None},
+      "current_range":current_range,"prior_range":prior_range,
+      "subsession_value_progression":progression,"subsession_value_step":latest_step,
+      "slope_context":xaut_slope,"futures_oi_flow":xaut_oi_flow,
+      "futures_oi":{"latest":xaut_oi_flow.get("latest"),"previous":xaut_oi_flow.get("previous"),
+                    "delta":xaut_oi_flow.get("delta_30m"),"delta_session":xaut_oi_flow.get("delta_session")},
       "as_of_utc":now,"row_size":5,"value_area_percent":70})
 
 def _xaut_largest_oi(strikes, side):
