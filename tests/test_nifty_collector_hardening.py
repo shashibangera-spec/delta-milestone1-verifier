@@ -53,8 +53,7 @@ def test_chain_automatically_falls_back_from_v3_to_indices(monkeypatch):
         }
     }
     session = FakeSession([
-        FakeResponse(403), FakeResponse(403),
-        FakeResponse(200, payload),
+        FakeResponse(403), FakeResponse(200, payload),
     ])
     sink = {"http_status": None, "attempts": 0}
 
@@ -62,19 +61,15 @@ def test_chain_automatically_falls_back_from_v3_to_indices(monkeypatch):
 
     assert spot == 24100
     assert len(rows) == 1
-    assert len(session.calls) == 3
+    assert len(session.calls) == 2
     assert session.calls[0][0].endswith("/api/option-chain-v3")
-    assert session.calls[1][0].endswith("/api/option-chain-v3")
-    assert session.calls[2][0].endswith("/api/option-chain-indices")
-    assert sink["http_status"] == 200
+    assert session.calls[1][0].endswith("/api/option-chain-indices")
+    assert sink == {"http_status": 200, "attempts": 2}
 
 
 def test_chain_fallback_error_reports_both_endpoints(monkeypatch):
     monkeypatch.setattr(collector.sleep_time, "sleep", lambda _: None)
-    session = FakeSession([
-        FakeResponse(404), FakeResponse(404),
-        FakeResponse(403), FakeResponse(403),
-    ])
+    session = FakeSession([FakeResponse(404), FakeResponse(403)])
     with pytest.raises(RuntimeError, match="Both NSE option-chain endpoints failed"):
         collector.fetch_chain(session, "07-Dec-2026")
 
