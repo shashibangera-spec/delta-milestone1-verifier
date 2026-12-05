@@ -294,7 +294,8 @@ class NiftyCollectionSchedulerTests(unittest.TestCase):
         source = inspect.getsource(collect_nifty_options.collect)
         self.assertIn("def collect(database_url=None, snapshot_at=None)", source)
         self.assertIn("rows.append((", source)
-        self.assertIn("snapshot_ts, expiry, strike, side", source)
+        self.assertIn("snapshot_ts = snapshot_at or now", source)
+        self.assertIn('row["snapshot_ts"], row["expiry_date"], row["strike_price"],', source)
         self.assertIn("ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type)", source)
 
 
