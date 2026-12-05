@@ -1603,12 +1603,25 @@ def load_options_oi_context():
                 "strike_context": empty_context, "strike_chart_svg": _render_open_interest_by_strike_chart(empty_context),
                 "strike_chart_baseline": "session_open"}
     model = build_options_context(current, {k: grouped[k] for k in ("30m", "1h", "session_open")})
-    strike_context = _build_options_strike_context(current, current[0]["spot_price"], current[0]["snapshot_ts"])
+    strike_context = _build_options_strike_context(
+        current, current[0]["spot_price"], current[0]["snapshot_ts"], grouped["30m"]
+    )
+    active_expiries = sorted({row["expiry_ts"] for row in current if row.get("expiry_ts") is not None})
+    expiry_metrics = []
+    for expiry_rank, expiry_ts in enumerate(active_expiries[:2], start=1):
+        expiry_rows = [row for row in current if row.get("expiry_ts") == expiry_ts]
+        expiry_context = _build_options_strike_context(
+            expiry_rows, current[0]["spot_price"], current[0]["snapshot_ts"], grouped["30m"]
+        )
+        expiry_metrics.append({"expiry_rank": expiry_rank, "expiry_ts": expiry_ts,
+                               "expiry_date": expiry_rows[0].get("expiry_date") if expiry_rows else None,
+                               **expiry_context})
     oi_change_context = _build_significant_strike_oi_changes(
         current, {"30m": grouped["30m"], "session_open": grouped["session_open"]}
     )
     return _json({"status": "READY", **model, "snapshot_times": timestamps,
                   "spot_price": current[0]["spot_price"], "strike_context": strike_context,
+                  "expiry_metrics": expiry_metrics,
                   "strike_chart_baseline": oi_change_context["baseline"],
                   "strike_chart_svg": _render_open_interest_by_strike_chart(
                       strike_context, oi_change_context["changes"], oi_change_context["baseline"]
