@@ -98,3 +98,23 @@ Apply `migrations/20261130_xaut_options_oi.sql` manually to database `amt_resear
 The XAUT options collector is separate from the BTC options collector and Options-Gamma path. It samples the two nearest active expiries, ATM ±10 strikes, and uses the 16:00 UTC settlement convention and 0.001 XAUT contract value. The dashboard reads this table through the existing read-only source connection. The XAUT candle path writes paired `XAUTUSD` / `OI:XAUTUSD` rows to the existing `research.delta_candles` table with a seven-day idempotent backfill; it does not participate in BTC historical integrity checks.
 
 Rollback is manual and requires separate approval. Revoke SELECT and drop only `options_oi.xaut_chain_snapshots`; do not drop the shared `options_oi` schema or any BTC/NIFTY objects.
+
+## SHADOW_V2_0 — isolated multi-asset shadow ledger
+
+Apply migrations/20261205_playbook_v20_shadow.sql manually to amt_research on Playbook branch br-snowy-water-aog0ilqw. The migration creates only amt_engine_v20.shadow_state, shadow_trades, and shadow_events. V1.4 tables and historical rows are not modified. amt_v17_writer_login receives INSERT/UPDATE access to the v2 shadow objects; amt_dashboard_ro receives SELECT only. Database constraints enforce $0 real capital, SHADOW_ONLY mode, and one open position per asset.
+
+The v2 logger reads completed 30m PRICE/OI candles and option snapshots from br-lingering-grass-ao07mgrx, and canonical BTC V1.7 profiles from br-snowy-water-aog0ilqw. The source and profile connections use amt_dashboard_ro and are transaction read-only. The only writes are the three new amt_engine_v20 tables on the Playbook branch. The v1.4 workflow is manual-only; v2 runs at :07/:37 UTC.
+
+BTC Candidate B+ uses continuous 1-DTE 25Δ RR25; the wall confirmation rank is 1 normally and 2 during 10:00–12:00 UTC. Regime A requires flat slope, a trap reclaim, a non-reducing relevant wall, and RR25 greater than -10 for LONG / less than +10 for SHORT. Regime B is the 24/7 trend breakout/failed retest with aligned slope, value step, expanding Futures OI, and RR25 thresholds. Regime C is the post-washout reversal: 2-bar Futures OI contraction at least 10%, 0-DTE ATM IV above 115% and contracting, and the first reversal close; stop is beyond the flush extreme by one ATR, target is developing dVAL/dVAH or 2R, and max hold is six bars.
+
+XAUT Candidate A uses 0-DTE primary options, a flat-slope prior-value rejection/reclaim, non-reducing relevant option wall, and the directional Futures OI alignment (OI contracting for LONG, expanding for SHORT). XAUT profiles are reconstructed from 48 completed UTC-day 30m bars, $1 TPO rows, and 70% value area; they are explicitly non-V1.7. Both assets use 30m EMA19 and Wilder ATR20. The fee model charges the 0.118% round-trip taker rate across actual entry and exit notionals plus 18% GST in R.
+
+## NIFTY telemetry and synthetic Black-76 columns
+
+Apply migrations/20261205_nifty_collection_telemetry.sql manually to amt_research on source branch br-lingering-grass-ao07mgrx. It adds only the NIFTY collection-run telemetry table and NIFTY-only synthetic forward/Greek columns to options_oi.nifty_chain_snapshots. The collector records scheduled time, snapshot time, HTTP status, rows captured, attempt count, success, spot and error text. amt_research_owner can write; the existing amt_dashboard_ro can read. No BTC/XAUT or Supabase V1.0 table is altered.
+
+Synthetic Greeks use Black-76 with an indicative zero-carry parity forward F = K + CE_LTP - PE_LTP, requiring at least three matched CE/PE strikes and rejecting parity estimates more than 5% from spot. The median forward, MAD, matched-pair count, discount factor 1.0, time-to-expiry, signed delta, positive gamma and method label are stored per row. This is a synthetic estimate, not a quoted NSE futures forward. NIFTY 25Δ RR is interpolated only when both call and put delta sets bracket 0.25.
+
+## Supabase rolling backup
+
+Apply migrations/20261205_supabase_neon_backup.sql to the btc-live-db Supabase project. It creates a private neon_backup schema with records and backup_runs only; no public V1.0 table is modified. The daily 00:15 UTC workflow reads the last 48 hours from the collector and Playbook branches using branch-pinned amt_dashboard_ro URLs, then upserts full source-row JSON into the private schema using source branch/table and primary-key identity. It removes mirror rows older than 48 hours after a successful copy, keeping the backup bounded. Required GitHub secret: SUPABASE_DB_URL (direct Postgres connection to the postgres database of project kjbspazuvqrflysgihor).
