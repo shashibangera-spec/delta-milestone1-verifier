@@ -164,6 +164,14 @@ def _one_expiry_context(selected, spot, baselines):
     ]
     call_wall = max(calls, key=lambda x: (x[1], -x[0]))[0] if calls else None
     put_wall = max(puts, key=lambda x: (x[1], x[0]))[0] if puts else None
+    otm_calls = sorted((r for r in selected if str(r.get("option_type", "")).upper() == "CE"
+        and (_number(r.get("strike_price")) or 0) > spot and _number(r.get("implied_volatility")) is not None),
+        key=lambda r: _number(r["strike_price"]))[:10]
+    otm_puts = sorted((r for r in selected if str(r.get("option_type", "")).upper() == "PE"
+        and (_number(r.get("strike_price")) or 0) < spot and _number(r.get("implied_volatility")) is not None),
+        key=lambda r: _number(r["strike_price"]), reverse=True)[:10]
+    otm_call_iv = sum(_number(r["implied_volatility"]) for r in otm_calls) / len(otm_calls) if otm_calls else None
+    otm_put_iv = sum(_number(r["implied_volatility"]) for r in otm_puts) / len(otm_puts) if otm_puts else None
     return {
         "max_pain": min(strikes, key=lambda k: (payouts[k], k)),
         "max_pain_label": "Expiry Reference / OI-Derived Estimate",
@@ -175,6 +183,9 @@ def _one_expiry_context(selected, spot, baselines):
         "rr25": call_25 - put_25 if call_25 is not None and put_25 is not None else None,
         "rr25_status": "READY" if call_25 is not None and put_25 is not None else "UNAVAILABLE — 25Δ not bracketed",
         "atm_iv": sum(atm_ivs) / len(atm_ivs) if atm_ivs else None,
+        "otm_call_iv_avg": otm_call_iv, "otm_put_iv_avg": otm_put_iv,
+        "otm_iv_skew": otm_call_iv - otm_put_iv if otm_call_iv is not None and otm_put_iv is not None else None,
+        "otm_call_iv_count": len(otm_calls), "otm_put_iv_count": len(otm_puts),
         "call_gex_walls": _wall_rows(by, "CE"),
         "put_gex_walls": _wall_rows(by, "PE"),
         "strikes": [{"strike_price": k, **v} for k, v in sorted(by.items())],
@@ -249,6 +260,9 @@ def build_nifty_context(rows, spot_price, snapshot_ts, baselines=None):
         "rr25": front["rr25"],
         "rr25_status": front["rr25_status"],
         "atm_iv": front["atm_iv"],
+        "otm_call_iv_avg": front["otm_call_iv_avg"], "otm_put_iv_avg": front["otm_put_iv_avg"],
+        "otm_iv_skew": front["otm_iv_skew"],
+        "otm_call_iv_count": front["otm_call_iv_count"], "otm_put_iv_count": front["otm_put_iv_count"],
         "call_gex_walls": front["call_gex_walls"],
         "put_gex_walls": front["put_gex_walls"],
     }
