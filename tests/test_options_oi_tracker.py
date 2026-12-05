@@ -20,10 +20,10 @@ def test_symbol_parsing_and_settlement_timestamp():
     assert parsed["expiry_ts"] == datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
 
 
-def test_nearest_two_expiries_atm_plus_minus_six_dynamic_cap():
+def test_nearest_two_expiries_atm_plus_minus_ten_dynamic_cap():
     rows, product_id = [], 1
     for expiry in ("291126", "301126", "011226"):
-        for strike in range(55000, 70000, 500):
+        for strike in range(50000, 75000, 500):
             for prefix, kind in (("C", "call_options"), ("P", "put_options")):
                 rows.append(ticker(f"{prefix}-BTC-{strike}-{expiry}", product_id, kind, strike))
                 product_id += 1
