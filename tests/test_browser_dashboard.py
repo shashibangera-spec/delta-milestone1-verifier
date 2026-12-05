@@ -339,7 +339,7 @@ def test_btc_prior_structure_status_has_dedicated_nifty_style_pill_renderer():
 
     assert 'id="btc-prior-structure-status"' in HTML
     assert 'id="nifty-prior-structure-status"' in HTML
-    assert "btcStatusNode.textContent=statusText" in HTML
+    assert "setText('btc-prior-structure-status',statusText)" in HTML
     assert "btcStatusNode.className='sub structure-status '" in HTML
     assert "liveNode.innerHTML=" not in HTML
 
@@ -1212,7 +1212,7 @@ def test_rendered_dashboard_inline_script_passes_node_syntax_check():
     assert result.returncode == 0, result.stderr
     assert "fetch('/api/overview'" in script
     assert "formatExpirySkew(frontExpirySkew)" in script
-    assert "formatExpirySkew(nextExpirySkew)" in script
+    assert "formatExpirySkew(data.next_expiry_skew||nextExpirySkew)" in script
     assert script.rstrip().endswith("});")
 
 
@@ -1545,6 +1545,7 @@ def test_next_expiry_skew_is_explicitly_exposed_for_btc_and_xaut_options_payload
 
     btc_source = inspect.getsource(main.load_options_oi_context)
     xaut_source = inspect.getsource(main.load_xaut_options_context)
+    HTML = main.HTML
     assert '"next_expiry_skew": next((row for row in expiry_metrics if row.get("expiry_rank") == 2), None)' in btc_source
     assert '"next_expiry_skew":expiries[1] if len(expiries)>1 else None' in xaut_source
     assert "data.next_expiry_skew||nextExpirySkew" in HTML
