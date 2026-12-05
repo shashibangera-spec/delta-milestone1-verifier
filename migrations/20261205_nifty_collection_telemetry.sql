@@ -19,3 +19,12 @@ CREATE INDEX IF NOT EXISTS nifty_collection_runs_scheduled_idx
 GRANT INSERT, SELECT ON TABLE options_oi.nifty_collection_runs TO amt_research_owner;
 GRANT USAGE, SELECT ON SEQUENCE options_oi.nifty_collection_runs_collection_run_id_seq TO amt_research_owner;
 GRANT SELECT ON TABLE options_oi.nifty_collection_runs TO amt_dashboard_ro;
+
+-- NIFTY-only synthetic Black-76 fields; existing BTC/XAUT and Supabase V1 tables are untouched.
+ALTER TABLE options_oi.nifty_chain_snapshots
+    ADD COLUMN IF NOT EXISTS synthetic_forward NUMERIC NULL,
+    ADD COLUMN IF NOT EXISTS synthetic_delta NUMERIC NULL,
+    ADD COLUMN IF NOT EXISTS synthetic_gamma NUMERIC NULL,
+    ADD COLUMN IF NOT EXISTS discount_factor NUMERIC NULL,
+    ADD COLUMN IF NOT EXISTS time_to_expiry_years NUMERIC NULL,
+    ADD COLUMN IF NOT EXISTS greeks_method TEXT NULL;
