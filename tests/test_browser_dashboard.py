@@ -746,7 +746,7 @@ def test_strike_oi_changes_are_displayed_only_as_chart_bar_tip_badges():
     from browser_dashboard.main import HTML
 
     assert 'id="options-oi-strike-chart"' in HTML
-    assert 'Badges show |Δ OI| ≥15.0 BTC vs ' in HTML
+    assert 'Badges show |Δ OI| ≥1.0 BTC vs ' in HTML
     assert 'STRIKE OI CHANGES VS ~30M BASELINE' not in HTML
     assert 'options-oi-events' not in HTML
     assert 'tableEvents' not in HTML
