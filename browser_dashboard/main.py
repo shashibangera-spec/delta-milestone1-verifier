@@ -1209,6 +1209,7 @@ def load_xaut_options_context():
           "largest_put_strike":largest_put_strike,"largest_put_oi":largest_put_oi,**skew})
     front=expiries[0] if expiries else {}
     return _json({"status":"READY","snapshot_ts":snapshot,"spot_price":spot,"expiries":expiries[:2],
+      "next_expiry_skew":expiries[1] if len(expiries)>1 else None,
       "strikes":[{"expiry_date":r["expiry_date"],**v} for r in current
         for v in []] if False else [
           {"expiry_date":g["expiry_date"],**v}
@@ -1608,7 +1609,7 @@ def _render_open_interest_by_strike_chart(context, oi_changes=None, baseline_lab
     svg.append('<line class="oi-cmp-line" x1="18" y1="{:.2f}" x2="982" y2="{:.2f}"/>'.format(cmp_y, cmp_y))
     svg.append('<rect class="oi-cmp-tag" x="850" y="{:.2f}" width="132" height="22" rx="5"/>'.format(cmp_y-12))
     svg.append('<text class="oi-cmp-text" x="916" y="{:.2f}" text-anchor="middle">CMP {}</text>'.format(cmp_y+4, html.escape("$" + "{:,.0f}".format(spot))))
-    subtitle = "SIGNIFICANT Δ OI BADGES · ≥15 BTC VS " + ("~30m BASELINE" if baseline_label == "~30m" else "SESSION_OPEN FALLBACK")
+    subtitle = "SIGNIFICANT Δ OI BADGES · ≥1.0 BTC VS " + ("~30m BASELINE" if baseline_label == "~30m" else "SESSION_OPEN FALLBACK")
     svg.append('<text class="oi-axis-label" x="500" y="18" text-anchor="middle">' + html.escape(subtitle) + '</text>')
     svg.append('<text class="oi-axis-label" x="500" y="34" text-anchor="middle">PUT OI ← · CALL OI →</text></svg>')
     return ''.join(svg)
@@ -1677,6 +1678,7 @@ def load_options_oi_context():
     return _json({"status": "READY", **model, "snapshot_times": timestamps,
                   "spot_price": current[0]["spot_price"], "strike_context": strike_context,
                   "expiry_metrics": expiry_metrics,
+                  "next_expiry_skew": next((row for row in expiry_metrics if row.get("expiry_rank") == 2), None),
                   "strike_chart_baseline": oi_change_context["baseline"],
                   "strike_chart_svg": _render_open_interest_by_strike_chart(
                       strike_context, oi_change_context["changes"], oi_change_context["baseline"]
@@ -2037,6 +2039,7 @@ let activeMarket='btc';
 let latestBtcOverview=null,latestBtcOptions=null;
 let latestXautOverview=null,latestXautOptions=null;
 let latestNiftyOverview=null,latestNiftyOptions=null;
+function setText(id,val){const el=document.getElementById(id);if(el)el.textContent=val;}
 
 function renderConfluence(market,overview,options){
  if(!overview)return;
@@ -2089,8 +2092,8 @@ function selectMarket(market){
  document.getElementById('tab-btc').classList.toggle('active',market==='btc');
  document.getElementById('tab-nifty').classList.toggle('active',market==='nifty');
  document.getElementById('tab-xaut').classList.toggle('active',market==='xaut');
- if(market==='xaut')refreshXaut().catch(e=>{document.getElementById('xaut-options-status').textContent='XAUT data unavailable: '+e.message});
- if(market==='nifty')refreshNifty().catch(e=>{document.getElementById('nifty-developing-status').textContent='Nifty data unavailable: '+e.message});
+ if(market==='xaut')refreshXaut().catch(e=>{setText('xaut-options-status','XAUT data unavailable: '+e.message}));
+ if(market==='nifty')refreshNifty().catch(e=>{setText('nifty-developing-status','Nifty data unavailable: '+e.message}));
 }
 function expirySummaryHtml(title,expiry,callOi,putOi,ratio,callWall,putWall,unavailable=false,spot=null,notionalMultiplier=1){
  const value=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
@@ -2159,19 +2162,19 @@ async function refreshNiftyOptionsSafe(){refreshNiftyOptions();}
 async function refreshNifty(){
  refreshNiftyOptionsSafe();
  const r=await fetch('/api/nifty-overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json(),p=d.prior||{},v=d.developing||{},cr=d.current_range||{},pr=d.prior_range||{},px=d.latest_price||{}; renderValueLadder('nifty',d.value_ladder);
- document.getElementById('nifty-price').textContent=fmt(px.close);
- document.getElementById('nifty-price-time').textContent=px.timestamp?(px.source_label||'Spot')+' · '+new Date(px.timestamp).toISOString().slice(0,16)+' UTC':'No current spot available';
- document.getElementById('nifty-session-date').textContent=p.session_date?'Session '+p.session_date:'No persisted completed session';
- document.getElementById('nifty-close-location').textContent=p.close_location||'—';
- document.getElementById('nifty-migration').textContent=p.value_migration||'—';
- document.getElementById('nifty-range-structure').textContent=p.range_structure||'—';
- document.getElementById('nifty-current-high').textContent=fmt(cr.high);document.getElementById('nifty-current-low').textContent=fmt(cr.low);
- document.getElementById('nifty-prior-range').textContent=pr.high===undefined?'—':fmt(pr.low)+' – '+fmt(pr.high);
- document.getElementById('nifty-range-status').textContent=cr.high===undefined?'Current completed-candle range unavailable.':'Current completed-candle range '+fmt(cr.low)+' – '+fmt(cr.high)+(pr.high===undefined?'':' vs prior '+fmt(pr.low)+' – '+fmt(pr.high));
+ const d=await r.json(),p=d.prior||{},v=d.developing||{},cr=d.current_range||{},pr=d.prior_range||{},px=d.latest_price||{};latestNiftyOverview=d;renderConfluence('nifty',latestNiftyOverview,latestNiftyOptions); renderValueLadder('nifty',d.value_ladder);
+ setText('nifty-price',fmt(px.close));
+ setText('nifty-price-time',px.timestamp?(px.source_label||'Spot')+' · '+new Date(px.timestamp).toISOString().slice(0,16)+' UTC':'No current spot available');
+ setText('nifty-session-date',p.session_date?'Session '+p.session_date:'No persisted completed session');
+ setText('nifty-close-location',p.close_location||'—');
+ setText('nifty-migration',p.value_migration||'—');
+ setText('nifty-range-structure',p.range_structure||'—');
+ setText('nifty-current-high',fmt(cr.high));setText('nifty-current-low',fmt(cr.low));
+ setText('nifty-prior-range',pr.high===undefined?'—':fmt(pr.low)+' – '+fmt(pr.high));
+ setText('nifty-range-status',cr.high===undefined?'Current completed-candle range unavailable.':'Current completed-candle range '+fmt(cr.low)+' – '+fmt(cr.high)+(pr.high===undefined?'':' vs prior '+fmt(pr.low)+' – '+fmt(pr.high)));
  const ns=d.live_intraday_swing||{},nps=ns.prior_structure_status||{},ni=nps.inflection||{};
- document.getElementById('nifty-range-classification').textContent='LIVE RANGE STRUCTURE · '+(ns.label||'Unavailable');
- document.getElementById('nifty-prior-structure-status').textContent=(nps.label||'PRIOR STRUCTURE UNAVAILABLE')+(ni.price_name?' · '+ni.price_name+' '+fmt(ni.price)+' · '+ni.value_name+' '+fmt(ni.value):'');
+ setText('nifty-range-classification','LIVE RANGE STRUCTURE · '+(ns.label||'Unavailable'));
+ setText('nifty-prior-structure-status',(nps.label||'PRIOR STRUCTURE UNAVAILABLE')+(ni.price_name?' · '+ni.price_name+' '+fmt(ni.price)+' · '+ni.value_name+' '+fmt(ni.value):''));
  document.getElementById('nifty-prior-structure-status').className='sub structure-status '+(nps.status==='BROKEN'?'red':nps.status==='INTACT'?'green':'amber');
  const progression=d.intraday_value_progression||[];
  document.getElementById('nifty-intraday-value-progression').innerHTML=progression.map(s=>
@@ -2208,9 +2211,12 @@ async function refreshXautOptions(){
   const skewLabel='IV Skew · '+(m.iv_skew_label||'Unavailable');
   const skewValue=m.iv_skew==null?'N/A':(m.iv_skew>0?'+':'')+n(m.iv_skew)+' vol pts';
   const skewCard='<div class="options-kpi"><small>'+escHtml(skewLabel)+'</small><strong>'+escHtml(skewValue)+'</strong><small class="sub">'+escHtml(m.iv_skew_subtitle||'')+'</small></div>';
+  const nextSkew=d.next_expiry_skew||next;
+  const nextSkewValue=nextSkew.iv_skew==null?'N/A':(nextSkew.iv_skew>0?'+':'')+n(nextSkew.iv_skew)+' vol pts';
+  const nextSkewCard=card('1-DTE · Next Expiry · 25Δ IV Skew',nextSkewValue);
   document.getElementById('xaut-options-kpis').innerHTML=
    card('Window Max Pain',n(m.max_pain))+card('OI PCR · Window',n(m.pcr))+card('Call GEX Wall · Window',n(m.call_gex_wall))+
-   card('Put GEX Wall · Window',n(m.put_gex_wall))+skewCard;
+   card('Put GEX Wall · Window',n(m.put_gex_wall))+skewCard+nextSkewCard;
   const rows=(d.strikes||[]).filter(x=>String(x.expiry_date)===String(m.expiry_date)).sort((a,b)=>b.strike_price-a.strike_price);
   if(!rows.length){document.getElementById('xaut-options-chart').innerHTML='<div class="oi-chart-empty">No active expiry strike rows</div>';return;}
   const max=Math.max(1,...rows.flatMap(x=>[x.call_oi,x.put_oi].map(v=>Number(v)||0)));
@@ -2231,14 +2237,15 @@ async function refreshXautOptions(){
 async function refreshXaut(){
  refreshXautOptions();
  const r=await fetch('/api/xaut-overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();renderValueLadder('xaut',d.value_ladder);
+ const d=await r.json();latestXautOverview=d;renderConfluence('xaut',latestXautOverview,latestXautOptions);renderValueLadder('xaut',d.value_ladder);
  const p=d.latest_price||{},oi=d.futures_oi||{};
- document.getElementById('xaut-price').textContent=fmt(p.close);
- document.getElementById('xaut-price-time').textContent=p.timestamp?'Candle '+new Date(p.timestamp).toISOString().slice(0,16)+' UTC':'No XAUT candle';
- document.getElementById('xaut-oi').textContent=fmt(oi.latest);
- document.getElementById('xaut-oi-delta').textContent=oi.delta===null?'Δ unavailable':'Δ '+fmt(oi.delta);
+ setText('xaut-price',fmt(p.close));
+ setText('xaut-price-time',p.timestamp?'Candle '+new Date(p.timestamp).toISOString().slice(0,16)+' UTC':'No XAUT candle');
+ setText('xaut-oi',fmt(oi.latest));
+ setText('xaut-oi-delta',oi.delta===null?'Δ unavailable':'Δ '+fmt(oi.delta));
  const rows=d.subsession_value_progression||[];
- document.getElementById('xaut-subsession-progression').innerHTML=rows.map(s=>'<tr><td>'+escHtml(s.session)+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+escHtml(s.value_step)+'</td></tr>').join('')||'<tr><td colspan="10">No completed XAUT candles available</td></tr>';
+ const progressionNode=document.getElementById('xaut-subsession-progression');
+ if(progressionNode)progressionNode.innerHTML=rows.map(s=>'<tr><td>'+escHtml(s.session)+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+escHtml(s.value_step)+'</td></tr>').join('')||'<tr><td colspan="10">No completed XAUT candles available</td></tr>';
 }
 
 function escHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
@@ -2361,14 +2368,14 @@ async function refreshOptionsOi(){
    kpiValue('Call GEX Wall',usd(strikeContext.call_gex_wall))+
    kpiValue('Put GEX Wall',usd(strikeContext.put_gex_wall))+
    kpiValue('0-DTE · Front Expiry · 25Δ IV Skew',formatExpirySkew(frontExpirySkew))+
-   kpiValue('1-DTE · Next Expiry · 25Δ IV Skew',formatExpirySkew(nextExpirySkew));
+   kpiValue('1-DTE · Next Expiry · 25Δ IV Skew',formatExpirySkew(data.next_expiry_skew||nextExpirySkew));
   document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
    '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
   observeOiChart(document.getElementById('options-oi-strike-chart'));
   const chartBaseline=data.strike_chart_baseline||'session_open';
-  document.getElementById('options-oi-chart-subtitle').textContent=
+  setText('options-oi-chart-subtitle',
    'Front expiry · Call OI (green) / Put OI (red) · Badges show |Δ OI| ≥1.0 BTC vs '+
-   (chartBaseline==='~30m'?'~30m baseline':'session_open fallback')+' · Dashed yellow line = snapshot CMP';
+   (chartBaseline==='~30m'?'~30m baseline':'session_open fallback')+' · Dashed yellow line = snapshot CMP');
   status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
    ' · ~30m '+(times['30m']?'available':'unavailable')+' · ~1h '+(times['1h']?'available':'unavailable')+
    ' · Session Open '+(times.session_open?'available':'unavailable')+' · Spot '+fmt(data.spot_price);
@@ -2431,26 +2438,26 @@ async function refreshGammaBlast(){
 }
 async function refresh(){
  const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();refreshOptionsOi();refreshGammaBlast();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
+ const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);refreshOptionsOi();refreshGammaBlast();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
  renderValueLadder('btc',d.value_ladder);
- document.getElementById('asof').textContent='UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19);
- const px=l.price||{};document.getElementById('price').textContent=fmt(px.close_value);
- document.getElementById('price-time').textContent=px.candle_time?'Candle '+new Date(px.candle_time).toISOString().slice(0,16)+' UTC':'No live candle';
+ setText('asof','UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19));
+ const px=l.price||{};setText('price',fmt(px.close_value));
+ setText('price-time',px.candle_time?'Candle '+new Date(px.candle_time).toISOString().slice(0,16)+' UTC':'No live candle');
  const dis=document.getElementById('discovery');dis.textContent=l.discovery||'UNKNOWN';dis.className='metric '+cls(l.discovery);
  const oi=l.oi||{};const oiEl=document.getElementById('oi-class');oiEl.textContent=oi.class||'UNKNOWN';oiEl.className='metric '+cls(oi.class);
- document.getElementById('oi-delta').textContent=oi.delta===null?'OI unavailable':'Δ '+fmt(oi.delta)+' BTC';
+ setText('oi-delta',oi.delta===null?'OI unavailable':'Δ '+fmt(oi.delta)+' BTC');
  
  
  
  
  
  
- const state=sh.state||{};document.getElementById('shadow-state').textContent=state.shadow_started_at?'Started '+new Date(state.shadow_started_at).toISOString().slice(0,16)+' · baseline '+fmt(state.starting_realized_r)+'R':'Shadow migration not applied';
+ const state=sh.state||{};setText('shadow-state',state.shadow_started_at?'Started '+new Date(state.shadow_started_at).toISOString().slice(0,16)+' · baseline '+fmt(state.starting_realized_r)+'R':'Shadow migration not applied');
  const auction=d.auction_context||{};
- document.getElementById('auction-close').textContent=auction.close_location||'Unavailable';
- document.getElementById('auction-migration').textContent=auction.value_migration||'Unavailable';
- document.getElementById('auction-swing').textContent=auction.swing_structure||'Unavailable';
- document.getElementById('auction-date').textContent=auction.session_date?'Completed auction '+auction.session_date+' UTC · descriptive, non-predictive':'Completed auction context unavailable';
+ setText('auction-close',auction.close_location||'Unavailable');
+ setText('auction-migration',auction.value_migration||'Unavailable');
+ setText('auction-swing',auction.swing_structure||'Unavailable');
+ setText('auction-date',auction.session_date?'Completed auction '+auction.session_date+' UTC · descriptive, non-predictive':'Completed auction context unavailable');
  const liveSwing=auction.live_intraday_swing||{};
  const currentRange=liveSwing.current_range, priorRange=liveSwing.prior_range;
  const priorStatus=liveSwing.prior_structure_status||{}, inflection=priorStatus.inflection||{};
@@ -2458,17 +2465,18 @@ async function refresh(){
   ? 'LIVE INTRADAY SWING VS PRIOR DAY · LIVE RANGE · '+(liveSwing.label||'Unavailable')+' · Current '+fmt(currentRange.low)+' – '+fmt(currentRange.high)+' vs prior '+fmt(priorRange.low)+' – '+fmt(priorRange.high)+' · '+(liveSwing.completed_candles||0)+' completed candles'
   : 'LIVE INTRADAY RANGE · '+(liveSwing.label||'Unavailable')+' · Range comparison unavailable';
  const statusText=(priorStatus.label||'PRIOR STRUCTURE UNAVAILABLE')+(inflection.price_name?' · '+inflection.price_name+' '+fmt(inflection.price)+' · '+inflection.value_name+' '+fmt(inflection.value):'');
- document.getElementById('live-swing-vs-prior').textContent=liveSwingText;
+ setText('live-swing-vs-prior',liveSwingText);
  const btcStatusNode=document.getElementById('btc-prior-structure-status');
- btcStatusNode.textContent=statusText;
- btcStatusNode.className='sub structure-status '+(priorStatus.status==='BROKEN'?'red':priorStatus.status==='INTACT'?'green':'amber');
+ if(btcStatusNode)btcStatusNode.className='sub structure-status '+(priorStatus.status==='BROKEN'?'red':priorStatus.status==='INTACT'?'green':'amber');
+ setText('btc-prior-structure-status',statusText);
 
  const progression=d.subsession_value_progression||[];
- document.getElementById('subsession-value-progression').innerHTML=progression.map(s=>
+ const progressionNode=document.getElementById('subsession-value-progression');
+ if(progressionNode)progressionNode.innerHTML=progression.map(s=>
   '<tr><td>'+escHtml(s.sub_session)+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+escHtml(s.value_step)+'</td></tr>'
  ).join('')||'<tr><td colspan="10">No completed candles available for today</td></tr>';
  const trades=sh.trades||[];const open=trades.filter(t=>t.status==='OPEN').length;const total=trades.filter(t=>t.realized_r!==null).reduce((a,t)=>a+Number(t.realized_r),0);
- const totals=sh.totals||{};document.getElementById('shadow-r').textContent=Number(totals.realized_r||0).toFixed(2)+'R';document.getElementById('shadow-state').textContent+=' · '+(totals.open_trades||0)+' open · '+(totals.total_trades||0)+' total trades';
+ const totals=sh.totals||{};setText('shadow-r',Number(totals.realized_r||0).toFixed(2)+'R');document.getElementById('shadow-state').textContent+=' · '+(totals.open_trades||0)+' open · '+(totals.total_trades||0)+' total trades';
  document.getElementById('trades').innerHTML=trades.length?trades.map(t=>'<tr><td>'+escHtml(t.session_date)+'</td><td>'+fmtGammaEntryTime(t.entry_time_utc)+'</td><td>'+escHtml(t.pattern)+'</td><td>'+escHtml(t.side)+'</td><td>'+escHtml(t.status)+'</td><td>'+fmt(t.entry_price)+'</td><td>'+fmt(t.stop_price)+'</td><td>'+fmt(t.target_price)+'</td><td>'+escHtml(t.discovery_state)+'</td><td>'+escHtml(t.oi_class)+'</td><td>'+fmtGammaEntryTime(t.exit_candle_close)+'</td><td>'+escHtml(t.exit_reason||'—')+'</td><td>'+ (t.realized_r===null?'—':Number(t.realized_r).toFixed(2)+'R')+'</td></tr>').join(''):'<tr><td colspan="13">No shadow trades logged yet</td></tr>';
 }
 document.getElementById('tab-btc').addEventListener('click',()=>selectMarket('btc'));document.getElementById('tab-nifty').addEventListener('click',()=>selectMarket('nifty'));document.getElementById('tab-xaut').addEventListener('click',()=>selectMarket('xaut'));
@@ -2489,7 +2497,7 @@ function startRefreshTimer(){
  if(document.hidden)return;
  refreshTimer=setInterval(refreshActiveMarket,REFRESH_INTERVAL_MS);
 }
-if(!document.hidden)refresh().catch(e=>{document.getElementById('asof').textContent='Data unavailable: '+e.message});
+if(!document.hidden)refresh().catch(e=>{setText('asof','Data unavailable: '+e.message}));
 startRefreshTimer();
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){stopRefreshTimer();return;}
