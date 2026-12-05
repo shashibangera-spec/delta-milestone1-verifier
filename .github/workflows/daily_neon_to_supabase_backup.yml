@@ -1,8 +1,7 @@
 name: Daily Neon to Supabase rolling backup
 
 on:
-  schedule:
-    - cron: "15 0 * * *" # 05:45 IST
+  # Manual-only until SUPABASE_DB_URL is configured and validated.
   workflow_dispatch:
 
 permissions:
