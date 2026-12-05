@@ -48,6 +48,8 @@ def _within_market_hours(local):
 
 def _request_json(session, url, params=None, *, status_sink=None):
     """At most two attempts; 401/403 gets one short jittered backoff, never a loop."""
+    if status_sink is not None:
+        status_sink["http_status"] = None
     last_error = None
     for attempt in range(1, MAX_HTTP_ATTEMPTS + 1):
         try:
