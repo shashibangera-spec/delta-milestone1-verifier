@@ -1891,12 +1891,13 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 .oi-chart-svg .oi-change-text{font-size:13px!important;font-weight:800!important}
 .oi-chart-svg .oi-cmp-text{font-size:14px!important;font-weight:850!important}
 .oi-chart-svg .oi-axis-label{font-size:11px!important}
+ .shadow-v2-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.shadow-v2-header h2{margin:0 0 3px}.shadow-v2-badge{white-space:nowrap;flex-shrink:0}.shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.shadow-v2-card{min-width:0}.shadow-v2-card strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}.shadow-v2-card .detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere}@media(max-width:767px){.shadow-v2-header{gap:6px}.shadow-v2-header h2{font-size:11px}.shadow-v2-header .sub{font-size:10px}.shadow-v2-badge{font-size:9px;padding:4px 6px}.shadow-v2-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.shadow-v2-card{padding:7px 6px}.shadow-v2-card small{font-size:9px;line-height:1.25}.shadow-v2-card strong{font-size:clamp(10px,2.8vw,14px)}.shadow-v2-card .detail{font-size:9px;line-height:1.3}}@media(max-width:390px){.shadow-v2-card{padding:6px 4px}.shadow-v2-card strong{font-size:10px}.shadow-v2-card .detail{font-size:8px}}
 </style></head>
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
 <nav class="tabbar" aria-label="Market dashboard"><button id="tab-btc" class="tab active" type="button">BTCUSD</button><button id="tab-nifty" class="tab" type="button">NIFTY 50 SPOT</button><button id="tab-xaut" class="tab" type="button">XAUTUSD</button></nav>
 <section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.0 ledger">
- <div class="shadow-v2-header"><div><h2>SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
+ <div class="shadow-v2-header ladder-heading"><div><h2>SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
  <div class="shadow-v2-grid" id="shadow-v2-state-cards"><div class="shadow-v2-card">Loading shadow state…</div></div>
  <h3>LIVE SHADOW POSITIONS</h3>
  <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Bars</th><th>Entry UTC</th></tr></thead><tbody id="shadow-v2-open"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
@@ -2433,8 +2434,15 @@ async function refreshShadowV2(){
   const n=v=>v===null||v===undefined?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
   const state=(data.states||[]).find(x=>x.symbol===symbol);
   const total=(data.totals||[]).find(x=>x.symbol===symbol);
+  const trades=Number(total&&total.trades||0), wins=Number(total&&total.wins||0);
+  const netR=Number(total&&total.cumulative_net_r||0);
+  const winRate=trades?((wins/trades)*100).toFixed(1)+'%':'0.0%';
   const processed=state&&state.last_processed_candle_open?new Date(state.last_processed_candle_open).toISOString().replace('T',' ').slice(0,16)+' UTC':'Awaiting first completed bar';
-  document.getElementById('shadow-v2-state-cards').innerHTML='<div class="shadow-v2-card"><h3>'+symbol+'</h3><div class="metric">'+(total?n(total.cumulative_net_r)+'R':'0.00R')+'</div><div class="shadow-v2-muted">'+(total?Number(total.trades||0)+' closed · '+Number(total.wins||0)+' wins':'No closed trades yet')+' · cursor '+escHtml(processed)+'</div></div>';
+  const assetStatus=state?'Asset-specific status · state loaded':'Asset-specific status · awaiting state';
+  document.getElementById('shadow-v2-state-cards').innerHTML=
+   '<article class="ladder-metric shadow-v2-card"><small>NET CUMULATIVE R</small><strong>'+netR.toFixed(2)+'R</strong><div class="detail">Fees + 18% GST deducted</div></article>'+
+   '<article class="ladder-metric shadow-v2-card"><small>WIN RATE · CLOSED TRADES</small><strong>'+winRate+' · '+trades+' trades</strong><div class="detail">'+assetStatus+'</div></article>'+
+   '<article class="ladder-metric shadow-v2-card"><small>LAST EVALUATED BAR</small><strong>'+escHtml(processed)+'</strong><div class="detail">30m bar-close cursor</div></article>';
   const open=(data.open_positions||[]).filter(t=>t.symbol===symbol);
   document.getElementById('shadow-v2-open').innerHTML=open.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.stop_price)+'</td><td>'+n(t.target_price)+'</td><td>'+Number(t.bars_held||0)+' / '+Number(t.max_hold_bars||0)+'</td><td>'+escHtml(t.entry_time_utc)+'</td></tr>').join('')||'<tr><td colspan="8">No open '+symbol+' shadow positions</td></tr>';
   const closed=(data.closed_ledger||[]).filter(t=>t.symbol===symbol);
