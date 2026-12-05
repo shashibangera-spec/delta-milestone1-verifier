@@ -38,6 +38,10 @@ jobs:
               exit 1
             fi
           done
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
       - name: Ensure isolated backup schema exists
         run: psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f migrations/20261205_supabase_neon_backup.sql
       - name: Back up past 48 hours from both Neon branches
