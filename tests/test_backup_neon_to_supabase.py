@@ -50,6 +50,8 @@ def test_backup_upsert_is_idempotent_and_uses_48_hour_cutoff():
     assert "ON CONFLICT (source_branch,source_schema,source_table,record_key)" in backup.UPSERT_SQL
     assert backup.WINDOW.total_seconds() == 48 * 60 * 60
     assert ("amt_engine_v17", "session_profiles", ("profile_id",), "calculated_at") in backup.PLAYBOOK_TABLES
+    assert ("amt_engine_v17", "playbook_v13_shadow_trades", ("trade_key",), "updated_at") in backup.PLAYBOOK_TABLES
+    assert ("amt_engine_v17", "playbook_v13_shadow_events", ("event_id",), "event_at") in backup.PLAYBOOK_TABLES
     assert ("amt_engine_v20", "shadow_trades", ("trade_key",), "updated_at") in backup.PLAYBOOK_TABLES
 
 
