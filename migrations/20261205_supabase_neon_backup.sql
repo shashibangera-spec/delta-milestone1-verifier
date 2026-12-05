@@ -32,3 +32,27 @@ CREATE TABLE IF NOT EXISTS neon_backup.backup_runs (
 REVOKE ALL ON TABLE neon_backup.backup_runs FROM PUBLIC, anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON TABLE neon_backup.backup_runs TO service_role;
 GRANT USAGE, SELECT ON SEQUENCE neon_backup.backup_runs_run_id_seq TO service_role;
+
+-- Defense in depth: the schema is private and also protected by table RLS.
+ALTER TABLE neon_backup.records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE neon_backup.backup_runs ENABLE ROW LEVEL SECURITY;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname='neon_backup' AND tablename='records'
+          AND policyname='service_role_full_access'
+    ) THEN
+        CREATE POLICY service_role_full_access ON neon_backup.records
+            FOR ALL TO service_role USING (true) WITH CHECK (true);
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname='neon_backup' AND tablename='backup_runs'
+          AND policyname='service_role_full_access'
+    ) THEN
+        CREATE POLICY service_role_full_access ON neon_backup.backup_runs
+            FOR ALL TO service_role USING (true) WITH CHECK (true);
+    END IF;
+END $$;
