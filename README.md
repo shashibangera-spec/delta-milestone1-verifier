@@ -1,5 +1,7 @@
 # BTC AMT & Derivatives Observation Cockpit
 
+> **Current operating boundary:** $0 real capital; shadow-only/no order routing. Supabase is 100% untouched and must not be connected to, queried, migrated, or written. Draft PR #110 must remain open and unmerged. Legacy Supabase-backup descriptions below are historical documentation only, not authorization or an active workflow.
+
 Read-only observation and research services for BTC auction structure and the
 separately isolated NIFTY 50 SPOT auction/options context.
 
@@ -56,6 +58,6 @@ The NSE collector uses curl_cffi with Chrome impersonation, homepage cookie warm
 
 BTCUSD, XAUTUSD and NIFTY 50 Spot each display four descriptive 30-minute confluence cards: prior auction location, EMA19/Wilder ATR20 slope plus sub-session value step, Futures OI flow, and expiry options context. Call/put GEX walls show their available ~30-minute OI change as HOLDING or REDUCING; Max Pain is labeled an expiry reference / OI-derived estimate. NIFTY Spot explicitly reports Futures OI unavailable because no aligned spot Futures OI series is collected. Dashboard Neon query results are cached in memory for 60 seconds.
 
-## Daily rolling Neon → Supabase backup
+## Historical (inactive) Neon → Supabase backup proposal
 
-The daily 00:15 UTC workflow backs up the past 48 hours from the collector and Playbook Neon branches into the private neon_backup schema in Supabase. Rows are stored as JSONB envelopes with source branch/table and primary-key identity, then upserted idempotently. The mirror is bounded to a rolling 48-hour window. Existing Supabase V1.0 tables are not read, altered, or overwritten. Configure the GitHub Actions secret SUPABASE_DB_URL for the btc-live-db project before enabling the scheduled backup workflow.
+This is retained as historical project context only. It is not an active or approved workflow. Do not configure SUPABASE_DB_URL, connect to Supabase, or execute this proposal. The current project guardrail is Supabase 100% untouched.
