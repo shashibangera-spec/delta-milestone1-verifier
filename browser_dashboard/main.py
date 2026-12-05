@@ -28,7 +28,7 @@ EXPECTED_ROLE = "amt_dashboard_ro"
 
 app = FastAPI(title="BTC V1.7 / Playbook V1.4 Observation Dashboard")
 security = HTTPBasic()
-OVERVIEW_CACHE_TTL_SECONDS = 45
+OVERVIEW_CACHE_TTL_SECONDS = 60
 _response_cache = {}
 _response_cache_lock = threading.Lock()
 
