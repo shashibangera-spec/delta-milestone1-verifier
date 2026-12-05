@@ -842,7 +842,7 @@ def test_options_front_expiry_call_and_put_gex_walls_use_gamma_oi_and_spot_squar
     assert context["put_gex_wall"] == 90000
 
 
-def test_options_front_expiry_iv_skew_uses_strict_otm_strikes_and_dynamic_put_label():
+def test_options_front_expiry_iv_skew_is_unavailable_without_bracketed_25_delta():
     from browser_dashboard.main import _build_options_strike_context
 
     rows, snapshot = _sample_front_expiry_option_rows()
@@ -852,8 +852,9 @@ def test_options_front_expiry_iv_skew_uses_strict_otm_strikes_and_dynamic_put_la
     ])
     context = _build_options_strike_context(rows, 100000, snapshot)
 
-    assert context["iv_skew"] == pytest.approx(-8.0)
-    assert context["iv_skew_label"] == "OTM ±6 Put IV Premium"
+    assert context["iv_skew"] is None
+    assert context["iv_skew_method"] == "UNAVAILABLE"
+    assert context["iv_skew_label"] == "IV Skew Unavailable"
 
 
 def test_options_iv_skew_fallback_is_unavailable_when_an_otm_side_is_missing():
@@ -866,7 +867,7 @@ def test_options_iv_skew_fallback_is_unavailable_when_an_otm_side_is_missing():
     context = _build_options_strike_context(rows, 100000, snapshot)
 
     assert context["iv_skew"] is None
-    assert context["iv_skew_method"] == "OTM_6_FALLBACK"
+    assert context["iv_skew_method"] == "UNAVAILABLE"
     assert context["iv_skew_label"] == "IV Skew Unavailable"
 
 
@@ -886,7 +887,7 @@ def test_options_iv_skew_interpolates_absolute_25_delta_and_reports_vol_points()
     assert context["iv_skew_label"] == "25Δ Put IV Premium"
 
 
-def test_options_iv_skew_uses_otm_six_average_when_25_delta_is_not_bracketed():
+def test_options_iv_skew_does_not_extrapolate_or_fall_back_when_25_delta_is_not_bracketed():
     from browser_dashboard.main import _build_options_strike_context
 
     rows, snapshot = _sample_front_expiry_option_rows()
@@ -896,9 +897,9 @@ def test_options_iv_skew_uses_otm_six_average_when_25_delta_is_not_bracketed():
     ])
     context = _build_options_strike_context(rows, 100000, snapshot)
 
-    assert context["iv_skew"] == pytest.approx(-8.0)
-    assert context["iv_skew_method"] == "OTM_6_FALLBACK"
-    assert context["iv_skew_label"] == "OTM ±6 Put IV Premium"
+    assert context["iv_skew"] is None
+    assert context["iv_skew_method"] == "UNAVAILABLE"
+    assert context["iv_skew_label"] == "IV Skew Unavailable"
 
 
 def test_options_iv_skew_label_handles_call_premium_and_neutral():
@@ -1388,23 +1389,18 @@ def test_xaut_iv_skew_interpolates_25_delta_without_extrapolation_and_scales_vol
         [(105, 0.2, 0.35), (110, 0.3, 0.40)],
         [(95, 0.3, -0.35), (90, 0.4, -0.40)], 100,
     )
-    assert no_bracket["iv_skew_method"] == "OTM_6_FALLBACK"
+    assert no_bracket["iv_skew_method"] == "UNAVAILABLE"
 
 
-def test_xaut_iv_skew_fallback_uses_six_nearest_strictly_otm_contracts_per_side():
+def test_xaut_iv_skew_does_not_extrapolate_or_fall_back_to_otm_averages():
     from browser_dashboard.main import _calculate_xaut_iv_skew
 
     calls = [(101 + i, 0.20 + i * 0.01, None) for i in range(8)]
     puts = [(99 - i, 0.30 + i * 0.01, None) for i in range(8)]
-    calls += [(100, 9.0, None), (99, 8.0, None)]
-    puts += [(100, 7.0, None), (101, 6.0, None)]
     result = _calculate_xaut_iv_skew(calls, puts, 100)
-    expected_call = sum(0.20 + i * 0.01 for i in range(6)) / 6
-    expected_put = sum(0.30 + i * 0.01 for i in range(6)) / 6
-    assert result["iv_skew"] == pytest.approx((expected_call - expected_put) * 100)
-    assert result["iv_skew_method"] == "OTM_6_FALLBACK"
-    assert result["iv_skew_call_count"] == result["iv_skew_put_count"] == 6
-    assert result["iv_skew_label"] == "OTM ±6 Put IV Premium"
+    assert result["iv_skew"] is None
+    assert result["iv_skew_method"] == "UNAVAILABLE"
+    assert result["iv_skew_label"] == "IV Skew Unavailable"
 
 
 def test_xaut_iv_skew_fallback_is_unavailable_if_one_otm_side_is_missing():
@@ -1413,7 +1409,7 @@ def test_xaut_iv_skew_fallback_is_unavailable_if_one_otm_side_is_missing():
     result = _calculate_xaut_iv_skew([(101, 0.3, 0.1)], [], 100)
     assert result["iv_skew"] is None
     assert result["iv_skew_label"] == "IV Skew Unavailable"
-    assert result["iv_skew_method"] == "OTM_6_FALLBACK"
+    assert result["iv_skew_method"] == "UNAVAILABLE"
 
 
 def test_xaut_iv_skew_ui_uses_dynamic_method_label_and_subtitle():
