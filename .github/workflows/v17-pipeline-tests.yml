@@ -28,6 +28,7 @@ on:
       - "migrations/20261205_nifty_collection_telemetry.sql"
       - ".github/workflows/playbook-v20-shadow.yml"
       - ".github/workflows/daily_neon_to_supabase_backup.yml"
+      - ".github/workflows/nifty-live-smoke.yml"
       - "migrations/20261126_playbook_v13_shadow.sql"
       - "migrations/20261127_playbook_v14_shadow.sql"
       - ".github/workflows/playbook-v13-shadow.yml"
