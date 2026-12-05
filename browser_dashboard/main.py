@@ -2452,6 +2452,7 @@ function refreshActiveMarket(){
  if(document.hidden)return;
  refreshShadowV2();
  if(activeMarket==='btc')refresh().catch(()=>{});
+ else if(activeMarket==='xaut')refreshXaut().catch(()=>{});
  else refreshNifty().catch(()=>{});
 }
 function stopRefreshTimer(){
