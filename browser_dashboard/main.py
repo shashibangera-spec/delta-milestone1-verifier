@@ -1208,8 +1208,21 @@ def load_xaut_options_context():
           "largest_call_strike":largest_call_strike,"largest_call_oi":largest_call_oi,
           "largest_put_strike":largest_put_strike,"largest_put_oi":largest_put_oi,**skew})
     front=expiries[0] if expiries else {}
+    next_expiry_skew = None
+    ordered_expiry_groups = sorted(grouped.items())
+    if len(ordered_expiry_groups) > 1:
+        next_expiry_ts, next_expiry_group = ordered_expiry_groups[1]
+        # Use the same 25Δ interpolation helper directly on the fetched next-expiry rows.
+        next_expiry_skew = {
+            "expiry_rank": 2,
+            "expiry_date": next_expiry_group["expiry_date"],
+            "expiry_ts": next_expiry_ts,
+            **_calculate_xaut_iv_skew(
+                next_expiry_group["iv_calls"], next_expiry_group["iv_puts"], spot
+            ),
+        }
     return _json({"status":"READY","snapshot_ts":snapshot,"spot_price":spot,"expiries":expiries[:2],
-      "next_expiry_skew":expiries[1] if len(expiries)>1 else None,
+      "next_expiry_skew":next_expiry_skew,
       "strikes":[{"expiry_date":r["expiry_date"],**v} for r in current
         for v in []] if False else [
           {"expiry_date":g["expiry_date"],**v}
@@ -1675,10 +1688,25 @@ def load_options_oi_context():
     oi_change_context = _build_significant_strike_oi_changes(
         current, {"30m": grouped["30m"], "session_open": grouped["session_open"]}
     )
+    next_expiry_skew = None
+    if len(active_expiries) > 1:
+        next_expiry_ts = active_expiries[1]
+        next_expiry_rows = [row for row in current if row.get("expiry_ts") == next_expiry_ts]
+        # Run the exact same 25Δ interpolation helper against the already-fetched
+        # second expiry rows, independently of the front-expiry chart selection.
+        next_expiry_context = _build_options_strike_context(
+            next_expiry_rows, current[0]["spot_price"], current[0]["snapshot_ts"], grouped["30m"]
+        )
+        next_expiry_skew = {
+            "expiry_rank": 2,
+            "expiry_ts": next_expiry_ts,
+            "expiry_date": next_expiry_rows[0].get("expiry_date") if next_expiry_rows else None,
+            **next_expiry_context,
+        }
     return _json({"status": "READY", **model, "snapshot_times": timestamps,
                   "spot_price": current[0]["spot_price"], "strike_context": strike_context,
                   "expiry_metrics": expiry_metrics,
-                  "next_expiry_skew": next((row for row in expiry_metrics if row.get("expiry_rank") == 2), None),
+                  "next_expiry_skew": next_expiry_skew,
                   "strike_chart_baseline": oi_change_context["baseline"],
                   "strike_chart_svg": _render_open_interest_by_strike_chart(
                       strike_context, oi_change_context["changes"], oi_change_context["baseline"]
