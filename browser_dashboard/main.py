@@ -2448,6 +2448,7 @@ const REFRESH_INTERVAL_MS=60000;
 let refreshTimer=null;
 function refreshActiveMarket(){
  if(document.hidden)return;
+ refreshShadowV2();
  if(activeMarket==='btc')refresh().catch(()=>{});
  else refreshNifty().catch(()=>{});
 }
