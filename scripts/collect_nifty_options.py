@@ -1,89 +1,245 @@
 #!/usr/bin/env python3
-"""Market-hours NSE NIFTY option-chain collector for the isolated options_oi table."""
+"""NSE NIFTY option-chain collector with bounded Akamai retries and telemetry."""
 from __future__ import annotations
+
 import os
-from datetime import datetime,time,timezone
+import random
+import time as sleep_time
+from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
+
 import psycopg
-import requests
-BASE="https://www.nseindia.com"
-IST=ZoneInfo("Asia/Kolkata")
-HEADERS={"User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
-"Accept":"application/json, text/plain, */*","Accept-Language":"en-US,en;q=0.9",
-"Referer":BASE+"/option-chain","Origin":BASE}
+
+BASE = "https://www.nseindia.com"
+IST = ZoneInfo("Asia/Kolkata")
+HEADERS = {
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Referer": BASE + "/option-chain",
+    "Origin": BASE,
+}
+MAX_HTTP_ATTEMPTS = 2
+RETRY_JITTER_SECONDS = (1.0, 3.0)
+MAX_MARKET_GRACE_MINUTE = 50
+
+
+class NSEHTTPError(RuntimeError):
+    def __init__(self, status_code: int, url: str):
+        self.status_code = status_code
+        self.url = url
+        super().__init__(f"NSE HTTP {status_code} for {url}")
+
 
 def parse_expiry(value):
-    for fmt in ("%d-%b-%Y","%d-%B-%Y","%Y-%m-%d"):
-        try:return datetime.strptime(value,fmt).date()
-        except ValueError:pass
+    from datetime import datetime as dt
+    for fmt in ("%d-%b-%Y", "%d-%B-%Y", "%Y-%m-%d"):
+        try:
+            return dt.strptime(value, fmt).date()
+        except ValueError:
+            pass
     raise ValueError(f"Unsupported NSE expiry date: {value!r}")
 
-def fetch_chain(session,expiry):
-    r=session.get(BASE+"/api/option-chain-v3",params={"type":"Indices","symbol":"NIFTY","expiry":expiry},timeout=20)
-    r.raise_for_status(); p=r.json(); rec=p.get("records") or {}
-    data=rec.get("data") or p.get("data")
-    if not isinstance(data,list):raise RuntimeError("NSE response missing records.data")
-    spot=rec.get("underlyingValue",p.get("underlyingValue"))
-    if spot is None:raise RuntimeError("NSE response missing underlyingValue")
-    return float(spot),data
 
 def _within_market_hours(local):
-    """NSE weekday collection window with a five-minute scheduler grace period."""
+    """NSE weekday collection window, including the 15:46 post-close slot."""
     local_time = local.time().replace(tzinfo=None)
-    return local.weekday() < 5 and time(9,15) <= local_time <= time(15,45)
+    return local.weekday() < 5 and time(9, 15) <= local_time <= time(15, MAX_MARKET_GRACE_MINUTE)
+
+
+def _request_json(session, url, params=None, *, status_sink=None):
+    """At most two attempts; 401/403 gets one short jittered backoff, never a loop."""
+    last_error = None
+    for attempt in range(1, MAX_HTTP_ATTEMPTS + 1):
+        try:
+            response = session.get(url, params=params, timeout=20)
+            status = int(response.status_code)
+            if status_sink is not None:
+                status_sink["http_status"] = status
+                status_sink["attempts"] = status_sink.get("attempts", 0) + 1
+            if status in (401, 403) and attempt < MAX_HTTP_ATTEMPTS:
+                sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
+                continue
+            if status < 200 or status >= 300:
+                raise NSEHTTPError(status, url)
+            return response.json()
+        except NSEHTTPError as exc:
+            last_error = exc
+            if exc.status_code in (401, 403) and attempt < MAX_HTTP_ATTEMPTS:
+                continue
+            raise
+        except Exception as exc:
+            last_error = exc
+            if attempt >= MAX_HTTP_ATTEMPTS:
+                raise
+            sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
+    raise last_error or RuntimeError("NSE request failed")
+
+
+def _chain_rows(payload):
+    records = payload.get("records") or {}
+    data = records.get("data") or payload.get("data")
+    spot = records.get("underlyingValue", payload.get("underlyingValue"))
+    if not isinstance(data, list):
+        raise RuntimeError("NSE response missing records.data")
+    if spot is None:
+        raise RuntimeError("NSE response missing underlyingValue")
+    return float(spot), data
+
+
+def fetch_chain(session, expiry, status_sink=None):
+    """Try option-chain-v3 first, then the legacy option-chain-indices endpoint."""
+    params = {"type": "Indices", "symbol": "NIFTY", "expiry": expiry}
+    errors = []
+    for url, query in (
+        (BASE + "/api/option-chain-v3", params),
+        (BASE + "/api/option-chain-indices", {"symbol": "NIFTY", "expiry": expiry}),
+    ):
+        try:
+            payload = _request_json(session, url, query, status_sink=status_sink)
+            return _chain_rows(payload)
+        except Exception as exc:
+            errors.append(exc)
+    raise RuntimeError("Both NSE option-chain endpoints failed: " + " | ".join(str(x) for x in errors))
+
+
+def _expiry_dates(session, status_sink=None):
+    payload = _request_json(
+        session, BASE + "/api/option-chain-contract-info",
+        {"symbol": "NIFTY"}, status_sink=status_sink,
+    )
+    values = payload.get("expiryDates") or (payload.get("records") or {}).get("expiryDates") or []
+    return values
+
+
+def _record_telemetry(database_url, *, scheduled_at, http_status, rows_captured,
+                      attempt_count, success, error_message, snapshot_ts=None, spot_price=None):
+    """Persist success and failure evidence; telemetry errors never mask collector errors."""
+    try:
+        with psycopg.connect(database_url, sslmode="require", connect_timeout=15) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """INSERT INTO options_oi.nifty_collection_runs
+                       (scheduled_at, snapshot_ts, http_status, rows_captured, attempt_count,
+                        success, spot_price, error_message)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (scheduled_at, snapshot_ts, http_status, rows_captured, attempt_count,
+                     success, spot_price, (error_message or "")[:2000] or None),
+                )
+    except Exception as telemetry_error:
+        print(f"NIFTY_TELEMETRY_WRITE_FAILED: {type(telemetry_error).__name__}: {telemetry_error}", flush=True)
 
 
 def collect(database_url=None, snapshot_at=None):
-    url=database_url or os.environ.get("NIFTY_OPTIONS_DATABASE_URL") or os.environ.get("DATABASE_URL")
-    if not url:raise RuntimeError("NIFTY_OPTIONS_DATABASE_URL or DATABASE_URL is required")
-    now=datetime.now(timezone.utc); local=now.astimezone(IST)
-    snapshot_ts=snapshot_at or now
-    if snapshot_ts.tzinfo is None: raise ValueError("snapshot_at must be timezone-aware")
-    snapshot_ts=snapshot_ts.astimezone(timezone.utc)
+    url = database_url or os.environ.get("NIFTY_OPTIONS_DATABASE_URL") or os.environ.get("DATABASE_URL")
+    if not url:
+        raise RuntimeError("NIFTY_OPTIONS_DATABASE_URL or DATABASE_URL is required")
+    now = datetime.now(timezone.utc)
+    local = now.astimezone(IST)
+    snapshot_ts = snapshot_at or now
+    if snapshot_ts.tzinfo is None:
+        raise ValueError("snapshot_at must be timezone-aware")
+    snapshot_ts = snapshot_ts.astimezone(timezone.utc)
     if not _within_market_hours(local):
-        raise RuntimeError("Only NSE weekdays 09:15–15:45 IST are permitted")
-    session=requests.Session(); session.headers.update(HEADERS)
-    try:
-        warm=session.get(BASE+"/option-chain",timeout=20); warm.raise_for_status()
-        info=session.get(BASE+"/api/option-chain-contract-info",params={"symbol":"NIFTY"},timeout=20)
-        info.raise_for_status(); p=info.json()
-        values=p.get("expiryDates") or (p.get("records") or {}).get("expiryDates") or []
-        expiries=sorted({parse_expiry(x) for x in values if x and parse_expiry(x)>=local.date()})
-        if len(expiries)<2:raise RuntimeError("Fewer than two active expiries returned")
-        rows=[]; spot=None
-        for expiry in expiries[:2]:
-            expiry_text=expiry.strftime("%d-%b-%Y"); expiry_spot,data=fetch_chain(session,expiry_text)
-            spot=expiry_spot if spot is None else spot
-            indexed={int(x["strikePrice"]):x for x in data if isinstance(x,dict) and x.get("strikePrice") is not None}
-            strikes=sorted(indexed)
-            if not strikes:continue
-            atm=min(range(len(strikes)),key=lambda i:abs(strikes[i]-spot))
-            selected=strikes[max(0,atm-10):atm+11]
-            settlement=datetime.combine(expiry,time(10,0),tzinfo=timezone.utc)
-            for strike in selected:
-                item=indexed[strike]
-                for side in ("CE","PE"):
-                    q=item.get(side)
-                    if not isinstance(q,dict):continue
-                    rows.append((snapshot_ts,expiry,strike,side,int(q.get("openInterest") or 0),
-                      int(q.get("changeinOpenInterest") or 0),
-                      float(q["impliedVolatility"]) if q.get("impliedVolatility") is not None else None,
-                      float(q["lastPrice"]) if q.get("lastPrice") is not None else None,
-                      int(q.get("totalTradedVolume") or 0),spot,settlement))
-        if not rows:raise RuntimeError("No CE/PE contracts returned in ATM window")
-        with psycopg.connect(url,sslmode="require") as conn:
-            with conn.cursor() as cur:
-                cur.executemany("""INSERT INTO options_oi.nifty_chain_snapshots
-                (snapshot_ts,expiry_date,strike_price,option_type,open_interest,change_in_oi,
-                 implied_volatility,last_price,total_traded_volume,spot_price,expiry_ts)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type) DO UPDATE SET
-                open_interest=EXCLUDED.open_interest,change_in_oi=EXCLUDED.change_in_oi,
-                implied_volatility=EXCLUDED.implied_volatility,last_price=EXCLUDED.last_price,
-                total_traded_volume=EXCLUDED.total_traded_volume,spot_price=EXCLUDED.spot_price,
-                expiry_ts=EXCLUDED.expiry_ts""",rows)
-                cur.execute("DELETE FROM options_oi.nifty_chain_snapshots WHERE expiry_ts < %s - INTERVAL '24 hours'",(now,))
-        print(f"Saved {len(rows)} NIFTY option rows; spot={spot}; snapshot={snapshot_ts.isoformat()}")
-    finally:session.close()
+        raise RuntimeError("Only NSE weekdays 09:15–15:50 IST are permitted")
 
-if __name__=="__main__":collect()
+    status_sink = {"http_status": None, "attempts": 0}
+    rows = []
+    spot = None
+    try:
+        from curl_cffi import requests as curl_requests
+
+        session = curl_requests.Session(impersonate="chrome")
+        session.headers.update(HEADERS)
+        try:
+            # NSE homepage warm-up establishes the Akamai cookies before JSON APIs.
+            _request_json_warmup = session.get(BASE + "/", timeout=20)
+            status_sink["http_status"] = int(_request_json_warmup.status_code)
+            status_sink["attempts"] += 1
+            if _request_json_warmup.status_code in (401, 403):
+                sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
+                _request_json_warmup = session.get(BASE + "/", timeout=20)
+                status_sink["http_status"] = int(_request_json_warmup.status_code)
+                status_sink["attempts"] += 1
+            if _request_json_warmup.status_code < 200 or _request_json_warmup.status_code >= 300:
+                raise NSEHTTPError(int(_request_json_warmup.status_code), BASE + "/")
+
+            values = _expiry_dates(session, status_sink)
+            expiries = sorted({
+                parse_expiry(x) for x in values
+                if x and parse_expiry(x) >= local.date()
+            })
+            if len(expiries) < 2:
+                raise RuntimeError("Fewer than two active expiries returned")
+            for expiry in expiries[:2]:
+                expiry_text = expiry.strftime("%d-%b-%Y")
+                expiry_spot, data = fetch_chain(session, expiry_text, status_sink)
+                spot = expiry_spot if spot is None else spot
+                indexed = {
+                    int(item["strikePrice"]): item for item in data
+                    if isinstance(item, dict) and item.get("strikePrice") is not None
+                }
+                strikes = sorted(indexed)
+                if not strikes:
+                    continue
+                atm = min(range(len(strikes)), key=lambda i: abs(strikes[i] - spot))
+                selected = strikes[max(0, atm - 10):atm + 11]
+                settlement = datetime.combine(expiry, time(10, 0), tzinfo=timezone.utc)
+                for strike in selected:
+                    item = indexed[strike]
+                    for side in ("CE", "PE"):
+                        quote = item.get(side)
+                        if not isinstance(quote, dict):
+                            continue
+                        rows.append((
+                            snapshot_ts, expiry, strike, side,
+                            int(quote.get("openInterest") or 0),
+                            int(quote.get("changeinOpenInterest") or 0),
+                            float(quote["impliedVolatility"]) if quote.get("impliedVolatility") is not None else None,
+                            float(quote["lastPrice"]) if quote.get("lastPrice") is not None else None,
+                            int(quote.get("totalTradedVolume") or 0), spot, settlement,
+                        ))
+            if not rows:
+                raise RuntimeError("No CE/PE contracts returned in ATM ±10 window")
+            with psycopg.connect(url, sslmode="require", connect_timeout=20) as conn:
+                with conn.cursor() as cur:
+                    cur.executemany(
+                        """INSERT INTO options_oi.nifty_chain_snapshots
+                        (snapshot_ts,expiry_date,strike_price,option_type,open_interest,change_in_oi,
+                         implied_volatility,last_price,total_traded_volume,spot_price,expiry_ts)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type) DO UPDATE SET
+                        open_interest=EXCLUDED.open_interest,change_in_oi=EXCLUDED.change_in_oi,
+                        implied_volatility=EXCLUDED.implied_volatility,last_price=EXCLUDED.last_price,
+                        total_traded_volume=EXCLUDED.total_traded_volume,spot_price=EXCLUDED.spot_price,
+                        expiry_ts=EXCLUDED.expiry_ts""", rows,
+                    )
+                    cur.execute(
+                        "DELETE FROM options_oi.nifty_chain_snapshots WHERE expiry_ts < %s - INTERVAL '24 hours'",
+                        (now,),
+                    )
+                    cur.execute(
+                        """INSERT INTO options_oi.nifty_collection_runs
+                           (scheduled_at,snapshot_ts,http_status,rows_captured,attempt_count,
+                            success,spot_price,error_message)
+                           VALUES (%s,%s,%s,%s,%s,true,%s,NULL)""",
+                        (snapshot_ts, snapshot_ts, status_sink["http_status"], len(rows),
+                         status_sink["attempts"], spot),
+                    )
+            return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot,
+                    "rows_saved": len(rows), "http_status": status_sink["http_status"],
+                    "attempt_count": status_sink["attempts"]}
+        finally:
+            session.close()
+    except Exception as exc:
+        _record_telemetry(
+            url, scheduled_at=snapshot_ts, snapshot_ts=None,
+            http_status=getattr(exc, "status_code", status_sink["http_status"]),
+            rows_captured=len(rows), attempt_count=status_sink["attempts"],
+            success=False, spot_price=spot,
+            error_message=f"{type(exc).__name__}: {exc}",
+        )
+        raise
+
+
+if __name__ == "__main__":
+    print(collect())
