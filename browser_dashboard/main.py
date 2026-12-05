@@ -1875,7 +1875,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="options-kpis" id="nifty-options-kpis">
   <div class="options-kpi"><small>Local Max Pain</small><strong>N/A</strong></div><div class="options-kpi"><small>Local OI PCR</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>Largest Call OI Wall</small><strong>N/A</strong></div><div class="options-kpi"><small>Largest Put OI Wall</small><strong>N/A</strong></div>
-  <div class="options-kpi"><small>OTM ±10 IV Skew</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>25Δ Risk Reversal</small><strong>N/A</strong></div>
  </div>
  <div class="oi-expiry-layout" id="nifty-oi-expiry-layout">
  <aside class="oi-expiry-summary" id="nifty-front-expiry-summary" aria-label="NIFTY active expiry summary"></aside>
@@ -2113,7 +2113,7 @@ async function refreshNiftyOptions(){
   const n=v=>v===null||v===undefined?'N/A':Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
   renderNiftyExpirySummaries(d,m);
   const card=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
-  document.getElementById('nifty-options-kpis').innerHTML=card('Local Max Pain',n(m.max_pain))+card('Local OI PCR',n(m.local_pcr))+card('Largest Call OI Wall',n(m.call_oi_wall))+card('Largest Put OI Wall',n(m.put_oi_wall))+card('OTM ±10 IV Skew',m.otm_iv_skew==null?'N/A':(m.otm_iv_skew>0?'+':'')+n(m.otm_iv_skew)+' vol pts');
+  document.getElementById('nifty-options-kpis').innerHTML=card('Local Max Pain',n(m.max_pain))+card('Local OI PCR',n(m.local_pcr))+card('Largest Call OI Wall',n(m.call_oi_wall))+card('Largest Put OI Wall',n(m.put_oi_wall))+card('25Δ Risk Reversal',m.rr25==null?'N/A':(m.rr25>0?'+':'')+n(m.rr25)+' vol pts');
   const rows=d.strikes||[],spot=Number(d.spot_price),max=Math.max(1,...rows.flatMap(x=>[Number(x.call_oi)||0,Number(x.put_oi)||0]));
   if(!rows.length){document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">No strike rows</div>';return;}
   const changes=d.changes||[],baseline=changes.some(x=>x.baseline==='30m')?'30m':'session_open';
@@ -2131,7 +2131,7 @@ async function refreshNiftyOptions(){
   svg+='<line class="oi-cmp-line" x1="18" y1="'+cmpY.toFixed(1)+'" x2="982" y2="'+cmpY.toFixed(1)+'"/><rect class="oi-cmp-tag" x="850" y="'+(cmpY-11).toFixed(1)+'" width="132" height="22" rx="5"/><text class="oi-cmp-text" x="916" y="'+(cmpY+4).toFixed(1)+'" text-anchor="middle">CMP '+n(spot)+'</text></svg>';
   document.getElementById('nifty-options-chart').innerHTML=svg;
   observeOiChart(document.getElementById('nifty-options-chart'));
-  const b=d.baseline_status||{};status.textContent='Expiry '+d.expiry_date+' · Spot '+n(spot)+' · Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · ~30m '+(b['30m']?'available':'unavailable')+' · Session open '+(b.session_open?'available':'unavailable')+' · IV sample '+m.otm_call_iv_count+'/10 Calls, '+m.otm_put_iv_count+'/10 Puts';
+  const b=d.baseline_status||{};status.textContent='Expiry '+d.expiry_date+' · Spot '+n(spot)+' · Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · ~30m '+(b['30m']?'available':'unavailable')+' · Session open '+(b.session_open?'available':'unavailable')+' · 25Δ bracket '+(m.rr25_status||'UNAVAILABLE');
  }catch(e){status.textContent='NIFTY options context unavailable: '+e.message;document.getElementById('nifty-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);document.getElementById('nifty-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','Not supplied',null,null,null,null,null,true);}
 }
 async function refreshNiftyOptionsSafe(){refreshNiftyOptions();}
