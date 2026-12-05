@@ -297,11 +297,23 @@ def _gross_r(side, entry, exit_price, risk):
     return (exit_price-entry)/risk if side == "LONG" else (entry-exit_price)/risk
 
 
+def _json_safe(value):
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
 def _insert_event(cur, trade_key, event_type, event_at, payload):
     cur.execute(
         """INSERT INTO amt_engine_v20.shadow_events(trade_key,event_type,event_at,payload)
            VALUES (%s,%s,%s,%s)""",
-        (trade_key, event_type, event_at, Jsonb(payload)),
+        (trade_key, event_type, event_at, Jsonb(_json_safe(payload))),
     )
 
 
@@ -479,6 +491,12 @@ def _process_asset(source, profiles, writer, symbol, now):
 
 def run_shadow_v20(now=None):
     current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if os.environ.get("NEON_PROJECT_ID") != PROJECT_ID:
+        raise ShadowLoggerError("NEON_PROJECT_ID does not match the approved project")
+    if os.environ.get("V17_SOURCE_BRANCH_ID") != SOURCE_BRANCH:
+        raise ShadowLoggerError("V17_SOURCE_BRANCH_ID does not match the approved source branch")
+    if os.environ.get("V17_TARGET_READ_BRANCH_ID") != TARGET_BRANCH:
+        raise ShadowLoggerError("V17_TARGET_READ_BRANCH_ID does not match the approved Playbook branch")
     source_url=os.environ.get("V17_SOURCE_READONLY_DATABASE_URL")
     target_ro_url=os.environ.get("V17_TARGET_READONLY_DATABASE_URL")
     if not source_url or not target_ro_url:
