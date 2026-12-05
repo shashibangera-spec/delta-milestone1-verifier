@@ -929,15 +929,33 @@ def load_nifty_overview():
     nifty_ladder["atr20"] = _calculate_atr20(
         frame.to_dict("records"), canonical_cmp["close"], 15, now,
     )
+    nifty_30m_history=[]
+    for session_day in sorted(frame["session_date"].dropna().unique()):
+        day_bars,_=aggregate_session(frame,session_day)
+        for bar in day_bars:
+            if bar["bracket"] == 13:
+                continue  # final 15-minute NSE close bracket is not a completed 30m bar
+            bar_start=datetime.fromisoformat(bar["start"]).replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+            if bar_start+timedelta(minutes=30) <= local_now:
+                nifty_30m_history.append({"open":bar["open"],"high":bar["high"],
+                                          "low":bar["low"],"close":bar["close"]})
+    nifty_slope=_market_slope_context(nifty_30m_history)
+    nifty_progression=_calculate_nifty_intraday_value_progression(
+        bars, day, local_now, calculate_profile
+    )
+    nifty_step=nifty_progression[-1].get("value_step") if nifty_progression else None
+    nifty_oi_flow={"status":"UNAVAILABLE","delta_30m":None,"delta_session":None,
+                   "classification":"UNAVAILABLE",
+                   "reason":"NIFTY 50 Spot feed has no aligned Futures OI series"}
     return _json({"value_ladder":nifty_ladder,"as_of_utc":now,"latest_price":None if canonical_cmp["close"] is None else {
         **canonical_cmp},
         "prior":prior,"developing":None if developing is None else {
         "dvah":developing["vah"],"dpoc":developing["poc"],"dval":developing["val"],"status":"READY"},
         "progress":f"{len(prefix)}/13","diagnostics":diagnostics,
         "current_range":current_range,"prior_range":prior_range,
-        "intraday_value_progression":_calculate_nifty_intraday_value_progression(
-            bars, day, local_now, calculate_profile
-        ),
+        "intraday_value_progression":nifty_progression,
+        "slope_context":nifty_slope,"subsession_value_step":nifty_step,
+        "futures_oi_flow":nifty_oi_flow,
         "live_intraday_swing":nifty_live_swing})
 
 
