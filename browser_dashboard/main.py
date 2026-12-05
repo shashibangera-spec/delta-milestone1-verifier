@@ -2092,8 +2092,8 @@ function selectMarket(market){
  document.getElementById('tab-btc').classList.toggle('active',market==='btc');
  document.getElementById('tab-nifty').classList.toggle('active',market==='nifty');
  document.getElementById('tab-xaut').classList.toggle('active',market==='xaut');
- if(market==='xaut')refreshXaut().catch(e=>{setText('xaut-options-status','XAUT data unavailable: '+e.message}));
- if(market==='nifty')refreshNifty().catch(e=>{setText('nifty-developing-status','Nifty data unavailable: '+e.message}));
+ if(market==='xaut')refreshXaut().catch(e=>{setText('xaut-options-status','XAUT data unavailable: '+e.message);});
+ if(market==='nifty')refreshNifty().catch(e=>{setText('nifty-developing-status','Nifty data unavailable: '+e.message);});
 }
 function expirySummaryHtml(title,expiry,callOi,putOi,ratio,callWall,putWall,unavailable=false,spot=null,notionalMultiplier=1){
  const value=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
@@ -2476,7 +2476,7 @@ async function refresh(){
   '<tr><td>'+escHtml(s.sub_session)+'</td><td>'+s.candles+'</td><td>'+fmt(s.open)+'</td><td>'+fmt(s.high)+'</td><td>'+fmt(s.low)+'</td><td>'+fmt(s.close)+'</td><td>'+fmt(s.val)+'</td><td>'+fmt(s.poc)+'</td><td>'+fmt(s.vah)+'</td><td>'+escHtml(s.value_step)+'</td></tr>'
  ).join('')||'<tr><td colspan="10">No completed candles available for today</td></tr>';
  const trades=sh.trades||[];const open=trades.filter(t=>t.status==='OPEN').length;const total=trades.filter(t=>t.realized_r!==null).reduce((a,t)=>a+Number(t.realized_r),0);
- const totals=sh.totals||{};setText('shadow-r',Number(totals.realized_r||0).toFixed(2)+'R');document.getElementById('shadow-state').textContent+=' · '+(totals.open_trades||0)+' open · '+(totals.total_trades||0)+' total trades';
+ const totals=sh.totals||{};setText('shadow-r',Number(totals.realized_r||0).toFixed(2)+'R');const shadowStateNode=document.getElementById('shadow-state');if(shadowStateNode)setText('shadow-state',(shadowStateNode.textContent||'')+' · '+(totals.open_trades||0)+' open · '+(totals.total_trades||0)+' total trades');
  document.getElementById('trades').innerHTML=trades.length?trades.map(t=>'<tr><td>'+escHtml(t.session_date)+'</td><td>'+fmtGammaEntryTime(t.entry_time_utc)+'</td><td>'+escHtml(t.pattern)+'</td><td>'+escHtml(t.side)+'</td><td>'+escHtml(t.status)+'</td><td>'+fmt(t.entry_price)+'</td><td>'+fmt(t.stop_price)+'</td><td>'+fmt(t.target_price)+'</td><td>'+escHtml(t.discovery_state)+'</td><td>'+escHtml(t.oi_class)+'</td><td>'+fmtGammaEntryTime(t.exit_candle_close)+'</td><td>'+escHtml(t.exit_reason||'—')+'</td><td>'+ (t.realized_r===null?'—':Number(t.realized_r).toFixed(2)+'R')+'</td></tr>').join(''):'<tr><td colspan="13">No shadow trades logged yet</td></tr>';
 }
 document.getElementById('tab-btc').addEventListener('click',()=>selectMarket('btc'));document.getElementById('tab-nifty').addEventListener('click',()=>selectMarket('nifty'));document.getElementById('tab-xaut').addEventListener('click',()=>selectMarket('xaut'));
@@ -2497,7 +2497,7 @@ function startRefreshTimer(){
  if(document.hidden)return;
  refreshTimer=setInterval(refreshActiveMarket,REFRESH_INTERVAL_MS);
 }
-if(!document.hidden)refresh().catch(e=>{setText('asof','Data unavailable: '+e.message}));
+if(!document.hidden)refresh().catch(e=>{setText('asof','Data unavailable: '+e.message);});
 startRefreshTimer();
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){stopRefreshTimer();return;}
