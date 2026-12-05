@@ -699,11 +699,11 @@ def test_significant_strike_oi_badges_use_30m_and_ignore_minor_changes():
             }
 
 
-def test_significant_strike_oi_badges_fall_back_to_session_open_when_30m_has_no_15_btc_move():
+def test_significant_strike_oi_badges_fall_back_to_session_open_when_30m_has_no_1_btc_move():
     from browser_dashboard.main import _build_significant_strike_oi_changes
 
     rows, _ = _sample_front_expiry_option_rows()
-    baseline_30m = [dict(row, oi_btc=max(0.0, row["oi_btc"] - 5.0)) for row in rows]
+    baseline_30m = [dict(row, oi_btc=max(0.0, row["oi_btc"] - 0.5)) for row in rows]
     baseline_session = [
         dict(row, oi_btc=(0.0 if row["product_id"] == 3 else row["oi_btc"]))
         for row in rows
