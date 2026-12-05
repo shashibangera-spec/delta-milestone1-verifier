@@ -1611,3 +1611,31 @@ def test_v2_shadow_playbook_header_and_three_kpi_cards_match_value_ladder_grid()
     assert 'LAST EVALUATED BAR' in HTML
     assert '30m bar-close cursor' in HTML
     assert "((wins/trades)*100).toFixed(1)+'%'" in HTML
+
+
+
+def test_frozen_archive_drawer_is_closed_by_default_and_preserves_existing_ids_and_labels():
+    from browser_dashboard.main import HTML
+
+    assert '<details class="archive-drawer section" id="frozen-archive-drawer">' in HTML
+    assert '<details class="archive-drawer section" id="frozen-archive-drawer" open' not in HTML
+    assert 'id="gamma-blast-shadow-card"' in HTML
+    assert 'id="gamma-blast-kpis"' in HTML
+    assert 'id="gamma-blast-active"' in HTML
+    assert 'id="gamma-blast-recent"' in HTML
+    assert 'id="trades"' in HTML
+    assert 'OPTIONS GAMMA BLAST · SHADOW v0.1' in HTML
+    assert 'ARCHIVE · Playbook v1.4 · SHADOW_V1_4' in HTML
+
+
+def test_confluence_synthesis_uses_responsive_two_by_two_cards_and_status_pills_for_all_markets():
+    from browser_dashboard.main import HTML
+
+    for market in ("btc", "xaut", "nifty"):
+        assert f'id="{market}-confluence-panel"' in HTML
+        for suffix in ("auction", "slope", "oi", "options"):
+            assert f'id="{market}-confluence-{suffix}"' in HTML
+    assert ".confluence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))" in HTML
+    assert "@media(max-width:650px){.confluence-grid{grid-template-columns:1fr}" in HTML
+    assert ".status-pill.green" in HTML and ".status-pill.red" in HTML
+    assert "class=\"status-pill '" in HTML
