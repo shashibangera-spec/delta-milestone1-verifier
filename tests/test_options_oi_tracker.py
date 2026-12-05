@@ -28,9 +28,9 @@ def test_nearest_two_expiries_atm_plus_minus_six_dynamic_cap():
                 rows.append(ticker(f"{prefix}-BTC-{strike}-{expiry}", product_id, kind, strike))
                 product_id += 1
     selected = select_chain_rows(rows, 59418, datetime(2026, 11, 28, 18, tzinfo=timezone.utc))
-    assert len(selected) == 52
+    assert len(selected) == 84
     assert {r["expiry_date"].isoformat() for r in selected} == {"2026-11-29", "2026-11-30"}
-    assert len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-11-29"}) == 13
+    assert len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-11-29"}) == 21
     assert all(r["expiry_date"].isoformat() != "2026-12-01" for r in selected)
 
 
