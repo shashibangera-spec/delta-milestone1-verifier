@@ -1417,3 +1417,38 @@ def test_xaut_iv_skew_ui_uses_dynamic_method_label_and_subtitle():
 
     assert "const skewLabel='IV Skew · '+(m.iv_skew_label||'Unavailable')" in HTML
     assert "m.iv_skew_subtitle" in HTML
+
+
+def test_btc_top_two_gex_walls_include_30m_oi_change_status():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    baseline = [dict(row, oi_btc=max(0, row["oi_btc"] - 100)) for row in rows]
+    context = _build_options_strike_context(rows, 100000, snapshot, baseline)
+    assert len(context["call_gex_walls"]) == 2
+    assert len(context["put_gex_walls"]) == 2
+    assert all(row["status"] == "HOLDING" for row in context["call_gex_walls"])
+    assert all(row["status"] == "HOLDING" for row in context["put_gex_walls"])
+    assert context["max_pain_label"] == "Expiry Reference / OI-Derived Estimate"
+
+
+def test_all_market_tabs_have_four_bar_close_confluence_cards_and_v2_shadow_panel():
+    from browser_dashboard.main import HTML
+
+    for market in ("btc", "xaut", "nifty"):
+        for suffix in ("auction", "slope", "oi", "options"):
+            assert f'id="{market}-confluence-{suffix}"' in HTML
+    assert "LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M" in HTML
+    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" in HTML
+    assert "$0 REAL CAPITAL · SHADOW ONLY" in HTML
+    assert "ARCHIVE · Playbook v1.4 · SHADOW_V1_4" in HTML
+
+
+def test_v2_shadow_api_is_read_only_display_of_new_schema_and_zero_capital():
+    import inspect
+    from browser_dashboard.main import load_v2_shadow_context
+
+    source = inspect.getsource(load_v2_shadow_context)
+    assert "to_regclass('amt_engine_v20.shadow_state')" in source
+    assert "FROM amt_engine_v20.shadow_trades" in source
+    assert "real_capital_usd" in source
