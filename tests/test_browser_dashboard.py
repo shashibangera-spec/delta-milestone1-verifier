@@ -799,7 +799,8 @@ def test_load_overview_passes_unfiltered_price_history_to_subsession_calculator(
     from browser_dashboard import main
 
     source = inspect.getsource(main.load_overview)
-    assert "_calculate_subsession_value_progression(\n            latest_price_rows, session_start.date(), now" in source
+    assert "btc_progression = _calculate_subsession_value_progression(" in source
+    assert "latest_price_rows, session_start.date(), now" in source
 
 
 def _sample_front_expiry_option_rows():
