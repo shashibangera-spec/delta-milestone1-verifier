@@ -59,17 +59,21 @@ def test_backup_keeps_exact_numeric_json_and_isolated_supabase_schema():
     from pathlib import Path
     source = Path("scripts/backup_neon_to_supabase.py").read_text()
     migration = Path("migrations/20261205_supabase_neon_backup.sql").read_text()
-    workflow = Path(".github/workflows/daily_neon_to_supabase_backup.yml").read_text()
+    workflow = Path(".github/workflows/daily_neon_artifact_backup.yml").read_text()
     assert "row_to_json(t)::text AS __payload_json" in source
     assert "%s::jsonb" in backup.UPSERT_SQL
     assert "CREATE SCHEMA IF NOT EXISTS neon_backup" in migration
     assert "ENABLE ROW LEVEL SECURITY" in migration
     assert "REVOKE ALL ON SCHEMA neon_backup FROM PUBLIC, anon, authenticated" in migration
     assert "public." not in migration
+    assert 'cron: "15 0 * * *"' in workflow
     assert "workflow_dispatch" in workflow
-    assert "schedule:" not in workflow
-    assert "15 0 * * *" not in workflow
-    assert "SUPABASE_DB_URL" in workflow
+    assert "pg_dump" in workflow
+    assert "gzip -9" in workflow
+    assert "actions/upload-artifact@v4" in workflow
+    assert "retention-days: 30" in workflow
+    assert "SUPABASE_DB_URL" not in workflow
+    assert "supabase" not in workflow.lower()
 
 
 def test_nifty_live_smoke_is_manual_and_checks_http_and_persisted_rows():
@@ -83,3 +87,49 @@ def test_nifty_live_smoke_is_manual_and_checks_http_and_persisted_rows():
     assert 'result["http_status_history"]' in workflow
     assert "status not in (401, 403)" in workflow
     assert "options_oi.nifty_collection_runs" in workflow
+
+
+
+def test_btc_front_and_next_expiry_25_delta_skew_is_calculated_independently():
+    from browser_dashboard.main import _build_options_strike_context
+
+    snapshot = datetime(2026, 12, 5, 1, 30, tzinfo=timezone.utc)
+
+    def expiry_rows(expiry, iv_offset):
+        rows = []
+        for product_id, contract_type, delta, iv in (
+            (1, "call_options", 0.20, 0.50 + iv_offset),
+            (2, "call_options", 0.30, 0.54 + iv_offset),
+            (3, "put_options", -0.20, 0.60 + iv_offset),
+            (4, "put_options", -0.30, 0.64 + iv_offset),
+        ):
+            rows.append({
+                "expiry_ts": expiry, "expiry_date": expiry.date(),
+                "product_id": product_id, "contract_type": contract_type,
+                "strike_price": 100.0 + product_id, "oi_btc": 1.0,
+                "gamma": 0.01, "mark_iv": iv, "delta": delta,
+            })
+        return rows
+
+    front = _build_options_strike_context(
+        expiry_rows(snapshot + timedelta(hours=10), 0.0), 100.0, snapshot
+    )
+    next_day = _build_options_strike_context(
+        expiry_rows(snapshot + timedelta(days=1, hours=10), 0.10), 100.0, snapshot
+    )
+
+    assert front["iv_skew_method"] == "25_DELTA"
+    assert next_day["iv_skew_method"] == "25_DELTA"
+    assert front["iv_skew"] == pytest.approx(-10.0)
+    assert next_day["iv_skew"] == pytest.approx(-10.0)
+
+
+def test_options_oi_strip_renders_front_and_next_expiry_skew_side_by_side():
+    from browser_dashboard.main import HTML
+
+    assert "0-DTE · Front Expiry · 25Δ IV Skew" in HTML
+    assert "1-DTE · Next Expiry · 25Δ IV Skew" in HTML
+    assert "expiryMetrics.find(row=>row.expiry_rank===1)" in HTML
+    assert "expiryMetrics.find(row=>row.expiry_rank===2)" in HTML
+    assert "formatExpirySkew(frontExpirySkew)" in HTML
+    assert "formatExpirySkew(nextExpirySkew)" in HTML
