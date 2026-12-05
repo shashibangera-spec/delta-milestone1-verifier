@@ -176,6 +176,11 @@ def _one_expiry_context(selected, spot, baselines):
         "max_pain": min(strikes, key=lambda k: (payouts[k], k)),
         "max_pain_label": "Expiry Reference / OI-Derived Estimate",
         "local_pcr": put_total / call_total if call_total else None,
+        "total_call_oi": call_total, "total_put_oi": put_total,
+        "largest_call_strike": max(calls, key=lambda x: (x[1], -x[0]))[0] if calls else None,
+        "largest_call_oi": max((x[1] for x in calls), default=None),
+        "largest_put_strike": max(puts, key=lambda x: (x[1], x[0]))[0] if puts else None,
+        "largest_put_oi": max((x[1] for x in puts), default=None),
         "call_oi_wall": call_wall,
         "put_oi_wall": put_wall,
         "call25_iv": call_25,
@@ -253,6 +258,7 @@ def build_nifty_context(rows, spot_price, snapshot_ts, baselines=None):
         "max_pain": front["max_pain"],
         "max_pain_label": front["max_pain_label"],
         "local_pcr": front["local_pcr"],
+        "total_call_oi": front["total_call_oi"], "total_put_oi": front["total_put_oi"],
         "call_oi_wall": front["call_oi_wall"],
         "put_oi_wall": front["put_oi_wall"],
         "call25_iv": front["call25_iv"],
@@ -269,6 +275,7 @@ def build_nifty_context(rows, spot_price, snapshot_ts, baselines=None):
     return {
         "status": "READY", "reason": None, "snapshot_ts": snapshot_utc,
         "expiry_date": front["expiry_date"], "spot_price": spot,
+        "next_expiry": expiries[1] if len(expiries) > 1 else None,
         "metrics": metrics, "strikes": front_rows, "changes": changes,
         "expiries": expiries,
     }
