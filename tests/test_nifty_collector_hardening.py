@@ -84,3 +84,12 @@ def test_nifty_post_close_slots_are_allowed_but_weekends_are_not():
     assert collector._within_market_hours(datetime(2026, 12, 7, 15, 50, tzinfo=ist))
     assert not collector._within_market_hours(datetime(2026, 12, 7, 15, 50, 1, tzinfo=ist))
     assert not collector._within_market_hours(datetime(2026, 12, 5, 15, 46, tzinfo=ist))
+
+
+def test_nifty_telemetry_migration_persists_complete_http_status_history():
+    from pathlib import Path
+    migration = Path("migrations/20261205_nifty_collection_telemetry.sql").read_text()
+    source = Path("scripts/collect_nifty_options.py").read_text()
+    assert "http_status_history JSONB" in migration
+    assert 'Jsonb(status_sink["http_statuses"])' in source
+    assert "http_status_history=status_sink[\"http_statuses\"]" in source
