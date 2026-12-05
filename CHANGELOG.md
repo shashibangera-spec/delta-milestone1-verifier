@@ -109,3 +109,8 @@
 - Add the separate XAUT options-chain collector for the two nearest active expiries and ATM ±12 strikes, persisting contract and XAUT-normalized OI to `options_oi.xaut_chain_snapshots` (0.001 XAUT contract value; 16:00 UTC settlement).
 - Add XAUT read-only dashboard APIs and a third XAUTUSD tab with prior/developing value ladder, expiry/strike OI context, sub-session value progression, and Futures OI context. No Playbook v1.4 or Options-Gamma v0.1 logic is applied to XAUT.
 - Add offline tests; the additive Neon migration is manual and is not run by CI.
+
+
+## Phase 3 — BTC/XAUT options strike coverage
+- Expand Delta BTC and XAUT chain snapshots to ATM ±10 listed strikes for both nearest expiries (up to 84 BTC rows per cycle).
+- Preserve existing 25Δ interpolation bracketing and descriptive-only options context; no order or signal routing is introduced.
