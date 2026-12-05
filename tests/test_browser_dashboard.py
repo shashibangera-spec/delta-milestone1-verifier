@@ -1596,3 +1596,18 @@ def test_next_expiry_25_delta_skew_is_computed_from_next_expiry_rows_even_when_f
     )
     assert xaut_next["iv_skew_method"] == "25_DELTA"
     assert xaut_next["iv_skew"] == pytest.approx(-10.0)
+
+def test_v2_shadow_playbook_header_and_three_kpi_cards_match_value_ladder_grid():
+    from browser_dashboard.main import HTML
+
+    assert 'class="shadow-v2-header ladder-heading"' in HTML
+    assert 'class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span>' in HTML
+    assert ".shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))" in HTML
+    assert ".shadow-v2-card{min-width:0}" in HTML
+    assert 'class="ladder-metric shadow-v2-card"><small>NET CUMULATIVE R</small>' in HTML
+    assert 'Fees + 18% GST deducted' in HTML
+    assert 'WIN RATE · CLOSED TRADES' in HTML
+    assert 'Asset-specific status' in HTML
+    assert 'LAST EVALUATED BAR' in HTML
+    assert '30m bar-close cursor' in HTML
+    assert "((wins/trades)*100).toFixed(1)+'%'" in HTML
