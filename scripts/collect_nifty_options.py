@@ -4,11 +4,19 @@ from __future__ import annotations
 
 import os
 import random
+import sys
 import time as sleep_time
+from pathlib import Path
 from datetime import datetime, time, timezone
 from zoneinfo import ZoneInfo
 
 import psycopg
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from options_oi.nifty_context import enrich_nifty_chain_with_greeks
 
 BASE = "https://www.nseindia.com"
 IST = ZoneInfo("Asia/Kolkata")
@@ -186,20 +194,37 @@ def collect(database_url=None, snapshot_at=None):
                 atm = min(range(len(strikes)), key=lambda i: abs(strikes[i] - spot))
                 selected = strikes[max(0, atm - 10):atm + 11]
                 settlement = datetime.combine(expiry, time(10, 0), tzinfo=timezone.utc)
+                expiry_rows = []
                 for strike in selected:
                     item = indexed[strike]
                     for side in ("CE", "PE"):
                         quote = item.get(side)
                         if not isinstance(quote, dict):
                             continue
-                        rows.append((
-                            snapshot_ts, expiry, strike, side,
-                            int(quote.get("openInterest") or 0),
-                            int(quote.get("changeinOpenInterest") or 0),
-                            float(quote["impliedVolatility"]) if quote.get("impliedVolatility") is not None else None,
-                            float(quote["lastPrice"]) if quote.get("lastPrice") is not None else None,
-                            int(quote.get("totalTradedVolume") or 0), spot, settlement,
-                        ))
+                        expiry_rows.append({
+                            "snapshot_ts": snapshot_ts, "expiry_date": expiry,
+                            "strike_price": strike, "option_type": side,
+                            "open_interest": int(quote.get("openInterest") or 0),
+                            "change_in_oi": int(quote.get("changeinOpenInterest") or 0),
+                            "implied_volatility": float(quote["impliedVolatility"]) if quote.get("impliedVolatility") is not None else None,
+                            "last_price": float(quote["lastPrice"]) if quote.get("lastPrice") is not None else None,
+                            "total_traded_volume": int(quote.get("totalTradedVolume") or 0),
+                            "spot_price": spot, "expiry_ts": settlement,
+                        })
+                enriched_rows = enrich_nifty_chain_with_greeks(
+                    expiry_rows, spot, settlement, snapshot_ts
+                )
+                for row in enriched_rows:
+                    rows.append((
+                        row["snapshot_ts"], row["expiry_date"], row["strike_price"],
+                        row["option_type"], row["open_interest"], row["change_in_oi"],
+                        row["implied_volatility"], row["last_price"],
+                        row["total_traded_volume"], row["spot_price"], row["expiry_ts"],
+                        row["synthetic_forward"], row["synthetic_forward_mad"],
+                        row["synthetic_forward_pair_count"], row["synthetic_delta"],
+                        row["synthetic_gamma"], row["discount_factor"],
+                        row["time_to_expiry_years"], row["greeks_method"],
+                    ))
             if not rows:
                 raise RuntimeError("No CE/PE contracts returned in ATM ±10 window")
             with psycopg.connect(url, sslmode="require", connect_timeout=20) as conn:
@@ -207,13 +232,22 @@ def collect(database_url=None, snapshot_at=None):
                     cur.executemany(
                         """INSERT INTO options_oi.nifty_chain_snapshots
                         (snapshot_ts,expiry_date,strike_price,option_type,open_interest,change_in_oi,
-                         implied_volatility,last_price,total_traded_volume,spot_price,expiry_ts)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                         implied_volatility,last_price,total_traded_volume,spot_price,expiry_ts,
+                         synthetic_forward,synthetic_forward_mad,synthetic_forward_pair_count,
+                         synthetic_delta,synthetic_gamma,discount_factor,time_to_expiry_years,greeks_method)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                         ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type) DO UPDATE SET
                         open_interest=EXCLUDED.open_interest,change_in_oi=EXCLUDED.change_in_oi,
                         implied_volatility=EXCLUDED.implied_volatility,last_price=EXCLUDED.last_price,
                         total_traded_volume=EXCLUDED.total_traded_volume,spot_price=EXCLUDED.spot_price,
-                        expiry_ts=EXCLUDED.expiry_ts""", rows,
+                        expiry_ts=EXCLUDED.expiry_ts,
+                        synthetic_forward=EXCLUDED.synthetic_forward,
+                        synthetic_forward_mad=EXCLUDED.synthetic_forward_mad,
+                        synthetic_forward_pair_count=EXCLUDED.synthetic_forward_pair_count,
+                        synthetic_delta=EXCLUDED.synthetic_delta,synthetic_gamma=EXCLUDED.synthetic_gamma,
+                        discount_factor=EXCLUDED.discount_factor,
+                        time_to_expiry_years=EXCLUDED.time_to_expiry_years,
+                        greeks_method=EXCLUDED.greeks_method""", rows,
                     )
                     cur.execute(
                         "DELETE FROM options_oi.nifty_chain_snapshots WHERE expiry_ts < %s - INTERVAL '24 hours'",
@@ -229,6 +263,7 @@ def collect(database_url=None, snapshot_at=None):
                     )
             return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot,
                     "rows_saved": len(rows), "http_status": status_sink["http_status"],
+                    "greeks_rows": sum(1 for row in rows if row[14] is not None and row[15] is not None),
                     "attempt_count": status_sink["attempts"]}
         finally:
             session.close()
