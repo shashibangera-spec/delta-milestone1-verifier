@@ -1303,7 +1303,8 @@ def load_nifty_options_context():
                 SELECT a.label,s.snapshot_ts,s.expiry_date,s.strike_price,s.option_type,
                        s.open_interest,s.change_in_oi,s.implied_volatility,s.last_price,
                        s.total_traded_volume,s.spot_price,s.expiry_ts,
-                       s.synthetic_forward,s.synthetic_delta,s.synthetic_gamma,s.discount_factor,
+                       s.synthetic_forward,s.synthetic_forward_mad,s.synthetic_forward_pair_count,
+                       s.synthetic_delta,s.synthetic_gamma,s.discount_factor,
                        s.time_to_expiry_years,s.greeks_method
                 FROM anchors a LEFT JOIN options_oi.nifty_chain_snapshots s
                   ON s.snapshot_ts=a.ts
