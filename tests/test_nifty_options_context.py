@@ -100,3 +100,24 @@ def test_25_delta_skew_and_top_two_gamma_oi_walls_use_bracketed_greeks():
     assert out["metrics"]["call_gex_walls"][0]["status"] == "HOLDING"
     assert out["metrics"]["put_gex_walls"][0]["status"] == "HOLDING"
     assert out["metrics"]["max_pain_label"] == "Expiry Reference / OI-Derived Estimate"
+
+
+def test_chain_enrichment_persists_black76_delta_gamma_and_parity_forward_metadata():
+    from options_oi.nifty_context import enrich_nifty_chain_with_greeks
+    snapshot = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+    expiry_ts = datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc)
+    rows = []
+    for strike, call, put in ((100, 5, 3), (101, 4, 3), (102, 2, 2)):
+        rows.extend([
+            {"strike_price": strike, "option_type": "CE", "last_price": call,
+             "implied_volatility": 25.0},
+            {"strike_price": strike, "option_type": "PE", "last_price": put,
+             "implied_volatility": 25.0},
+        ])
+    enriched = enrich_nifty_chain_with_greeks(rows, 102, expiry_ts, snapshot)
+    assert len(enriched) == 6
+    assert all(row["synthetic_forward"] == pytest.approx(102) for row in enriched)
+    assert all(row["synthetic_forward_pair_count"] == 3 for row in enriched)
+    assert all(row["synthetic_delta"] is not None for row in enriched)
+    assert all(row["synthetic_gamma"] > 0 for row in enriched)
+    assert all(row["greeks_method"] == "BLACK76_PUT_CALL_PARITY_ZERO_CARRY_INDICATIVE" for row in enriched)
