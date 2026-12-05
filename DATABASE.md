@@ -16,8 +16,8 @@ separate connection and transaction. The dashboard reads through its existing
 read-only `SOURCE_DATABASE_URL` connection, which is validated against the
 approved collector-branch host and `amt_dashboard_ro` identity.
 
-Rows are sampled for the nearest two upcoming expiries and ATM +/- six listed
-strikes per expiry and option type (up to 52 rows). `expiry_ts` is 12:00 UTC on
+Rows are sampled for the nearest two upcoming expiries and ATM +/- ten listed
+strikes per expiry and option type (up to 84 rows). `expiry_ts` is 12:00 UTC on
 the symbol's DDMMYY date. The retention predicate is
 `expiry_ts < snapshot_ts - interval '14 days'`, i.e. settlement plus 24 hours.
 
@@ -95,6 +95,6 @@ payload. No schema or migration change is required.
 ## XAUT options OI snapshots
 Apply `migrations/20261130_xaut_options_oi.sql` manually to database `amt_research` on the existing collector branch `br-lingering-grass-ao07mgrx`. No Neon branch is created. The migration adds only `options_oi.xaut_chain_snapshots` and SELECT access for the existing `amt_dashboard_ro` role; it does not alter BTC/NIFTY tables or role definitions.
 
-The XAUT options collector is separate from the BTC options collector and Options-Gamma path. It samples the two nearest active expiries, ATM ±12 strikes, and uses the 16:00 UTC settlement convention and 0.001 XAUT contract value. The dashboard reads this table through the existing read-only source connection. The XAUT candle path writes paired `XAUTUSD` / `OI:XAUTUSD` rows to the existing `research.delta_candles` table with a seven-day idempotent backfill; it does not participate in BTC historical integrity checks.
+The XAUT options collector is separate from the BTC options collector and Options-Gamma path. It samples the two nearest active expiries, ATM ±10 strikes, and uses the 16:00 UTC settlement convention and 0.001 XAUT contract value. The dashboard reads this table through the existing read-only source connection. The XAUT candle path writes paired `XAUTUSD` / `OI:XAUTUSD` rows to the existing `research.delta_candles` table with a seven-day idempotent backfill; it does not participate in BTC historical integrity checks.
 
 Rollback is manual and requires separate approval. Revoke SELECT and drop only `options_oi.xaut_chain_snapshots`; do not drop the shared `options_oi` schema or any BTC/NIFTY objects.
