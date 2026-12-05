@@ -1262,7 +1262,7 @@ def nifty_options_overview(_username: str = Depends(require_dashboard_auth)):
     except Exception as exc:
         raise HTTPException(status_code=503,detail=f"NIFTY options unavailable: {type(exc).__name__}") from exc
 
-def _build_options_strike_context(rows, spot_price, snapshot_ts):
+def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=None):
     """Build read-only front-expiry options metrics from the existing chain snapshot."""
     import math
 
@@ -1277,7 +1277,7 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
     unavailable = {
         "status": "UNAVAILABLE", "expiry_code": None, "spot_price": spot,
         "max_pain": None, "local_pcr": None, "call_gex_wall": None,
-        "put_gex_wall": None, "iv_skew": None, "strikes": [],
+        "put_gex_wall": None, "iv_skew": None, "call_gex_walls": [], "put_gex_walls": [], "strikes": [],
     }
     if spot is None or spot <= 0 or snapshot_ts is None:
         return unavailable
@@ -1315,22 +1315,33 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
     call_total = put_total = 0.0
     call_gex, put_gex = {}, {}
     iv_by_side = {"call_options": [], "put_options": []}
+    previous_by_product = {
+        int(row["product_id"]): row for row in (baseline_rows or [])
+        if row.get("product_id") is not None
+    }
     for row, strike, oi, kind in selected:
         item = by_strike.setdefault(strike, {
             "strike_price": strike, "call_oi_btc": 0.0, "put_oi_btc": 0.0,
             "call_gex": 0.0, "put_gex": 0.0,
+            "call_change_btc": None, "put_change_btc": None,
         })
         gamma, iv, delta = num(row.get("gamma")), num(row.get("mark_iv")), num(row.get("delta"))
         exposure = gamma * oi * spot * spot if gamma is not None and gamma >= 0 else None
+        prior = previous_by_product.get(int(row["product_id"])) if row.get("product_id") is not None else None
+        oi_change = None if prior is None else oi - float(prior.get("oi_btc") or 0)
         if kind == "call_options":
             item["call_oi_btc"] += oi
             call_total += oi
+            if oi_change is not None:
+                item["call_change_btc"] = (item["call_change_btc"] or 0.0) + oi_change
             if exposure is not None:
                 item["call_gex"] += exposure
                 call_gex[strike] = call_gex.get(strike, 0.0) + exposure
         else:
             item["put_oi_btc"] += oi
             put_total += oi
+            if oi_change is not None:
+                item["put_change_btc"] = (item["put_change_btc"] or 0.0) + oi_change
             if exposure is not None:
                 item["put_gex"] += exposure
                 put_gex[strike] = put_gex.get(strike, 0.0) + exposure
@@ -1403,12 +1414,27 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
     else:
         skew_label = ("25Δ Call IV Premium" if skew > 0 else "25Δ Put IV Premium" if skew < 0 else
                       "Neutral 25Δ Skew")
+    def top_walls(gex_by_strike, side):
+        oi_key = "call_oi_btc" if side == "call" else "put_oi_btc"
+        change_key = "call_change_btc" if side == "call" else "put_change_btc"
+        walls = []
+        for strike, exposure in sorted(gex_by_strike.items(), key=lambda item: (-item[1], item[0]))[:2]:
+            item = by_strike[strike]
+            change = item[change_key]
+            walls.append({"strike_price": strike, "gex": exposure, "oi_btc": item[oi_key],
+                          "change_in_oi_30m": change,
+                          "status": "UNAVAILABLE" if change is None else ("HOLDING" if change >= 0 else "REDUCING")})
+        return walls
     return {
         "status": "READY", "expiry_code": expiry_code, "spot_price": spot,
-        "max_pain": max_pain, "local_pcr": put_total / call_total if call_total else None,
+        "max_pain": max_pain, "max_pain_label": "Expiry Reference / OI-Derived Estimate",
+        "local_pcr": put_total / call_total if call_total else None,
         "call_gex_wall": max(call_gex, key=lambda k: (call_gex[k], -k)) if call_gex else None,
         "put_gex_wall": max(put_gex, key=lambda k: (put_gex[k], -k)) if put_gex else None,
+        "call_gex_walls": top_walls(call_gex, "call"),
+        "put_gex_walls": top_walls(put_gex, "put"),
         "iv_skew": skew, "iv_skew_label": skew_label, "iv_skew_method": skew_method,
+        "rr25_status": "READY" if skew is not None and skew_method == "25_DELTA" else "UNAVAILABLE",
         "strikes": [by_strike[k] for k in sorted(by_strike, reverse=True)],
     }
 
