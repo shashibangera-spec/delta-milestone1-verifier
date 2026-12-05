@@ -103,7 +103,7 @@ The NIFTY collector is isolated to options_oi.nifty_chain_snapshots and options_
 
 - HTTP uses curl_cffi with impersonate=chrome, an NSE homepage cookie warm-up, option-chain-v3 primary endpoint and option-chain-indices fallback.
 - HTTP 401/403 receives bounded retry/backoff with jitter; no rapid retry loop. A failed scheduled slot is consumed so the worker waits for the next slot.
-- Telemetry records scheduled timestamp, snapshot timestamp, HTTP status, rows captured, attempt count, success, spot price and error message.
+- Telemetry records scheduled timestamp, snapshot timestamp, final HTTP status, the complete per-request HTTP status history, rows captured, attempt count, success, spot price and error message.
 - Capture window: ATM ±10 listed strikes for each of the two nearest active expiries.
 - Synthetic forward is an indicative zero-carry put-call-parity estimate: F = K + CE_LTP - PE_LTP. At least three matched CE/PE strikes are required; candidate forwards more than 5% away from spot are rejected; the median is used.
 - Black-76 uses discount factor 1.0 and NSE IV converted from percent to decimal. Signed forward delta and positive gamma are stored with synthetic forward, MAD, matched-pair count, time to expiry and method label.
