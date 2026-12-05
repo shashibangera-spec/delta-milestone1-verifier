@@ -209,7 +209,15 @@ def _one_expiry_context(selected, spot, baselines):
         key=lambda r: _number(r["strike_price"]), reverse=True)[:10]
     otm_call_iv = sum(_number(r["implied_volatility"]) for r in otm_calls) / len(otm_calls) if otm_calls else None
     otm_put_iv = sum(_number(r["implied_volatility"]) for r in otm_puts) / len(otm_puts) if otm_puts else None
+    forwards = [_number(r.get("synthetic_forward")) for r in selected if _number(r.get("synthetic_forward")) is not None]
+    forward_mads = [_number(r.get("synthetic_forward_mad")) for r in selected if _number(r.get("synthetic_forward_mad")) is not None]
+    forward_counts = [_number(r.get("synthetic_forward_pair_count")) for r in selected if _number(r.get("synthetic_forward_pair_count")) is not None]
+    methods = [r.get("greeks_method") for r in selected if r.get("greeks_method")]
     return {
+        "synthetic_forward": forwards[0] if forwards else None,
+        "synthetic_forward_mad": forward_mads[0] if forward_mads else None,
+        "synthetic_forward_pair_count": int(forward_counts[0]) if forward_counts else 0,
+        "greeks_method": methods[0] if methods else "UNAVAILABLE",
         "max_pain": min(strikes, key=lambda k: (payouts[k], k)),
         "max_pain_label": "Expiry Reference / OI-Derived Estimate",
         "local_pcr": put_total / call_total if call_total else None,
@@ -292,6 +300,10 @@ def build_nifty_context(rows, spot_price, snapshot_ts, baselines=None):
                                 "option_type": current["option_type"], "change_in_oi": delta})
     front_rows = front["strikes"]
     metrics = {
+        "synthetic_forward": front["synthetic_forward"],
+        "synthetic_forward_mad": front["synthetic_forward_mad"],
+        "synthetic_forward_pair_count": front["synthetic_forward_pair_count"],
+        "greeks_method": front["greeks_method"],
         "max_pain": front["max_pain"],
         "max_pain_label": front["max_pain_label"],
         "local_pcr": front["local_pcr"],
