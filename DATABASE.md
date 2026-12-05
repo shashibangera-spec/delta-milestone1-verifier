@@ -111,7 +111,7 @@ XAUT Candidate A uses 0-DTE primary options, a flat-slope prior-value rejection/
 
 ## NIFTY telemetry and synthetic Black-76 columns
 
-Apply migrations/20261205_nifty_collection_telemetry.sql manually to amt_research on source branch br-lingering-grass-ao07mgrx. It adds only the NIFTY collection-run telemetry table and NIFTY-only synthetic forward/Greek columns to options_oi.nifty_chain_snapshots. The collector records scheduled time, snapshot time, HTTP status, rows captured, attempt count, success, spot and error text. amt_research_owner can write; the existing amt_dashboard_ro can read. No BTC/XAUT or Supabase V1.0 table is altered.
+Apply migrations/20261205_nifty_collection_telemetry.sql manually to amt_research on source branch br-lingering-grass-ao07mgrx. It adds only the NIFTY collection-run telemetry table and NIFTY-only synthetic forward/Greek columns to options_oi.nifty_chain_snapshots. The collector records scheduled time, snapshot time, final HTTP status plus the full per-request HTTP status history, rows captured, attempt count, success, spot and error text. amt_research_owner can write; the existing amt_dashboard_ro can read. No BTC/XAUT or Supabase V1.0 table is altered.
 
 Synthetic Greeks use Black-76 with an indicative zero-carry parity forward F = K + CE_LTP - PE_LTP, requiring at least three matched CE/PE strikes and rejecting parity estimates more than 5% from spot. The median forward, MAD, matched-pair count, discount factor 1.0, time-to-expiry, signed delta, positive gamma and method label are stored per row. This is a synthetic estimate, not a quoted NSE futures forward. NIFTY 25Δ RR is interpolated only when both call and put delta sets bracket 0.25.
 
