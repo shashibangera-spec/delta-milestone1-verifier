@@ -33,14 +33,14 @@ def test_401_403_retry_is_bounded_to_two_attempts(monkeypatch):
     monkeypatch.setattr(collector.sleep_time, "sleep", waits.append)
     monkeypatch.setattr(collector.random, "uniform", lambda low, high: 1.25)
     session = FakeSession([FakeResponse(403), FakeResponse(403)])
-    sink = {"http_status": None, "attempts": 0}
+    sink = {"http_status": None, "http_statuses": [], "attempts": 0}
 
     with pytest.raises(collector.NSEHTTPError) as exc:
         collector._request_json(session, collector.BASE + "/api/test", status_sink=sink)
 
     assert exc.value.status_code == 403
     assert len(session.calls) == 2
-    assert sink == {"http_status": 403, "attempts": 2}
+    assert sink == {"http_status": 403, "http_statuses": [403, 403], "attempts": 2}
     assert waits == [1.25]
 
 
@@ -64,7 +64,7 @@ def test_chain_automatically_falls_back_from_v3_to_indices(monkeypatch):
     assert len(session.calls) == 2
     assert session.calls[0][0].endswith("/api/option-chain-v3")
     assert session.calls[1][0].endswith("/api/option-chain-indices")
-    assert sink == {"http_status": 200, "attempts": 2}
+    assert sink == {"http_status": 200, "http_statuses": [403, 200], "attempts": 2}
 
 
 def test_chain_fallback_error_reports_both_endpoints(monkeypatch):
