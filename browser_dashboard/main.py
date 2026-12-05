@@ -961,7 +961,7 @@ def load_nifty_overview():
 
 
 
-def _xaut_profile(rows, start, end, row_size=5.0):
+def _xaut_profile(rows, start, end, row_size=1.0):
     """Small-granularity descriptive 70% TPO profile for XAUT 30m candles."""
     from math import ceil
     selected=[r for r in rows if start <= r["candle_time"] < end and
@@ -1066,7 +1066,7 @@ def load_xaut_overview():
       "slope_context":xaut_slope,"futures_oi_flow":xaut_oi_flow,
       "futures_oi":{"latest":xaut_oi_flow.get("latest"),"previous":xaut_oi_flow.get("previous"),
                     "delta":xaut_oi_flow.get("delta_30m"),"delta_session":xaut_oi_flow.get("delta_session")},
-      "as_of_utc":now,"row_size":5,"value_area_percent":70})
+      "as_of_utc":now,"row_size":1,"value_area_percent":70})
 
 def _xaut_largest_oi(strikes, side):
     """Return the largest per-strike OI and its strike for one XAUT option side."""
@@ -1908,7 +1908,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 
 <section id="xaut-view" class="section" hidden>
  <section class="panel section ladder-card" id="xaut-value-ladder-card" aria-label="XAUTUSD prior and live developing value ladder">
-  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">XAUTUSD · 5.00 price rows · 70% value area · descriptive only</div></div><span class="pill">READ-ONLY</span></div>
+  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">XAUTUSD · 1.00 price rows · 70% value area · descriptive only</div></div><span class="pill">READ-ONLY</span></div>
   <div class="ladder-metrics" id="xaut-ladder-metrics"></div><div class="ladder-plot" id="xaut-ladder-plot" aria-live="polite"></div>
   <div class="sub ladder-note">TPO profile from completed 30m XAUTUSD candles. No Playbook, directional trigger, or execution logic.</div>
  </section>
@@ -1924,7 +1924,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>
   <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
   <tbody id="xaut-subsession-progression"><tr><td colspan="10">Loading completed XAUT candles…</td></tr></tbody></table></div>
-  <div class="sub">Prior US Overnight · Asia · Europe · US Cash · 5.00 TPO rows · 70% value area.</div>
+  <div class="sub">Prior US Overnight · Asia · Europe · US Cash · 1.00 TPO rows · 70% value area.</div>
  </section>
  <section class="panel section" id="xaut-options-card">
   <div class="ladder-heading"><div><h2>OPTIONS OI · EXPIRY & STRIKE CONTEXT</h2><div class="sub">Delta India XAUT options · 0.001 XAUT contract multiplier · descriptive context only</div></div><span class="pill">READ-ONLY</span></div>
