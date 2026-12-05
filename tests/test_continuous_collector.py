@@ -293,7 +293,8 @@ class NiftyCollectionSchedulerTests(unittest.TestCase):
         from scripts import collect_nifty_options
         source = inspect.getsource(collect_nifty_options.collect)
         self.assertIn("def collect(database_url=None, snapshot_at=None)", source)
-        self.assertIn("rows.append((snapshot_ts", source)
+        self.assertIn("rows.append((", source)
+        self.assertIn("snapshot_ts, expiry, strike, side", source)
         self.assertIn("ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type)", source)
 
 
