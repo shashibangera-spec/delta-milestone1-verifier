@@ -2017,6 +2017,48 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 </main>
 <script>
 let activeMarket='btc';
+let latestBtcOverview=null,latestBtcOptions=null;
+let latestXautOverview=null,latestXautOptions=null;
+let latestNiftyOverview=null,latestNiftyOptions=null;
+
+function renderConfluence(market,overview,options){
+ if(!overview)return;
+ const put=(suffix,html)=>{const el=document.getElementById(market+'-confluence-'+suffix);if(el)el.innerHTML=html;};
+ const n=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
+ const prior=market==='btc'?(overview.prior_profile||{}):(overview.prior||{});
+ const vah=prior.vah_upper??prior.vah??null,val=prior.val_lower??prior.val??null;
+ const poc=prior.poc??(prior.poc_lower!==undefined&&prior.poc_upper!==undefined?(Number(prior.poc_lower)+Number(prior.poc_upper))/2:null);
+ const cmp=market==='btc'?overview.live?.price?.close_value:(overview.latest_price?.close??overview.canonical_cmp?.close);
+ const range=market==='btc'?overview.auction_context?.live_intraday_swing?.current_range:overview.current_range;
+ const priorRange=market==='btc'?overview.auction_context?.live_intraday_swing?.prior_range:overview.prior_range;
+ let location='Prior value unavailable';
+ if(cmp!==null&&cmp!==undefined&&vah!==null&&val!==null){
+  if(Number(cmp)>Number(vah))location='Above prior VAH · breakout area';
+  else if(Number(cmp)<Number(val))location='Below prior VAL · breakdown area';
+  else if(range&&priorRange&&range.high!==null&&range.low!==null&&priorRange.high!==null&&priorRange.low!==null&&Number(range.high)<=Number(priorRange.high)&&Number(range.low)>=Number(priorRange.low))location='Inside-day balance';
+  else location='Within prior value · balance / stasis';
+ }
+ put('auction','<div class="primary">'+escHtml(location)+'</div><div class="secondary">Prior VAH '+n(vah)+' · POC '+n(poc)+' · VAL '+n(val)+'<br>Latest completed close '+n(cmp)+(prior.session_date?' · Profile '+escHtml(prior.session_date):'')+'</div>');
+ const slope=overview.slope_context||{},regime=slope.display_label||({GREEN:'GREEN',RED:'RED',FLAT:'YELLOW'}[slope.regime]||'UNAVAILABLE');
+ let step=overview.subsession_value_step;
+ if(!step){const rows=overview.subsession_value_progression||overview.intraday_value_progression||[];step=rows.length?rows[rows.length-1].value_step:null;}
+ put('slope','<div class="primary">EMA19 Slope: '+escHtml(regime)+'</div><div class="secondary">NormSlope '+n(slope.norm_slope)+' · EMA19 '+n(slope.ema19)+' · Wilder ATR20 '+n(slope.atr20)+'<br>Sub-session value step: '+escHtml(step||'UNAVAILABLE')+'</div>');
+ const oi=overview.futures_oi_flow||{};
+ if(oi.status!=='READY')put('oi','<div class="primary">Futures OI feed unavailable</div><div class="secondary">'+escHtml(oi.reason||'No aligned 30m Futures OI series for this spot feed')+'</div>');
+ else put('oi','<div class="primary">'+escHtml(oi.classification==='NEW_POSITIONING'?'OI expanding · new positioning':oi.classification==='UNWINDING'?'OI contracting · position reduction':'OI unchanged')+'</div><div class="secondary">30m Δ OI '+(oi.delta_30m>0?'+':'')+n(oi.delta_30m)+' · Session Δ OI '+(oi.delta_session>0?'+':'')+n(oi.delta_session)+'<br>Values are descriptive changes, not proof of trader intent.</div>');
+ if(!options){put('options','<div class="primary">Options context unavailable</div><div class="secondary">Waiting for the latest aligned expiry snapshots.</div>');return;}
+ let expiries=market==='btc'?(options.expiry_metrics||[]):(options.expiries||[]);
+ let front=expiries[0]||(market==='nifty'?options.metrics:null);
+ let next=expiries[1]||(market==='nifty'?options.next_expiry:null);
+ const wallLines=(label,walls)=>'<div class="wall-line"><b>'+label+'</b> '+((walls||[]).length?(walls||[]).map((w,i)=>'#'+(i+1)+' '+n(w.strike_price)+' · ΔOI '+(w.change_in_oi_30m>0?'+':'')+n(w.change_in_oi_30m)+' · '+escHtml(w.status||'UNAVAILABLE')).join(' · '):'N/A')+'</div>';
+ const skew=row=>{const value=row?(row.rr25??row.iv_skew):null;return value===null||value===undefined?'N/A':(Number(value)>0?'+':'')+n(value)+' vol pts';};
+ const maxPain=front?(front.max_pain??front.max_pain_price):null;
+ const maxLabel=front?(front.max_pain_label||'Expiry Reference / OI-Derived Estimate'):'Expiry Reference / OI-Derived Estimate';
+ put('options','<div class="primary">0-DTE 25Δ RR25: '+skew(front)+' · 1-DTE: '+skew(next)+'</div>'+
+  wallLines('Call GEX walls · '+(front?'#1 / #2':'—'),front&&front.call_gex_walls)+
+  wallLines('Put GEX walls · '+(front?'#1 / #2':'—'),front&&front.put_gex_walls)+
+  '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>Wall Δ OI is ~30m where a comparison snapshot exists. HOLDING means OI did not fall; REDUCING means it fell.</div>');
+}
 function selectMarket(market){
  activeMarket=market;
  refreshShadowV2();
@@ -2060,6 +2102,7 @@ async function refreshNiftyOptions(){
  try{
   const r=await fetch('/api/nifty-options-oi',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
   const d=await r.json(),m=d.metrics||{};
+  latestNiftyOptions=d;renderConfluence('nifty',latestNiftyOverview,latestNiftyOptions);
   if(d.status!=='READY'){
    status.textContent=d.reason||'NIFTY options context unavailable';
    document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">NIFTY option-chain context unavailable · N/A</div>';
@@ -2134,6 +2177,7 @@ async function refreshXautOptions(){
  try{
   const r=await fetch('/api/xaut-options',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
   const d=await r.json();
+  latestXautOptions=d;renderConfluence('xaut',latestXautOverview,latestXautOptions);
   if(d.status!=='READY'){status.textContent=d.reason||'XAUT options unavailable';return;}
   const expiries=d.expiries||[],m=expiries[0]||{},next=expiries[1]||{};
   document.getElementById('xaut-front-expiry-summary').innerHTML=xautExpirySummary('Active Expiry',m,d.spot_price);
@@ -2265,7 +2309,7 @@ async function refreshOptionsOi(){
  const status=document.getElementById('options-oi-status');
  try{
   const response=await fetch('/api/options-oi',{cache:'no-store'});
-  const data=await response.json();
+  const data=await response.json();latestBtcOptions=data;renderConfluence('btc',latestBtcOverview,latestBtcOptions);
   if(data.status!=='READY'){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('btc-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);
