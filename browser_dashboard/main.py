@@ -731,6 +731,13 @@ def load_overview():
         delta = oi_context["entry_oi"] - oi_context["opening_oi"]
         oi_context.update({"delta": delta, "class": "EXPANSION" if delta > 0 else "CONTRACTION_OR_FLAT"})
 
+    futures_oi_flow = _futures_oi_flow(oi_rows)
+    btc_slope = _market_slope_context(latest_price_rows)
+    btc_progression = _calculate_subsession_value_progression(
+        latest_price_rows, session_start.date(), now
+    )
+    latest_step = btc_progression[-1].get("value_step") if btc_progression else None
+
     btc_ladder = _build_value_ladder_model(
         "BTCUSD",
         latest_price_rows[-1]["close_value"] if latest_price_rows else None,
@@ -757,9 +764,10 @@ def load_overview():
         "profile": profile,
         "prior_profile": prior_profile,
         "developing": live_developing,
-        "subsession_value_progression": _calculate_subsession_value_progression(
-            latest_price_rows, session_start.date(), now
-        ),
+        "subsession_value_progression": btc_progression,
+        "slope_context": btc_slope,
+        "subsession_value_step": latest_step,
+        "futures_oi_flow": futures_oi_flow,
         "auction_context": auction_context,
         "live": {
             "price": latest_price_rows[-1] if latest_price_rows else None,
