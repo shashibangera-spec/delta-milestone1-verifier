@@ -246,7 +246,7 @@ class NiftyCollectionSchedulerTests(unittest.TestCase):
              (13,16),(13,46),(14,16),(14,46),(15,16),(15,41)],
         )
 
-    def test_nifty_collector_market_hours_include_final_1541_slot_but_stop_at_1545(self):
+    def test_nifty_collector_market_hours_include_1531_and_1546_post_close_slots(self):
         from zoneinfo import ZoneInfo
         from scripts.collect_nifty_options import _within_market_hours
 
