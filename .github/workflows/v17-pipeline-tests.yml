@@ -7,7 +7,6 @@ on:
       - feat/v17-historical-backfill-daily-pipeline
       - feat/gate-d-e-playbook-v13-dashboard
       - feat/playbook-v1-4-shadow
-      - feat/phases-2-4-shadow-v2-nifty-dashboard-backup
     paths:
       - "amt_engine/v17_pipeline.py"
       - "tests/test_v17_pipeline.py"
