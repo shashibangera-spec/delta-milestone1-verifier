@@ -54,7 +54,7 @@ jobs:
           from pathlib import Path
           result = json.loads(Path("nifty-smoke-output.txt").read_text().strip().splitlines()[-1])
           assert result["http_status"] == 200, result
-          assert result["rows_saved"] >= 40, result
+          assert 40 <= result["rows_saved"] <= 84, result
           assert result["http_status_history"], result
           assert all(status not in (401, 403) for status in result["http_status_history"]), result
           assert result["greeks_rows"] > 0, result
@@ -79,7 +79,7 @@ jobs:
                                  WHERE snapshot_ts=%s ORDER BY recorded_at DESC LIMIT 1""",
                               (result["snapshot_ts"],))
                   telemetry = cur.fetchone()
-          assert rows == result["rows_saved"] and rows >= 40
+          assert rows == result["rows_saved"] and 40 <= rows <= 84
           assert deltas > 0 and gammas > 0
           assert telemetry and telemetry[0] == 200 and telemetry[2] == rows and telemetry[3] is True
           assert all(status not in (401, 403) for status in telemetry[1])
