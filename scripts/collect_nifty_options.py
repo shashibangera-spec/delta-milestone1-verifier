@@ -65,6 +65,7 @@ def _request_json(session, url, params=None, *, status_sink=None, max_attempts=M
             status = int(response.status_code)
             if status_sink is not None:
                 status_sink["http_status"] = status
+                status_sink.setdefault("http_statuses", []).append(status)
                 status_sink["attempts"] = status_sink.get("attempts", 0) + 1
             if status in (401, 403) and attempt < max_attempts:
                 sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
@@ -123,19 +124,21 @@ def _expiry_dates(session, status_sink=None):
     return values
 
 
-def _record_telemetry(database_url, *, scheduled_at, http_status, rows_captured,
-                      attempt_count, success, error_message, snapshot_ts=None, spot_price=None):
+def _record_telemetry(database_url, *, scheduled_at, http_status, http_status_history,
+                      rows_captured, attempt_count, success, error_message,
+                      snapshot_ts=None, spot_price=None):
     """Persist success and failure evidence; telemetry errors never mask collector errors."""
     try:
         with psycopg.connect(database_url, sslmode="require", connect_timeout=15) as conn:
             with conn.cursor() as cur:
                 cur.execute(
                     """INSERT INTO options_oi.nifty_collection_runs
-                       (scheduled_at, snapshot_ts, http_status, rows_captured, attempt_count,
-                        success, spot_price, error_message)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
-                    (scheduled_at, snapshot_ts, http_status, rows_captured, attempt_count,
-                     success, spot_price, (error_message or "")[:2000] or None),
+                       (scheduled_at, snapshot_ts, http_status, http_status_history,
+                        rows_captured, attempt_count, success, spot_price, error_message)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                    (scheduled_at, snapshot_ts, http_status, Jsonb(http_status_history or []),
+                     rows_captured, attempt_count, success, spot_price,
+                     (error_message or "")[:2000] or None),
                 )
     except Exception as telemetry_error:
         print(f"NIFTY_TELEMETRY_WRITE_FAILED: {type(telemetry_error).__name__}: {telemetry_error}", flush=True)
@@ -154,7 +157,7 @@ def collect(database_url=None, snapshot_at=None):
     if not _within_market_hours(local):
         raise RuntimeError("Only NSE weekdays 09:15–15:50 IST are permitted")
 
-    status_sink = {"http_status": None, "attempts": 0}
+    status_sink = {"http_status": None, "http_statuses": [], "attempts": 0}
     rows = []
     spot = None
     try:
@@ -166,11 +169,13 @@ def collect(database_url=None, snapshot_at=None):
             # NSE homepage warm-up establishes the Akamai cookies before JSON APIs.
             _request_json_warmup = session.get(BASE + "/", timeout=20)
             status_sink["http_status"] = int(_request_json_warmup.status_code)
+            status_sink["http_statuses"].append(int(_request_json_warmup.status_code))
             status_sink["attempts"] += 1
             if _request_json_warmup.status_code in (401, 403):
                 sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
                 _request_json_warmup = session.get(BASE + "/", timeout=20)
                 status_sink["http_status"] = int(_request_json_warmup.status_code)
+                status_sink["http_statuses"].append(int(_request_json_warmup.status_code))
                 status_sink["attempts"] += 1
             if _request_json_warmup.status_code < 200 or _request_json_warmup.status_code >= 300:
                 raise NSEHTTPError(int(_request_json_warmup.status_code), BASE + "/")
@@ -265,6 +270,7 @@ def collect(database_url=None, snapshot_at=None):
                     )
             return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot,
                     "rows_saved": len(rows), "http_status": status_sink["http_status"],
+                    "http_status_history": status_sink["http_statuses"],
                     "greeks_rows": sum(1 for row in rows if row[14] is not None and row[15] is not None),
                     "attempt_count": status_sink["attempts"]}
         finally:
