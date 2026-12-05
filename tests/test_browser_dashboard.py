@@ -1459,3 +1459,49 @@ def test_dashboard_container_copies_shadow_v20_engine_module():
     from pathlib import Path
     dockerfile = Path("browser_dashboard/Dockerfile").read_text()
     assert "COPY amt_engine/playbook_v20.py ./amt_engine/playbook_v20.py" in dockerfile
+
+
+
+def test_btc_front_and_next_expiry_25_delta_skew_is_calculated_independently():
+    from browser_dashboard.main import _build_options_strike_context
+
+    snapshot = datetime(2026, 12, 5, 1, 30, tzinfo=timezone.utc)
+
+    def expiry_rows(expiry, iv_offset):
+        rows = []
+        for product_id, contract_type, delta, iv in (
+            (1, "call_options", 0.20, 0.50 + iv_offset),
+            (2, "call_options", 0.30, 0.54 + iv_offset),
+            (3, "put_options", -0.20, 0.60 + iv_offset),
+            (4, "put_options", -0.30, 0.64 + iv_offset),
+        ):
+            rows.append({
+                "expiry_ts": expiry, "expiry_date": expiry.date(),
+                "product_id": product_id, "contract_type": contract_type,
+                "strike_price": 100.0 + product_id, "oi_btc": 1.0,
+                "gamma": 0.01, "mark_iv": iv, "delta": delta,
+            })
+        return rows
+
+    front = _build_options_strike_context(
+        expiry_rows(snapshot + timedelta(hours=10), 0.0), 100.0, snapshot
+    )
+    next_day = _build_options_strike_context(
+        expiry_rows(snapshot + timedelta(days=1, hours=10), 0.10), 100.0, snapshot
+    )
+
+    assert front["iv_skew_method"] == "25_DELTA"
+    assert next_day["iv_skew_method"] == "25_DELTA"
+    assert front["iv_skew"] == pytest.approx(-10.0)
+    assert next_day["iv_skew"] == pytest.approx(-10.0)
+
+
+def test_options_oi_strip_renders_front_and_next_expiry_skew_side_by_side():
+    from browser_dashboard.main import HTML
+
+    assert "0-DTE · Front Expiry · 25Δ IV Skew" in HTML
+    assert "1-DTE · Next Expiry · 25Δ IV Skew" in HTML
+    assert "expiryMetrics.find(row=>row.expiry_rank===1)" in HTML
+    assert "expiryMetrics.find(row=>row.expiry_rank===2)" in HTML
+    assert "formatExpirySkew(frontExpirySkew)" in HTML
+    assert "formatExpirySkew(nextExpirySkew)" in HTML
