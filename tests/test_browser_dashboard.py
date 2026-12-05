@@ -415,7 +415,7 @@ def test_nifty_intraday_value_progression_excludes_uncompleted_and_breaks_on_gap
     assert result[2]["candles"] == 0
 
 
-def test_overview_cache_is_per_endpoint_and_expires_after_45_seconds(monkeypatch):
+def test_overview_cache_is_per_endpoint_and_expires_after_60_seconds(monkeypatch):
     import browser_dashboard.main as dashboard
 
     dashboard._response_cache.clear()
@@ -430,12 +430,12 @@ def test_overview_cache_is_per_endpoint_and_expires_after_45_seconds(monkeypatch
     assert dashboard.nifty_overview("observer").body == b'{"source":"nifty"}'
     assert calls == {"btc": 1, "nifty": 1}
 
-    clock["now"] = 144.9
+    clock["now"] = 159.9
     dashboard.overview("observer")
     dashboard.nifty_overview("observer")
     assert calls == {"btc": 1, "nifty": 1}
 
-    clock["now"] = 145.0
+    clock["now"] = 160.0
     dashboard.overview("observer")
     dashboard.nifty_overview("observer")
     assert calls == {"btc": 2, "nifty": 2}
