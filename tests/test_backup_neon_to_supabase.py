@@ -66,7 +66,9 @@ def test_backup_keeps_exact_numeric_json_and_isolated_supabase_schema():
     assert "ENABLE ROW LEVEL SECURITY" in migration
     assert "REVOKE ALL ON SCHEMA neon_backup FROM PUBLIC, anon, authenticated" in migration
     assert "public." not in migration
-    assert "15 0 * * *" in workflow
+    assert "workflow_dispatch" in workflow
+    assert "schedule:" not in workflow
+    assert "15 0 * * *" not in workflow
     assert "SUPABASE_DB_URL" in workflow
 
 
