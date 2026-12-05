@@ -67,8 +67,9 @@ def _connect_neon(url: str, expected_host: str, label: str):
     try:
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION READ ONLY")
-            cur.execute("SELECT current_database(), current_user, session_user")
-            database, user, session_user = cur.fetchone().values()
+            cur.execute("SELECT current_database() AS database_name, current_user AS current_user, session_user AS session_user")
+            identity = cur.fetchone()
+            database, user, session_user = identity["database_name"], identity["current_user"], identity["session_user"]
         if (database, user, session_user) != (DATABASE, "amt_dashboard_ro", "amt_dashboard_ro"):
             raise BackupError(f"{label} identity mismatch: {database}/{user}/{session_user}")
         return conn
@@ -156,6 +157,7 @@ def run_backup(*, source_url=None, playbook_url=None, supabase_url=None, now=Non
                 "INSERT INTO neon_backup.backup_runs(status) VALUES ('RUNNING') RETURNING run_id"
             )
             run_id = cur.fetchone()[0]
+        target.commit()
 
         try:
             with target.cursor() as cur:
