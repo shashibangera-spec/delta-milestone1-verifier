@@ -41,7 +41,7 @@ jobs:
           for name, host in expected.items():
               parsed = urlparse(os.environ[name])
               assert parsed.scheme in ("postgres", "postgresql"), name
-              assert parsed.hostname in (host, host.replace(".c-", "-pooler.c-")), name
+              assert parsed.hostname == host, name  # pg_dump uses a direct, non-pooled connection
               assert parsed.path.lstrip("/") == "amt_research", name
           print("NEON ARTIFACT BACKUP BRANCH IDENTITY PASS")
           PY
