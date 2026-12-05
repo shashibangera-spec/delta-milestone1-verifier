@@ -51,3 +51,28 @@ def test_backup_upsert_is_idempotent_and_uses_48_hour_cutoff():
     assert backup.WINDOW.total_seconds() == 48 * 60 * 60
     assert ("amt_engine_v17", "session_profiles", ("profile_id",), "calculated_at") in backup.PLAYBOOK_TABLES
     assert ("amt_engine_v20", "shadow_trades", ("trade_key",), "updated_at") in backup.PLAYBOOK_TABLES
+
+
+def test_backup_keeps_exact_numeric_json_and_isolated_supabase_schema():
+    from pathlib import Path
+    source = Path("scripts/backup_neon_to_supabase.py").read_text()
+    migration = Path("migrations/20261205_supabase_neon_backup.sql").read_text()
+    workflow = Path(".github/workflows/daily_neon_to_supabase_backup.yml").read_text()
+    assert "row_to_json(t)::text AS __payload_json" in source
+    assert "%s::jsonb" in backup.UPSERT_SQL
+    assert "CREATE SCHEMA IF NOT EXISTS neon_backup" in migration
+    assert "ENABLE ROW LEVEL SECURITY" in migration
+    assert "REVOKE ALL ON SCHEMA neon_backup FROM PUBLIC, anon, authenticated" in migration
+    assert "public." not in migration
+    assert "15 0 * * *" in workflow
+    assert "SUPABASE_DB_URL" in workflow
+
+
+def test_nifty_live_smoke_is_manual_and_checks_http_and_persisted_rows():
+    from pathlib import Path
+    workflow = Path(".github/workflows/nifty-live-smoke.yml").read_text()
+    assert "workflow_dispatch" in workflow
+    assert "NIFTY_OPTIONS_DATABASE_URL" in workflow
+    assert "V17_SOURCE_READONLY_DATABASE_URL" in workflow
+    assert 'result["http_status"] == 200' in workflow
+    assert "options_oi.nifty_collection_runs" in workflow
