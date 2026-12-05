@@ -1413,7 +1413,7 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts):
     }
 
 
-def _build_significant_strike_oi_changes(current_rows, baselines, threshold_btc=15.0):
+def _build_significant_strike_oi_changes(current_rows, baselines, threshold_btc=1.0):
     """Select front-expiry strike changes >= threshold; prefer ~30m, else session open."""
     def utc(value):
         if value is None:
@@ -1832,7 +1832,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   </div>
   <aside class="oi-expiry-summary next" id="btc-next-expiry-summary" aria-label="BTC next expiry summary"></aside>
  </div>
- <div class="sub">PCR = put OI / call OI in the selected ATM ±6 strike window. Walls are highest observed OI in that same window. Missing comparison snapshots are not inferred.</div>
+ <div class="sub">PCR = put OI / call OI in the selected ATM ±10 strike window. Walls are highest observed OI in that same window. Missing comparison snapshots are not inferred.</div>
 </section>
 </div>
 <section class="grid">
@@ -2150,7 +2150,7 @@ async function refreshOptionsOi(){
   observeOiChart(document.getElementById('options-oi-strike-chart'));
   const chartBaseline=data.strike_chart_baseline||'session_open';
   document.getElementById('options-oi-chart-subtitle').textContent=
-   'Front expiry · Call OI (green) / Put OI (red) · Badges show |Δ OI| ≥15.0 BTC vs '+
+   'Front expiry · Call OI (green) / Put OI (red) · Badges show |Δ OI| ≥1.0 BTC vs '+
    (chartBaseline==='~30m'?'~30m baseline':'session_open fallback')+' · Dashed yellow line = snapshot CMP';
   status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
    ' · ~30m '+(times['30m']?'available':'unavailable')+' · ~1h '+(times['1h']?'available':'unavailable')+
