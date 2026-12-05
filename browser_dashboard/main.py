@@ -1,4 +1,4 @@
-"""Single-page read-only V1.7 / Playbook v1.4 observation dashboard."""
+"""Single-page read-only V1.7 / Shadow Playbook v2.0 observation dashboard."""
 from __future__ import annotations
 
 import os
@@ -26,7 +26,7 @@ EXPECTED_SOURCE_HOST = "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.
 EXPECTED_DATABASE = "amt_research"
 EXPECTED_ROLE = "amt_dashboard_ro"
 
-app = FastAPI(title="BTC V1.7 / Playbook V1.4 Observation Dashboard")
+app = FastAPI(title="BTC V1.7 / Shadow Playbook V2.0 Observation Dashboard")
 security = HTTPBasic()
 OVERVIEW_CACHE_TTL_SECONDS = 60
 _response_cache = {}
@@ -1589,6 +1589,45 @@ def load_options_oi_context():
                   )})
 
 
+def load_v2_shadow_context():
+    with _connect() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute("SELECT to_regclass('amt_engine_v20.shadow_state') AS state_table")
+            if cur.fetchone()["state_table"] is None:
+                return {"status": "NOT_INITIALIZED", "mode": "SHADOW_ONLY",
+                        "real_capital_usd": 0, "states": [], "open_positions": [],
+                        "closed_ledger": [], "totals": []}
+            cur.execute("SELECT * FROM amt_engine_v20.shadow_state ORDER BY symbol")
+            states = cur.fetchall()
+            cur.execute("""SELECT * FROM amt_engine_v20.shadow_trades
+                           WHERE status='OPEN' ORDER BY symbol,entry_time_utc""")
+            open_positions = cur.fetchall()
+            cur.execute("""SELECT * FROM amt_engine_v20.shadow_trades
+                           WHERE status='CLOSED' ORDER BY exit_candle_close DESC LIMIT 25""")
+            closed_ledger = cur.fetchall()
+            cur.execute("""SELECT symbol,COUNT(*) FILTER (WHERE status='CLOSED') AS trades,
+                                  COUNT(*) FILTER (WHERE status='CLOSED' AND net_r>0) AS wins,
+                                  COALESCE(SUM(net_r) FILTER (WHERE status='CLOSED'),0) AS cumulative_net_r
+                           FROM amt_engine_v20.shadow_trades GROUP BY symbol ORDER BY symbol""")
+            totals = cur.fetchall()
+    return _json({"status": "READY", "strategy_version": "SHADOW_V2_0",
+                  "mode": "SHADOW_ONLY", "real_capital_usd": 0,
+                  "states": states, "open_positions": open_positions,
+                  "closed_ledger": closed_ledger, "totals": totals,
+                  "notice": "$0 REAL CAPITAL · SHADOW ONLY · NO ORDERS"})
+
+
+@app.get("/api/shadow-v2")
+def shadow_v2_overview(_username: str = Depends(require_dashboard_auth)):
+    try:
+        return _cached_json("shadow_v2", load_v2_shadow_context)
+    except Exception as exc:
+        return JSONResponse({"status": "UNAVAILABLE", "mode": "SHADOW_ONLY",
+            "real_capital_usd": 0, "states": [], "open_positions": [],
+            "closed_ledger": [], "totals": [],
+            "notice": f"SHADOW_V2_0 ledger unavailable: {type(exc).__name__}"})
+
+
 @app.get("/api/options-oi")
 def options_oi_overview(_username: str = Depends(require_dashboard_auth)):
     try:
@@ -1626,7 +1665,7 @@ def index(_username: str = Depends(require_dashboard_auth)):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "btc-v17-v14-dashboard"}
+    return {"status": "ok", "service": "btc-v17-v2-dashboard"}
 
 
 @app.get("/api/overview")
@@ -1641,7 +1680,7 @@ HTML = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BTCUSD | NIFTY 50 Spot · AMT Dashboard</title>
+<title>BTCUSD | NIFTY 50 Spot · Shadow Playbook V2.0 Dashboard</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1018;--panel:#121b28;--line:#243247;--muted:#93a4b8;--text:#e8eef7;--cyan:#58c7dc;--green:#52d6a1;--red:#ff7b86;--amber:#f2c66d}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,sans-serif}
@@ -1732,6 +1771,15 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
 <nav class="tabbar" aria-label="Market dashboard"><button id="tab-btc" class="tab active" type="button">BTCUSD</button><button id="tab-nifty" class="tab" type="button">NIFTY 50 SPOT</button><button id="tab-xaut" class="tab" type="button">XAUTUSD</button></nav>
+<section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.0 ledger">
+ <div class="shadow-v2-header"><div><h2>SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
+ <div class="shadow-v2-grid" id="shadow-v2-state-cards"><div class="shadow-v2-card">Loading shadow state…</div></div>
+ <h3>LIVE SHADOW POSITIONS</h3>
+ <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Bars</th><th>Entry UTC</th></tr></thead><tbody id="shadow-v2-open"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
+ <h3>CLOSED SHADOW LEDGER · RECENT 25</h3>
+ <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Exit</th><th>Gross R</th><th>Fee R</th><th>Net R</th><th>Exit</th></tr></thead><tbody id="shadow-v2-closed"><tr><td colspan="9">Loading…</td></tr></tbody></table></div>
+ <div class="sub" id="shadow-v2-status">Shadow ledger status: waiting…</div>
+</section>
 <section id="nifty-view" class="section" hidden>
 <div class="context-chart-grid nifty-context-grid">
 <section class="panel section ladder-card" id="nifty-value-ladder-card" aria-label="NIFTY 50 Spot prior and developing value ladder">
@@ -1863,7 +1911,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <tbody id="gamma-blast-recent"><tr><td colspan="10">Loading shadow ledger…</td></tr></tbody></table></div>
  <div class="sub">Fixed $1.00 premium debit (1R) before fees. Approximate taker fees + 18% GST are deducted in net R.</div>
 </section>
-<section class="panel section"><h2>Playbook v1.4 · SHADOW_V1_4 — active and recent shadow trades</h2>
+<section class="panel section"><h2>ARCHIVE · Playbook v1.4 · SHADOW_V1_4 — frozen historical reference</h2>
  <div class="scroll"><table><thead><tr><th>Session</th><th>Entry Time</th><th>Pattern</th><th>Side</th><th>Status</th><th>Entry</th><th>Stop</th><th>Target</th><th>Discovery</th><th>OI class</th><th>Exit Time</th><th>Exit</th><th>R</th></tr></thead><tbody id="trades"><tr><td colspan="13">Loading…</td></tr></tbody></table></div>
 </section>
 <footer>Research-only. No order routing, alerts, or execution. Developing values show persisted candle-by-candle V1.7 snapshots; live price and causal state use the latest available completed source candles. Refreshes every 60 seconds while this browser tab is visible.</footer>
@@ -2167,6 +2215,27 @@ function fmtGammaEntryTime(value){
  const hhmm=d=>String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0');
  return hhmm(ist)+' IST / '+hhmm(utc)+' UTC';
 }
+async function refreshShadowV2(){
+ const status=document.getElementById('shadow-v2-status');
+ try{
+  const response=await fetch('/api/shadow-v2',{cache:'no-store'});
+  if(!response.ok)throw new Error('API '+response.status);
+  const data=await response.json();
+  const n=v=>v===null||v===undefined?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
+  const states=data.states||[],totals=data.totals||[];
+  const cards=['BTCUSD','XAUTUSD'].map(symbol=>{
+   const state=states.find(x=>x.symbol===symbol),total=totals.find(x=>x.symbol===symbol);
+   const processed=state&&state.last_processed_candle_open?new Date(state.last_processed_candle_open).toISOString().replace('T',' ').slice(0,16)+' UTC':'Awaiting first completed bar';
+   return '<div class="shadow-v2-card"><h3>'+symbol+'</h3><div class="metric">'+(total?n(total.cumulative_net_r)+'R':'0.00R')+'</div><div class="shadow-v2-muted">'+(total?Number(total.trades||0)+' closed · '+Number(total.wins||0)+' wins':'No closed trades yet')+' · cursor '+escHtml(processed)+'</div></div>';
+  });
+  document.getElementById('shadow-v2-state-cards').innerHTML=cards.join('');
+  const open=data.open_positions||[];
+  document.getElementById('shadow-v2-open').innerHTML=open.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.stop_price)+'</td><td>'+n(t.target_price)+'</td><td>'+Number(t.bars_held||0)+' / '+Number(t.max_hold_bars||0)+'</td><td>'+escHtml(t.entry_time_utc)+'</td></tr>').join('')||'<tr><td colspan="8">No open shadow positions</td></tr>';
+  const closed=data.closed_ledger||[];
+  document.getElementById('shadow-v2-closed').innerHTML=closed.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.exit_price)+'</td><td>'+n(t.gross_r)+'</td><td>'+n(t.fee_r)+'</td><td>'+n(t.net_r)+'</td><td>'+escHtml(t.exit_reason)+'</td></tr>').join('')||'<tr><td colspan="9">No closed shadow trades yet</td></tr>';
+  status.textContent=data.status==='NOT_INITIALIZED'?'V2.0 database migration pending · '+data.notice:(data.notice||'$0 REAL CAPITAL · SHADOW ONLY · NO ORDERS')+' · '+open.length+' open positions · '+closed.length+' recent closed rows';
+ }catch(e){status.textContent='Shadow V2.0 unavailable: '+e.message+' · $0 REAL CAPITAL · NO ORDERS';}
+}
 async function refreshGammaBlast(){
  const status=document.getElementById('gamma-blast-active');
  try{
@@ -2191,7 +2260,7 @@ async function refreshGammaBlast(){
 }
 async function refresh(){
  const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();refreshOptionsOi();refreshGammaBlast();const l=d.live||{},sh=d.shadow||{};
+ const d=await r.json();refreshOptionsOi();refreshGammaBlast();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
  renderValueLadder('btc',d.value_ladder);
  document.getElementById('asof').textContent='UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19);
  const px=l.price||{};document.getElementById('price').textContent=fmt(px.close_value);
