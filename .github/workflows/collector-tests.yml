@@ -12,6 +12,7 @@ on:
       - "scripts/backup_neon_to_supabase.py"
       - ".github/workflows/playbook-v20-shadow.yml"
       - ".github/workflows/daily_neon_to_supabase_backup.yml"
+      - ".github/workflows/nifty-live-smoke.yml"
       - "scripts/check_dashboard_js.py"
       - "migrations/**"
       - "oi_metrics.py"
