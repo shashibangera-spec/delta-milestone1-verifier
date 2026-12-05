@@ -2054,14 +2054,15 @@ function renderConfluence(market,overview,options){
   else if(range&&priorRange&&range.high!==null&&range.low!==null&&priorRange.high!==null&&priorRange.low!==null&&Number(range.high)<=Number(priorRange.high)&&Number(range.low)>=Number(priorRange.low))location='Inside-day balance';
   else location='Within prior value · balance / stasis';
  }
- put('auction','<div class="primary">'+escHtml(location)+'</div><div class="secondary">Prior VAH '+n(vah)+' · POC '+n(poc)+' · VAL '+n(val)+'<br>Latest completed close '+n(cmp)+(prior.session_date?' · Profile '+escHtml(prior.session_date):'')+'</div>');
+ put('auction','<div class="primary">'+escHtml(location)+'</div><div class="secondary">VAH (upper value) '+n(vah)+' · POC (point of control) '+n(poc)+' · VAL (lower value) '+n(val)+'<br>Latest completed close '+n(cmp)+(prior.session_date?' · Profile '+escHtml(prior.session_date):'')+'</div>');
  const slope=overview.slope_context||{},regime=slope.status==='WARMING'?'WARMING':(slope.display_label||({GREEN:'GREEN',RED:'RED',FLAT:'YELLOW'}[slope.regime]||'UNAVAILABLE'));
  let step=overview.subsession_value_step;
  if(!step){const rows=overview.subsession_value_progression||overview.intraday_value_progression||[];step=rows.length?rows[rows.length-1].value_step:null;}
- put('slope','<div class="primary">EMA19 Slope: '+escHtml(regime)+'</div><div class="secondary">NormSlope '+n(slope.norm_slope)+' · EMA19 '+n(slope.ema19)+' · Wilder ATR20 '+n(slope.atr20)+'<br>Sub-session value step: '+escHtml(step||'UNAVAILABLE')+'</div>');
+ const stepLabel=step==='STEP_UP'?'Value stepping above the previous range':step==='STEP_DOWN'?'Value stepping below the previous range':step==='OVERLAP'?'Value overlapping the previous range':'UNAVAILABLE';
+ put('slope','<div class="primary">30m slope: '+escHtml(regime)+'</div><div class="secondary">GREEN = rising · RED = falling · YELLOW = flat / mixed<br>'+escHtml(stepLabel)+'<br>EMA19 '+n(slope.ema19)+' · Wilder ATR20 '+n(slope.atr20)+' · NormSlope '+n(slope.norm_slope)+'</div>');
  const oi=overview.futures_oi_flow||{};
  if(oi.status!=='READY')put('oi','<div class="primary">Futures OI feed unavailable</div><div class="secondary">'+escHtml(oi.reason||'No aligned 30m Futures OI series for this spot feed')+'</div>');
- else put('oi','<div class="primary">'+escHtml(oi.classification==='NEW_POSITIONING'?'OI expanding · new positioning':oi.classification==='UNWINDING'?'OI contracting · position reduction':'OI unchanged')+'</div><div class="secondary">30m Δ OI '+(oi.delta_30m>0?'+':'')+n(oi.delta_30m)+' · Session Δ OI '+(oi.delta_session>0?'+':'')+n(oi.delta_session)+'<br>Values are descriptive changes, not proof of trader intent.</div>');
+ else put('oi','<div class="primary">'+escHtml(oi.classification==='NEW_POSITIONING'?'OI expanding · new positioning':oi.classification==='UNWINDING'?'OI contracting · position reduction':'OI unchanged')+'</div><div class="secondary">30m Δ OI '+(oi.delta_30m>0?'+':'')+n(oi.delta_30m)+' · Session Δ OI '+(oi.delta_session>0?'+':'')+n(oi.delta_session)+'<br>ΔOI = change in Futures Open Interest. Rising can indicate new positioning; falling indicates position reduction, not directional proof.</div>');
  if(!options){put('options','<div class="primary">Options context unavailable</div><div class="secondary">Waiting for the latest aligned expiry snapshots.</div>');return;}
  let expiries=market==='btc'?(options.expiry_metrics||[]):(options.expiries||[]);
  let front=expiries[0]||(market==='nifty'?options.metrics:null);
@@ -2074,7 +2075,7 @@ function renderConfluence(market,overview,options){
  put('options','<div class="primary">0-DTE 25Δ RR25: '+skew(front)+' · 1-DTE: '+skew(next)+'</div>'+
   wallLines('Call GEX walls · '+(front?'#1 / #2':'—'),front&&front.call_gex_walls)+
   wallLines('Put GEX walls · '+(front?'#1 / #2':'—'),front&&front.put_gex_walls)+
-  '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>Wall Δ OI is ~30m where a comparison snapshot exists. HOLDING means OI did not fall; REDUCING means it fell.'+
+  '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>Gamma × OI estimates option concentration; wall ΔOI is the recent change. HOLDING means OI did not fall; REDUCING means it fell.'+
   (market==='nifty'?'<br>Synthetic forward '+n(front&&front.synthetic_forward)+' · '+escHtml(front&&front.greeks_method||'Black-76 unavailable')+' · matched pairs '+n(front&&front.synthetic_forward_pair_count):'')+'</div>');
 }
 function selectMarket(market){
