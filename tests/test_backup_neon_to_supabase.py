@@ -69,6 +69,8 @@ def test_backup_keeps_exact_numeric_json_and_isolated_supabase_schema():
     assert 'cron: "15 0 * * *"' in workflow
     assert "workflow_dispatch" in workflow
     assert "pg_dump" in workflow
+    assert "direct, non-pooled connection" in workflow
+    assert "pooler" not in workflow
     assert "gzip -9" in workflow
     assert "actions/upload-artifact@v4" in workflow
     assert "retention-days: 30" in workflow
