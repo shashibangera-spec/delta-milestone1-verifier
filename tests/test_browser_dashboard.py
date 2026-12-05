@@ -1506,3 +1506,15 @@ def test_options_oi_strip_renders_front_and_next_expiry_skew_side_by_side():
     assert "expiryMetrics.find(row=>row.expiry_rank===2)" in HTML
     assert "formatExpirySkew(frontExpirySkew)" in HTML
     assert "formatExpirySkew(nextExpirySkew)" in HTML
+
+
+def test_v2_shadow_panel_is_hidden_on_nifty_and_scoped_to_active_crypto_tab():
+    from browser_dashboard.main import HTML
+
+    assert "document.getElementById('shadow-v2-panel').hidden=market==='nifty'" in HTML
+    assert "if(activeMarket==='nifty'){panel.hidden=true;return;}" in HTML
+    assert "const symbol=activeMarket==='xaut'?'XAUTUSD':'BTCUSD';" in HTML
+    assert "(data.open_positions||[]).filter(t=>t.symbol===symbol)" in HTML
+    assert "(data.closed_ledger||[]).filter(t=>t.symbol===symbol)" in HTML
+    assert "(data.states||[]).find(x=>x.symbol===symbol)" in HTML
+    assert "(data.totals||[]).find(x=>x.symbol===symbol)" in HTML
