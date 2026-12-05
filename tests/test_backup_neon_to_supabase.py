@@ -77,4 +77,6 @@ def test_nifty_live_smoke_is_manual_and_checks_http_and_persisted_rows():
     assert "NIFTY_OPTIONS_DATABASE_URL" in workflow
     assert "V17_SOURCE_READONLY_DATABASE_URL" in workflow
     assert 'result["http_status"] == 200' in workflow
+    assert 'result["http_status_history"]' in workflow
+    assert "status not in (401, 403)" in workflow
     assert "options_oi.nifty_collection_runs" in workflow
