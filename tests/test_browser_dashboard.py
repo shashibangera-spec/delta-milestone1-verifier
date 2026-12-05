@@ -1211,7 +1211,8 @@ def test_rendered_dashboard_inline_script_passes_node_syntax_check():
     )
     assert result.returncode == 0, result.stderr
     assert "fetch('/api/overview'" in script
-    assert "strikeContext.iv_skew" in script
+    assert "formatExpirySkew(frontExpirySkew)" in script
+    assert "formatExpirySkew(nextExpirySkew)" in script
     assert script.rstrip().endswith("});")
 
 
