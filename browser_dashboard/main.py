@@ -2055,7 +2055,7 @@ function renderConfluence(market,overview,options){
   else location='Within prior value · balance / stasis';
  }
  put('auction','<div class="primary">'+escHtml(location)+'</div><div class="secondary">Prior VAH '+n(vah)+' · POC '+n(poc)+' · VAL '+n(val)+'<br>Latest completed close '+n(cmp)+(prior.session_date?' · Profile '+escHtml(prior.session_date):'')+'</div>');
- const slope=overview.slope_context||{},regime=slope.display_label||({GREEN:'GREEN',RED:'RED',FLAT:'YELLOW'}[slope.regime]||'UNAVAILABLE');
+ const slope=overview.slope_context||{},regime=slope.status==='WARMING'?'WARMING':(slope.display_label||({GREEN:'GREEN',RED:'RED',FLAT:'YELLOW'}[slope.regime]||'UNAVAILABLE'));
  let step=overview.subsession_value_step;
  if(!step){const rows=overview.subsession_value_progression||overview.intraday_value_progression||[];step=rows.length?rows[rows.length-1].value_step:null;}
  put('slope','<div class="primary">EMA19 Slope: '+escHtml(regime)+'</div><div class="secondary">NormSlope '+n(slope.norm_slope)+' · EMA19 '+n(slope.ema19)+' · Wilder ATR20 '+n(slope.atr20)+'<br>Sub-session value step: '+escHtml(step||'UNAVAILABLE')+'</div>');
@@ -2068,6 +2068,7 @@ function renderConfluence(market,overview,options){
  let next=expiries[1]||(market==='nifty'?options.next_expiry:null);
  const wallLines=(label,walls)=>'<div class="wall-line"><b>'+label+'</b> '+((walls||[]).length?(walls||[]).map((w,i)=>'#'+(i+1)+' '+n(w.strike_price)+' · ΔOI '+(w.change_in_oi_30m>0?'+':'')+n(w.change_in_oi_30m)+' · '+escHtml(w.status||'UNAVAILABLE')).join(' · '):'N/A')+'</div>';
  const skew=row=>{const value=row?(row.rr25??row.iv_skew):null;return value===null||value===undefined?'N/A':(Number(value)>0?'+':'')+n(value)+' vol pts';};
+ const expiryLabel=(row,rank)=>{const raw=row&&(row.expiry_date||row.expiry_ts);if(!raw)return 'Rank '+rank;const day=String(raw).slice(0,10),today=new Date().toISOString().slice(0,10);const days=Math.round((Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);return days===0?'0-DTE':days===1?'1-DTE':'Rank '+rank+' · '+days+'d';};
  const maxPain=front?(front.max_pain??front.max_pain_price):null;
  const maxLabel=front?(front.max_pain_label||'Expiry Reference / OI-Derived Estimate'):'Expiry Reference / OI-Derived Estimate';
  put('options','<div class="primary">0-DTE 25Δ RR25: '+skew(front)+' · 1-DTE: '+skew(next)+'</div>'+
