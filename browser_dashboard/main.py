@@ -1884,6 +1884,15 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 </div>
  </section>
 </div>
+<section class="panel section confluence-panel" id="nifty-confluence-panel">
+ <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
+ <div class="confluence-grid">
+  <article class="confluence-card"><h3>1 · Auction Location</h3><div id="nifty-confluence-auction">Waiting for completed auction…</div></article>
+  <article class="confluence-card"><h3>2 · Slope & Sub-Session Flow</h3><div id="nifty-confluence-slope">Waiting for 30m indicators…</div></article>
+  <article class="confluence-card"><h3>3 · Futures OI Flow</h3><div id="nifty-confluence-oi">Waiting for aligned OI…</div></article>
+  <article class="confluence-card"><h3>4 · Options Regime</h3><div id="nifty-confluence-options">Waiting for expiry snapshots…</div></article>
+ </div>
+</section>
 <section class="grid">
 <div class="panel"><h2>Latest NIFTY 50 Spot</h2><div class="metric" id="nifty-price">—</div><div class="sub" id="nifty-price-time">Completed 15m Yahoo candle</div></div>
 <div class="panel"><h2>Prior Session Close Location</h2><div class="metric" id="nifty-close-location">—</div><div class="sub" id="nifty-session-date">—</div></div>
@@ -1901,7 +1910,16 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="ladder-metrics" id="xaut-ladder-metrics"></div><div class="ladder-plot" id="xaut-ladder-plot" aria-live="polite"></div>
   <div class="sub ladder-note">TPO profile from completed 30m XAUTUSD candles. No Playbook, directional trigger, or execution logic.</div>
  </section>
- <section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>
+ <section class="panel section confluence-panel" id="xaut-confluence-panel">
+ <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
+ <div class="confluence-grid">
+  <article class="confluence-card"><h3>1 · Auction Location</h3><div id="xaut-confluence-auction">Waiting for completed auction…</div></article>
+  <article class="confluence-card"><h3>2 · Slope & Sub-Session Flow</h3><div id="xaut-confluence-slope">Waiting for 30m indicators…</div></article>
+  <article class="confluence-card"><h3>3 · Futures OI Flow</h3><div id="xaut-confluence-oi">Waiting for aligned OI…</div></article>
+  <article class="confluence-card"><h3>4 · Options Regime</h3><div id="xaut-confluence-options">Waiting for expiry snapshots…</div></article>
+ </div>
+</section>
+<section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>
   <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
   <tbody id="xaut-subsession-progression"><tr><td colspan="10">Loading completed XAUT candles…</td></tr></tbody></table></div>
   <div class="sub">Prior US Overnight · Asia · Europe · US Cash · 5.00 TPO rows · 70% value area.</div>
@@ -1967,12 +1985,14 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="panel"><h2>Live OI class</h2><div class="metric" id="oi-class">—</div><div class="sub" id="oi-delta">—</div></div>
  <div class="panel"><h2>Shadow ledger</h2><div class="metric" id="shadow-r">0.0R</div><div class="sub" id="shadow-state">—</div></div>
 </section>
-<section class="panel section"><h2>Prior Completed Auction · 00:00–00:00 UTC / 05:30–05:30 IST</h2>
- <div class="levels">
-  <div class="level"><small>Close Location</small><b id="auction-close">—</b></div>
-  <div class="level"><small>Value Migration</small><b id="auction-migration">—</b></div>
-  <div class="level"><small>Swing Structure</small><b id="auction-swing">—</b></div>
- </div><div class="sub" id="auction-date">Descriptive context only · compares the latest two completed auctions</div>
+<section class="panel section confluence-panel" id="btc-confluence-panel">
+ <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
+ <div class="confluence-grid">
+  <article class="confluence-card"><h3>1 · Auction Location</h3><div id="btc-confluence-auction">Waiting for completed auction…</div></article>
+  <article class="confluence-card"><h3>2 · Slope & Sub-Session Flow</h3><div id="btc-confluence-slope">Waiting for 30m indicators…</div></article>
+  <article class="confluence-card"><h3>3 · Futures OI Flow</h3><div id="btc-confluence-oi">Waiting for aligned OI…</div></article>
+  <article class="confluence-card"><h3>4 · Options Regime</h3><div id="btc-confluence-options">Waiting for expiry snapshots…</div></article>
+ </div>
 </section>
 
 <section class="panel section" id="gamma-blast-shadow-card">
