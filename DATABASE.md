@@ -118,3 +118,9 @@ Synthetic Greeks use Black-76 with an indicative zero-carry parity forward F = K
 ## Supabase rolling backup
 
 Apply migrations/20261205_supabase_neon_backup.sql to the btc-live-db Supabase project. It creates a private neon_backup schema with records and backup_runs only; no public V1.0 table is modified. The daily 00:15 UTC workflow reads the last 48 hours from the collector and Playbook branches using branch-pinned amt_dashboard_ro URLs, then upserts full source-row JSON into the private schema using source branch/table and primary-key identity. It removes mirror rows older than 48 hours after a successful copy, keeping the backup bounded. Required GitHub secret: SUPABASE_DB_URL (direct Postgres connection to the postgres database of project kjbspazuvqrflysgihor).
+
+The manual NIFTY live-smoke workflow requires NIFTY_OPTIONS_DATABASE_URL,
+a source-branch amt_research_owner PostgreSQL URL, plus the existing
+V17_SOURCE_READONLY_DATABASE_URL. It must be dispatched during a weekday
+15:31 or 15:46 IST slot; weekend/off-session runs are intentionally not used
+to create a falsely fresh snapshot.
