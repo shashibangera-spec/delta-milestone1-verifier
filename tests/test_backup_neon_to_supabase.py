@@ -1,0 +1,53 @@
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from uuid import UUID
+
+import pytest
+
+from scripts import backup_neon_to_supabase as backup
+
+
+def test_record_key_is_deterministic_and_uses_all_primary_key_columns():
+    row = {"snapshot_ts": datetime(2026, 12, 4, tzinfo=timezone.utc),
+           "product_id": 123, "oi": Decimal("1.25")}
+    key = backup.record_key(row, ("snapshot_ts", "product_id"))
+    assert key == '["2026-12-04T00:00:00+00:00",123]'
+    assert backup.record_key(row, ("snapshot_ts", "product_id")) == key
+
+
+def test_record_key_fails_closed_when_primary_key_component_is_missing():
+    with pytest.raises(backup.BackupError, match="primary-key"):
+        backup.record_key({"id": None}, ("id",))
+
+
+def test_json_safe_preserves_temporal_and_decimal_values_as_exact_strings():
+    value = {
+        "date": date(2026, 12, 5),
+        "timestamp": datetime(2026, 12, 5, tzinfo=timezone.utc),
+        "decimal": Decimal("123.4500"),
+        "nested": [UUID("00000000-0000-0000-0000-000000000001")],
+    }
+    safe = backup._json_safe(value)
+    assert safe["date"] == "2026-12-05"
+    assert safe["timestamp"] == "2026-12-05T00:00:00+00:00"
+    assert safe["decimal"] == "123.4500"
+    assert safe["nested"] == ["00000000-0000-0000-0000-000000000001"]
+
+
+def test_neon_url_validation_pins_branch_host_and_database():
+    backup._validate_neon_url(
+        "postgresql://user:pass@ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech/amt_research",
+        backup.SOURCE_HOST, "source",
+    )
+    with pytest.raises(backup.BackupError, match="approved Neon branch"):
+        backup._validate_neon_url(
+            "postgresql://user:pass@wrong.neon.tech/amt_research",
+            backup.SOURCE_HOST, "source",
+        )
+
+
+def test_backup_upsert_is_idempotent_and_uses_48_hour_cutoff():
+    assert "ON CONFLICT (source_branch,source_schema,source_table,record_key)" in backup.UPSERT_SQL
+    assert backup.WINDOW.total_seconds() == 48 * 60 * 60
+    assert ("amt_engine_v17", "session_profiles", ("profile_id",), "calculated_at") in backup.PLAYBOOK_TABLES
+    assert ("amt_engine_v20", "shadow_trades", ("trade_key",), "updated_at") in backup.PLAYBOOK_TABLES
