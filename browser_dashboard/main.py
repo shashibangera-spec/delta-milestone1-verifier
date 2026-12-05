@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from psycopg.rows import dict_row
 
 from amt_engine.playbook_v13 import classify_discovery
+from amt_engine.playbook_v20 import slope_context as playbook_slope_context, display_slope_label
 from browser_dashboard.auction_context import (
     build_prior_auction_context, classify_live_range, build_prior_structure_status,
 )
@@ -43,6 +44,44 @@ def _cached_json(cache_key, loader):
         data = loader()
         _response_cache[cache_key] = {"at": time.monotonic(), "data": data}
         return JSONResponse(data)
+
+
+def _market_slope_context(rows):
+    candles = []
+    for row in rows or []:
+        candles.append({
+            "open": row.get("open_value", row.get("open")),
+            "high": row.get("high_value", row.get("high")),
+            "low": row.get("low_value", row.get("low")),
+            "close": row.get("close_value", row.get("close")),
+        })
+    if not candles:
+        return {"status": "UNAVAILABLE", "regime": None, "display_label": "UNAVAILABLE",
+                "norm_slope": None, "ema19": None, "atr20": None}
+    values = playbook_slope_context(candles)
+    latest = values[-1] if values else {}
+    return {"status": "READY" if latest.get("atr20") is not None else "WARMING",
+            **latest, "display_label": display_slope_label(latest.get("regime"))}
+
+
+def _futures_oi_flow(rows):
+    ordered = sorted((row for row in (rows or []) if row.get("close_value") is not None),
+                     key=lambda row: row.get("candle_time"))
+    if not ordered:
+        return {"status": "UNAVAILABLE", "delta_30m": None, "delta_session": None,
+                "classification": "UNAVAILABLE"}
+    latest = float(ordered[-1]["close_value"])
+    previous = float(ordered[-2]["close_value"]) if len(ordered) > 1 else None
+    opening = ordered[0].get("open_value")
+    delta_30m = latest - previous if previous is not None else None
+    delta_session = latest - float(opening) if opening is not None else None
+    classification = ("UNAVAILABLE" if delta_30m is None else
+                      "NEW_POSITIONING" if delta_30m > 0 else
+                      "UNWINDING" if delta_30m < 0 else "FLAT")
+    return {"status": "READY", "latest": latest, "previous": previous,
+            "session_open": float(opening) if opening is not None else None,
+            "delta_30m": delta_30m, "delta_session": delta_session,
+            "classification": classification}
 
 
 def require_dashboard_auth(credentials: HTTPBasicCredentials = Depends(security)):
