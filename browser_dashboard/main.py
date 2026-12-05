@@ -2073,7 +2073,8 @@ function renderConfluence(market,overview,options){
  put('options','<div class="primary">0-DTE 25Δ RR25: '+skew(front)+' · 1-DTE: '+skew(next)+'</div>'+
   wallLines('Call GEX walls · '+(front?'#1 / #2':'—'),front&&front.call_gex_walls)+
   wallLines('Put GEX walls · '+(front?'#1 / #2':'—'),front&&front.put_gex_walls)+
-  '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>Wall Δ OI is ~30m where a comparison snapshot exists. HOLDING means OI did not fall; REDUCING means it fell.</div>');
+  '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>Wall Δ OI is ~30m where a comparison snapshot exists. HOLDING means OI did not fall; REDUCING means it fell.'+
+  (market==='nifty'?'<br>Synthetic forward '+n(front&&front.synthetic_forward)+' · '+escHtml(front&&front.greeks_method||'Black-76 unavailable')+' · matched pairs '+n(front&&front.synthetic_forward_pair_count):'')+'</div>');
 }
 function selectMarket(market){
  activeMarket=market;
