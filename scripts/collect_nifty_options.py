@@ -54,19 +54,19 @@ def _within_market_hours(local):
     return local.weekday() < 5 and time(9, 15) <= local_time <= time(15, MAX_MARKET_GRACE_MINUTE)
 
 
-def _request_json(session, url, params=None, *, status_sink=None):
+def _request_json(session, url, params=None, *, status_sink=None, max_attempts=MAX_HTTP_ATTEMPTS):
     """At most two attempts; 401/403 gets one short jittered backoff, never a loop."""
     if status_sink is not None:
         status_sink["http_status"] = None
     last_error = None
-    for attempt in range(1, MAX_HTTP_ATTEMPTS + 1):
+    for attempt in range(1, max_attempts + 1):
         try:
             response = session.get(url, params=params, timeout=20)
             status = int(response.status_code)
             if status_sink is not None:
                 status_sink["http_status"] = status
                 status_sink["attempts"] = status_sink.get("attempts", 0) + 1
-            if status in (401, 403) and attempt < MAX_HTTP_ATTEMPTS:
+            if status in (401, 403) and attempt < max_attempts:
                 sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
                 continue
             if status < 200 or status >= 300:
@@ -74,12 +74,12 @@ def _request_json(session, url, params=None, *, status_sink=None):
             return response.json()
         except NSEHTTPError as exc:
             last_error = exc
-            if exc.status_code in (401, 403) and attempt < MAX_HTTP_ATTEMPTS:
+            if exc.status_code in (401, 403) and attempt < max_attempts:
                 continue
             raise
         except Exception as exc:
             last_error = exc
-            if attempt >= MAX_HTTP_ATTEMPTS:
+            if attempt >= max_attempts:
                 raise
             sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
     raise last_error or RuntimeError("NSE request failed")
@@ -105,11 +105,13 @@ def fetch_chain(session, expiry, status_sink=None):
         (BASE + "/api/option-chain-indices", {"symbol": "NIFTY", "expiry": expiry}),
     ):
         try:
-            payload = _request_json(session, url, query, status_sink=status_sink)
+            payload = _request_json(session, url, query, status_sink=status_sink, max_attempts=1)
             return _chain_rows(payload)
         except Exception as exc:
             errors.append(exc)
-    raise RuntimeError("Both NSE option-chain endpoints failed: " + " | ".join(str(x) for x in errors))
+            if url == BASE + "/api/option-chain-v3":
+                sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
+    raise RuntimeError("Both NSE option-chain endpoints failed (two total attempts): " + " | ".join(str(x) for x in errors))
 
 
 def _expiry_dates(session, status_sink=None):
