@@ -1785,7 +1785,7 @@ small,.muted{color:var(--muted)}.stamp{font:12px ui-monospace,monospace;color:va
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;min-width:0}
 .metric{font:600 23px ui-monospace,monospace;margin-top:7px}.sub{font-size:12px;color:var(--muted);margin-top:4px}
 .section{margin-top:14px}.levels{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
-.options-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:14px 0}
+.options-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;margin:14px 0}
 .options-kpi{padding:12px;border:1px solid var(--line);border-radius:9px;min-width:0}
 .options-kpi small{display:block;color:var(--muted);font-size:11px}
 .options-kpi strong{display:block;margin-top:5px;font:600 18px ui-monospace,monospace;overflow-wrap:anywhere}
@@ -1808,7 +1808,7 @@ small,.muted{color:var(--muted)}.stamp{font:12px ui-monospace,monospace;color:va
 .oi-cmp-line{stroke:#f2c66d;stroke-width:1.6;stroke-dasharray:7 5}
 .oi-cmp-tag{fill:#f2c66d}.oi-cmp-text{fill:#121b28;font-size:11px;font-weight:700}
 .oi-chart-empty{padding:30px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:8px}
-@media(max-width:850px){.options-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:1100px){.options-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:650px){.options-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 .level{padding:12px;border:1px solid var(--line);border-radius:9px}.level b{display:block;font:600 18px ui-monospace,monospace;margin-top:5px}
 table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:600}
@@ -1977,12 +1977,13 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="ladder-heading"><div><h2>OPTIONS OI · EXPIRY & STRIKE CONTEXT</h2>
  <div class="sub">Delta India live chain snapshots · descriptive OI context only; not directional or execution signals</div></div><span class="pill">READ-ONLY</span></div>
  <div class="sub" id="options-oi-status">Loading options chain snapshot…</div>
- <div class="options-kpis" id="options-oi-kpis" aria-label="Front expiry options context">
+ <div class="options-kpis" id="options-oi-kpis" aria-label="Front and next expiry options context">
   <div class="options-kpi"><small>Max Pain</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>Local BTC OI PCR</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>Call GEX Wall</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>Put GEX Wall</small><strong>N/A</strong></div>
-  <div class="options-kpi"><small>IV Skew · 25Δ Risk Reversal</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>0-DTE · Front Expiry · 25Δ IV Skew</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>1-DTE · Next Expiry · 25Δ IV Skew</small><strong>N/A</strong></div>
  </div>
  <div class="oi-expiry-layout" id="btc-oi-expiry-layout">
   <aside class="oi-expiry-summary" id="btc-front-expiry-summary" aria-label="BTC active expiry summary"></aside>
@@ -2080,6 +2081,7 @@ function renderConfluence(market,overview,options){
 }
 function selectMarket(market){
  activeMarket=market;
+ document.getElementById('shadow-v2-panel').hidden=market==='nifty';
  refreshShadowV2();
  document.getElementById('btc-view').hidden=market!=='btc';
  document.getElementById('nifty-view').hidden=market!=='nifty';
@@ -2333,7 +2335,7 @@ async function refreshOptionsOi(){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('btc-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);
    document.getElementById('btc-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','N/A',null,null,null,null,null,true);
-    document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','IV Skew · IV Skew Unavailable'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
+    document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','0-DTE · Front Expiry · 25Δ IV Skew','1-DTE · Next Expiry · 25Δ IV Skew'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
    document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
    return;
   }
@@ -2348,13 +2350,18 @@ async function refreshOptionsOi(){
   const strikeContext=data.strike_context||{};
   const kpiValue=(label,value)=>'<div class="options-kpi"><small>'+escHtml(label)+'</small><strong>'+escHtml(value)+'</strong></div>';
   const usd=value=>value===null||value===undefined?'N/A':'$'+fmt(value);
-  const skew=strikeContext.iv_skew===null||strikeContext.iv_skew===undefined?'N/A':(strikeContext.iv_skew>0?'+':'')+Number(strikeContext.iv_skew).toFixed(2)+' vol pts';
+  const expiryMetrics=data.expiry_metrics||[];
+  const frontExpirySkew=expiryMetrics.find(row=>row.expiry_rank===1);
+  const nextExpirySkew=expiryMetrics.find(row=>row.expiry_rank===2);
+  const formatExpirySkew=row=>!row||row.iv_skew===null||row.iv_skew===undefined?'N/A':
+   (Number(row.iv_skew)>0?'+':'')+Number(row.iv_skew).toFixed(2)+' vol pts';
   document.getElementById('options-oi-kpis').innerHTML=
    kpiValue('Max Pain',usd(strikeContext.max_pain))+
    kpiValue('Local BTC OI PCR',strikeContext.local_pcr===null||strikeContext.local_pcr===undefined?'N/A':Number(strikeContext.local_pcr).toFixed(2))+
    kpiValue('Call GEX Wall',usd(strikeContext.call_gex_wall))+
    kpiValue('Put GEX Wall',usd(strikeContext.put_gex_wall))+
-   kpiValue('IV Skew · '+(strikeContext.iv_skew_label||'IV Skew Unavailable'),skew);
+   kpiValue('0-DTE · Front Expiry · 25Δ IV Skew',formatExpirySkew(frontExpirySkew))+
+   kpiValue('1-DTE · Next Expiry · 25Δ IV Skew',formatExpirySkew(nextExpirySkew));
   document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
    '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
   observeOiChart(document.getElementById('options-oi-strike-chart'));
@@ -2378,24 +2385,26 @@ function fmtGammaEntryTime(value){
  return hhmm(ist)+' IST / '+hhmm(utc)+' UTC';
 }
 async function refreshShadowV2(){
+ const panel=document.getElementById('shadow-v2-panel');
  const status=document.getElementById('shadow-v2-status');
+ if(activeMarket==='nifty'){panel.hidden=true;return;}
+ panel.hidden=false;
+ const symbol=activeMarket==='xaut'?'XAUTUSD':'BTCUSD';
  try{
   const response=await fetch('/api/shadow-v2',{cache:'no-store'});
   if(!response.ok)throw new Error('API '+response.status);
   const data=await response.json();
+  if(activeMarket==='nifty'){panel.hidden=true;return;}
   const n=v=>v===null||v===undefined?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
-  const states=data.states||[],totals=data.totals||[];
-  const cards=['BTCUSD','XAUTUSD'].map(symbol=>{
-   const state=states.find(x=>x.symbol===symbol),total=totals.find(x=>x.symbol===symbol);
-   const processed=state&&state.last_processed_candle_open?new Date(state.last_processed_candle_open).toISOString().replace('T',' ').slice(0,16)+' UTC':'Awaiting first completed bar';
-   return '<div class="shadow-v2-card"><h3>'+symbol+'</h3><div class="metric">'+(total?n(total.cumulative_net_r)+'R':'0.00R')+'</div><div class="shadow-v2-muted">'+(total?Number(total.trades||0)+' closed · '+Number(total.wins||0)+' wins':'No closed trades yet')+' · cursor '+escHtml(processed)+'</div></div>';
-  });
-  document.getElementById('shadow-v2-state-cards').innerHTML=cards.join('');
-  const open=data.open_positions||[];
-  document.getElementById('shadow-v2-open').innerHTML=open.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.stop_price)+'</td><td>'+n(t.target_price)+'</td><td>'+Number(t.bars_held||0)+' / '+Number(t.max_hold_bars||0)+'</td><td>'+escHtml(t.entry_time_utc)+'</td></tr>').join('')||'<tr><td colspan="8">No open shadow positions</td></tr>';
-  const closed=data.closed_ledger||[];
-  document.getElementById('shadow-v2-closed').innerHTML=closed.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.exit_price)+'</td><td>'+n(t.gross_r)+'</td><td>'+n(t.fee_r)+'</td><td>'+n(t.net_r)+'</td><td>'+escHtml(t.exit_reason)+'</td></tr>').join('')||'<tr><td colspan="9">No closed shadow trades yet</td></tr>';
-  status.textContent=data.status==='NOT_INITIALIZED'?'V2.0 database migration pending · '+data.notice:(data.notice||'$0 REAL CAPITAL · SHADOW ONLY · NO ORDERS')+' · '+open.length+' open positions · '+closed.length+' recent closed rows';
+  const state=(data.states||[]).find(x=>x.symbol===symbol);
+  const total=(data.totals||[]).find(x=>x.symbol===symbol);
+  const processed=state&&state.last_processed_candle_open?new Date(state.last_processed_candle_open).toISOString().replace('T',' ').slice(0,16)+' UTC':'Awaiting first completed bar';
+  document.getElementById('shadow-v2-state-cards').innerHTML='<div class="shadow-v2-card"><h3>'+symbol+'</h3><div class="metric">'+(total?n(total.cumulative_net_r)+'R':'0.00R')+'</div><div class="shadow-v2-muted">'+(total?Number(total.trades||0)+' closed · '+Number(total.wins||0)+' wins':'No closed trades yet')+' · cursor '+escHtml(processed)+'</div></div>';
+  const open=(data.open_positions||[]).filter(t=>t.symbol===symbol);
+  document.getElementById('shadow-v2-open').innerHTML=open.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.stop_price)+'</td><td>'+n(t.target_price)+'</td><td>'+Number(t.bars_held||0)+' / '+Number(t.max_hold_bars||0)+'</td><td>'+escHtml(t.entry_time_utc)+'</td></tr>').join('')||'<tr><td colspan="8">No open '+symbol+' shadow positions</td></tr>';
+  const closed=(data.closed_ledger||[]).filter(t=>t.symbol===symbol);
+  document.getElementById('shadow-v2-closed').innerHTML=closed.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.exit_price)+'</td><td>'+n(t.gross_r)+'</td><td>'+n(t.fee_r)+'</td><td>'+n(t.net_r)+'</td><td>'+escHtml(t.exit_reason)+'</td></tr>').join('')||'<tr><td colspan="9">No closed '+symbol+' shadow trades yet</td></tr>';
+  status.textContent=data.status==='NOT_INITIALIZED'?'V2.0 database migration pending · '+data.notice:(data.notice||'$0 REAL CAPITAL · SHADOW ONLY · NO ORDERS')+' · '+symbol+' · '+open.length+' open positions · '+closed.length+' recent closed rows';
  }catch(e){status.textContent='Shadow V2.0 unavailable: '+e.message+' · $0 REAL CAPITAL · NO ORDERS';}
 }
 async function refreshGammaBlast(){

@@ -126,3 +126,17 @@
 - Add a daily 00:15 UTC rolling 48-hour Neon → Supabase backup into a private neon_backup schema, preserving all Supabase V1.0 tables.
 - Add unit tests for ATR, regimes, exits, fee math, NIFTY Black-76, strict 25Δ interpolation, collector retries/telemetry, backup idempotency, dashboard synthesis and embedded JavaScript syntax.
 - All database migrations remain manual; the backup workflow requires the SUPABASE_DB_URL GitHub secret. No live NIFTY smoke collection is run on weekends/off-session; perform the HTTP 200 + persisted-row verification during the next NSE session.
+
+
+## Zero-Supabase daily Neon artifact backup and BTC term-structure skew strip
+- Replace the Supabase-dependent backup workflow with a daily 00:15 UTC Neon-only artifact backup using `pg_dump | gzip -9` for the source and production branches; retain GitHub Actions artifacts for 30 days and keep a manual dispatch option.
+- Display independently calculated 25Δ IV skew for the front expiry (0-DTE label) and next expiry (1-DTE label) side-by-side in the BTC Options OI strip, using the existing expiry-ranked metrics and preserving the no-extrapolation rule.
+- No Supabase database, storage, schema, or credentials are required by the new backup workflow; no market-data or strategy logic changes.
+
+
+## PR #113 — Guarded multi-asset V2 shadow logging
+- After the BTC 30m candle pair and options snapshot succeed and XAUT candles/options collection completes, invoke the canonical `amt_engine.playbook_v20_shadow_logger.run_shadow_v20()` once per collector cycle.
+- Require all three production writer/source-read-only/target-read-only V17 connection URLs; temporarily pin the runner environment to the approved production branch and restore the collector environment afterward.
+- Runner exceptions are logged and isolated from the continuous collector. V2 remains `SHADOW_ONLY` with zero real capital and no order path.
+- Add offline tests for credential gating, collection gates, production branch environment pinning/restoration, and runner exception isolation.
+- No Supabase access or changes.

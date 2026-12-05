@@ -411,6 +411,56 @@ def latest_due_nifty_collection_slot(now, grace_seconds=NIFTY_COLLECTION_CATCHUP
     slot = due[-1]
     return slot if 0 <= (now - slot).total_seconds() <= grace_seconds else None
 
+def run_shadow_v20_safely(*, btc_candles_ready, btc_options_ready, xaut_collection_ready, runner=None):
+    """Run canonical V2 shadow logger only after both crypto collection paths succeeded."""
+    required = (
+        "V17_PROD_DATABASE_URL",
+        "V17_SOURCE_READONLY_DATABASE_URL",
+        "V17_PROD_TARGET_READONLY_DATABASE_URL",
+    )
+    missing = [name for name in required if not os.environ.get(name)]
+    if missing:
+        log("shadow_v20_skipped_missing_credentials", missing=missing)
+        return False
+    if not (btc_candles_ready and btc_options_ready and xaut_collection_ready):
+        log("shadow_v20_skipped_collection_incomplete",
+            btc_candles_ready=btc_candles_ready,
+            btc_options_ready=btc_options_ready,
+            xaut_collection_ready=xaut_collection_ready)
+        return False
+
+    # Runner's DATABASE_URL is the production writer; collector's module-level
+    # DATABASE_URL remains pinned to the source branch. Restore process env exactly.
+    env_values = {
+        "DATABASE_URL": os.environ["V17_PROD_DATABASE_URL"],
+        "NEON_PROJECT_ID": "old-surf-34279165",
+        "NEON_BRANCH_ID": "br-snowy-water-aog0ilqw",
+        "NEON_DATABASE_NAME": "amt_research",
+        "V17_WRITER_DATABASE_ROLE": "amt_v17_writer_login",
+        "V17_SOURCE_BRANCH_ID": "br-lingering-grass-ao07mgrx",
+        "V17_TARGET_READ_BRANCH_ID": "br-snowy-water-aog0ilqw",
+        "V17_TARGET_READONLY_DATABASE_URL": os.environ["V17_PROD_TARGET_READONLY_DATABASE_URL"],
+    }
+    previous = {name: os.environ.get(name) for name in env_values}
+    try:
+        os.environ.update(env_values)
+        run = runner
+        if run is None:
+            from amt_engine.playbook_v20_shadow_logger import run_shadow_v20 as run
+        result = run()
+        log("shadow_v20_run_completed", **(result or {}))
+        return True
+    except Exception as exc:
+        log("shadow_v20_run_error", error=str(exc)[:1000])
+        return False
+    finally:
+        for name, value in previous.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
 def collect_nifty_safely(database_url, scheduled_at, collector=None):
     try:
         run = collector or collect_nifty_options
@@ -508,6 +558,8 @@ def main():
         retry_deadline = retry_deadline_for(cycle_started)
         attempt = 0
 
+        btc_pair_ready = False
+        btc_options_ready = False
         while not STOP:
             attempt += 1
             try:
@@ -521,13 +573,14 @@ def main():
                     first_write_verified = process_cycle(conn, baseline, first_write_verified)
                     pair_ready = latest_pair_covers(conn, expected_slot)
                 if pair_ready:
+                    btc_pair_ready = True
                     log("scheduled_candle_pair_ready", attempt=attempt,
                         expected_candle_open_utc=datetime.fromtimestamp(
                             expected_slot, timezone.utc
                         ).isoformat())
                     # Options uses a separate connection and transaction. Any API,
                     # parsing, permission, or insert failure is logged and isolated.
-                    collect_options_safely(DATABASE_URL)
+                    btc_options_ready = collect_options_safely(DATABASE_URL)
                     break
                 log("scheduled_candle_pair_not_ready", attempt=attempt,
                     expected_candle_open_utc=datetime.fromtimestamp(
@@ -548,7 +601,12 @@ def main():
             break
         # XAUT has its own fetch/DB path and runs on every scheduled 30m cycle,
         # even when BTC pair validation or the BTC API has failed.
-        collect_xaut_safely(DATABASE_URL)
+        xaut_collection_ready = collect_xaut_safely(DATABASE_URL)
+        run_shadow_v20_safely(
+            btc_candles_ready=btc_pair_ready,
+            btc_options_ready=btc_options_ready,
+            xaut_collection_ready=xaut_collection_ready,
+        )
         wake_at = next_scheduled_wake(datetime.now(timezone.utc))
         log("collector_sleeping_until", next_wake_utc=wake_at.isoformat())
         while not STOP:

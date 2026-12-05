@@ -1,0 +1,67 @@
+name: Daily Neon artifact backup
+
+on:
+  schedule:
+    - cron: "15 0 * * *" # 00:15 UTC / 05:45 IST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-neon-artifact-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEON_SOURCE_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+      NEON_PRODUCTION_DATABASE_URL: ${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
+    steps:
+      - name: Validate Neon branch credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in NEON_SOURCE_DATABASE_URL NEON_PRODUCTION_DATABASE_URL; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required Neon credential mapped to $name is missing."
+              exit 1
+            fi
+          done
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+
+          expected = {
+              "NEON_SOURCE_DATABASE_URL": "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech",
+              "NEON_PRODUCTION_DATABASE_URL": "ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech",
+          }
+          for name, host in expected.items():
+              parsed = urlparse(os.environ[name])
+              assert parsed.scheme in ("postgres", "postgresql"), name
+              assert parsed.hostname == host, name  # pg_dump uses a direct, non-pooled connection
+              assert parsed.path.lstrip("/") == "amt_research", name
+          print("NEON ARTIFACT BACKUP BRANCH IDENTITY PASS")
+          PY
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Dump and compress both Neon branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PGCONNECT_TIMEOUT=20
+          pg_dump --no-owner --no-acl --format=plain "$NEON_SOURCE_DATABASE_URL" | gzip -9 > "$RUNNER_TEMP/amt-research-source-${GITHUB_RUN_ID}.sql.gz"
+          pg_dump --no-owner --no-acl --format=plain "$NEON_PRODUCTION_DATABASE_URL" | gzip -9 > "$RUNNER_TEMP/amt-research-production-${GITHUB_RUN_ID}.sql.gz"
+          ls -lh "$RUNNER_TEMP"/amt-research-*.sql.gz
+      - name: Upload compressed Neon backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neon-database-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/amt-research-*.sql.gz
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
