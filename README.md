@@ -27,7 +27,7 @@ branch identity, permissions, lifecycle accounting, and fee assumptions.
 
 The 24/7 `continuous_collector.py` worker schedules the existing NSE options
 collector at 09:16, 09:46, 10:16, 10:46, 11:16, 11:46, 12:16, 12:46,
-13:16, 13:46, 14:16, 14:46, 15:16, and 15:31 IST on weekdays. The
+13:16, 13:46, 14:16, 14:46, 15:16, 15:31, and 15:46 IST on weekdays. The
 GitHub Actions workflow remains available for manual `workflow_dispatch`;
 it no longer runs a competing cron. Existing market-hours validation and
 idempotent snapshot upserts are retained.
@@ -41,3 +41,21 @@ logic.
 ## XAUTUSD observation tab
 
 XAUTUSD is collected as an independent, observation-only market stream alongside the BTC :02/:32 UTC cycle. The XAUT worker fetches paired 30m `XAUTUSD` PRICE and `OI:XAUTUSD` candles with an idempotent seven-day startup backfill, plus the two nearest active option expiries and ATM ±10 listed strikes per expiry. Option OI is stored in both contracts and XAUT using the verified 0.001 XAUT contract multiplier. XAUT has no Playbook v1.4, Options-Gamma v0.1, signal, or execution integration. Apply the additive migration in `migrations/20261130_xaut_options_oi.sql` manually; CI never applies it.
+
+## Phase 1 promotion — SHADOW_V2_0 (24/7, $0 real capital)
+
+The scheduled Playbook v1.4 logger is archived/manual-only; its source and historical ledger are preserved. The separate SHADOW_V2_0 logger processes completed BTCUSD and XAUTUSD 30-minute closes across Asia, Europe and US sessions. It writes only amt_engine_v20.shadow_state, shadow_trades, and shadow_events on the Playbook production branch. The database enforces one open shadow trade per asset, real_capital_usd = 0, and mode = SHADOW_ONLY. There is no order-routing code or exchange execution credential.
+
+BTC uses canonical V1.7 prior-session profiles and Candidate B+ with a continuous 1-DTE 25Δ skew, expiry-wall handover in the final two hours before 0-DTE settlement, and the post-washout Regime C. XAUT uses 0-DTE primary options and its 48-completed-bar, $1-row, 70% prior-day TPO reconstruction. The XAUT Candidate A logger applies the stated directional Futures OI alignment as an additional gate: contracting OI for LONG and expanding OI for SHORT. Fee R is calculated from entry and exit notionals at the 0.118% round-trip taker rate plus 18% GST. These are shadow observations, not profitability guarantees.
+
+## NIFTY collection hardening and synthetic Greeks
+
+The NSE collector uses curl_cffi with Chrome impersonation, homepage cookie warm-up, option-chain-v3/indices fallback, and bounded 401/403 retries. Failed and successful attempts are written to options_oi.nifty_collection_runs. The final weekday slots are 15:31 and 15:46 IST. The NIFTY-only Black-76 Greeks use an indicative zero-carry put-call-parity forward F = K + CE_LTP - PE_LTP (median of at least three matched strikes within 5% of spot), discount factor 1.0, and NSE IV converted from percent to decimal. The stored forward is explicitly synthetic, not an observed futures quote. 25Δ RR interpolation is strictly bracketed; missing brackets remain unavailable rather than extrapolated. No extra NSE API request is added.
+
+## Live bar-close synthesis and cache
+
+BTCUSD, XAUTUSD and NIFTY 50 Spot each display four descriptive 30-minute confluence cards: prior auction location, EMA19/Wilder ATR20 slope plus sub-session value step, Futures OI flow, and expiry options context. Call/put GEX walls show their available ~30-minute OI change as HOLDING or REDUCING; Max Pain is labeled an expiry reference / OI-derived estimate. NIFTY Spot explicitly reports Futures OI unavailable because no aligned spot Futures OI series is collected. Dashboard Neon query results are cached in memory for 60 seconds.
+
+## Daily rolling Neon → Supabase backup
+
+The daily 00:15 UTC workflow backs up the past 48 hours from the collector and Playbook Neon branches into the private neon_backup schema in Supabase. Rows are stored as JSONB envelopes with source branch/table and primary-key identity, then upserted idempotently. The mirror is bounded to a rolling 48-hour window. Existing Supabase V1.0 tables are not read, altered, or overwritten. Configure the GitHub Actions secret SUPABASE_DB_URL for the btc-live-db project before enabling the scheduled backup workflow.
