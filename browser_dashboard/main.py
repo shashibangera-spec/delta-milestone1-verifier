@@ -1156,7 +1156,7 @@ def _build_research_preview(rows, baseline_rows, market, snapshot_ts, now=None):
     snapshot = _as_utc_datetime(snapshot_ts)
     stale = snapshot is None or (now - snapshot).total_seconds() > 45 * 60 or (snapshot - now).total_seconds() > 5 * 60
     if market == "BTCUSD":
-        side_map, oi_key, iv_key, iv_scale, floor = {"call_options": "CALL", "put_options": "PUT"}, "oi_btc", "mark_iv", 1.0, 5.0
+        side_map, oi_key, iv_key, iv_scale, floor = {"CALL_OPTIONS": "CALL", "PUT_OPTIONS": "PUT"}, "oi_btc", "mark_iv", 1.0, 5.0
     elif market == "XAUTUSD":
         side_map, oi_key, iv_key, iv_scale, floor = {"C": "CALL", "P": "PUT"}, "oi_xaut", "implied_volatility", 1.0, 10.0
     else:
@@ -1251,11 +1251,21 @@ def _build_research_preview(rows, baseline_rows, market, snapshot_ts, now=None):
             center,mad = centers[item["side"]]
             item["robust_z"] = ((item["residual"]-center)/(1.4826*mad)
                                 if mad is not None and mad > 0 else None)
-        top = max(candidates,key=lambda item:(item["raw"],item["oi"],-item["strike"])) if candidates else None
+        partition_tops = {}
+        for quadrant in ("ITM Put (K > F)", "OTM Put (K < F)", "ITM Call (K < F)", "OTM Call (K > F)"):
+            partition_rows = [item for item in candidates if item["quadrant"] == quadrant and item["robust_z"] is not None]
+            best = max(partition_rows, key=lambda item: (item["raw"], item["oi"], -item["strike"])) if partition_rows else None
+            partition_tops[quadrant] = None if best is None else {
+                "side": best["side"], "strike": best["strike"], "rsod_raw": best["raw"],
+                "rsod_robust_z": best["robust_z"], "absolute_oi": best["oi"],
+                "delta_oi_30m": best["delta_oi_30m"]}
+        top = max(candidates, key=lambda item: (item["raw"], item["oi"], -item["strike"])) if candidates else None
+        if top and top["robust_z"] is None:
+            top = None
         if top:
-            top = {"quadrant":top["quadrant"],"side":top["side"],"strike":top["strike"],
-                   "rsod_raw":top["raw"],"rsod_robust_z":top["robust_z"],
-                   "absolute_oi":top["oi"],"delta_oi_30m":top["delta_oi_30m"]}
+            top = {"quadrant": top["quadrant"], "side": top["side"], "strike": top["strike"],
+                   "rsod_raw": top["raw"], "rsod_robust_z": top["robust_z"],
+                   "absolute_oi": top["oi"], "delta_oi_30m": top["delta_oi_30m"]}
         total_strikes = len(strikes_all)
         coverage = len(eligible_strikes)/total_strikes if total_strikes else 0.0
 
@@ -1290,7 +1300,7 @@ def _build_research_preview(rows, baseline_rows, market, snapshot_ts, now=None):
         expiries.append({"expiry_rank":rank,"expiry_label":"Front · 0-DTE" if rank==1 else "Next · 1-DTE",
             "expiry_ts":expiry,"forward":forward,"time_to_expiry_years":t_years,"atm_iv":atm_iv,
             "hygiene":hygiene,"lower_bound":lower,"upper_bound":upper,"move_pct":move_pct,
-            "nearest_lower_strike":lower_strike,"nearest_upper_strike":upper_strike,"rsod_top":top,
+            "nearest_lower_strike":lower_strike,"nearest_upper_strike":upper_strike,"rsod_top":top,"rsod_partitions":partition_tops,
             "rsod_coverage":{"eligible_strikes":len(eligible_strikes),"total_strikes":total_strikes,
                              "fraction":coverage},
             "rsod_status":"STALE SNAPSHOT" if stale else "READY" if top else "N/A",
