@@ -1226,7 +1226,8 @@ def _build_research_preview(rows, baseline_rows, market, snapshot_ts, now=None):
                     if oi < floor or abs(strike-forward) <= 0.5*step:
                         continue
                     neighbors = [ladder[ordered[j]] for j in range(max(0,index-3),min(len(ordered),index+4))
-                                 if j != index and ladder[ordered[j]] >= floor]
+                                 if j != index and abs(ordered[j]-forward) > 0.5*step
+                                 and ladder[ordered[j]] >= floor]
                     if len(neighbors) < 3:
                         continue
                     neighbor_median = median(neighbors)
