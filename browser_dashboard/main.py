@@ -1259,9 +1259,8 @@ def _build_research_preview(rows, baseline_rows, market, snapshot_ts, now=None):
                 "side": best["side"], "strike": best["strike"], "rsod_raw": best["raw"],
                 "rsod_robust_z": best["robust_z"], "absolute_oi": best["oi"],
                 "delta_oi_30m": best["delta_oi_30m"]}
-        top = max(candidates, key=lambda item: (item["raw"], item["oi"], -item["strike"])) if candidates else None
-        if top and top["robust_z"] is None:
-            top = None
+        valid_z_candidates = [item for item in candidates if item["robust_z"] is not None]
+        top = max(valid_z_candidates, key=lambda item: (item["raw"], item["oi"], -item["strike"])) if valid_z_candidates else None
         if top:
             top = {"quadrant": top["quadrant"], "side": top["side"], "strike": top["strike"],
                    "rsod_raw": top["raw"], "rsod_robust_z": top["robust_z"],
@@ -2564,8 +2563,10 @@ function renderResearchPreview(targetId,preview){
  const n=(v,d=2)=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:d});
  node.innerHTML=preview.expiries.map(e=>{
   const r=e.rsod_top||{},c=e.rsod_coverage||{};
+  const partitions=e.rsod_partitions||{};
+  const partitionHtml=['ITM Put (K > F)','OTM Put (K < F)','ITM Call (K < F)','OTM Call (K > F)'].map(label=>{const p=partitions[label];return '<div><dt>'+esc(label)+'</dt><dd>'+(!p?'N/A':n(p.strike,4)+' · RAW '+n(p.rsod_raw,3)+' · Z '+n(p.rsod_robust_z,3))+'</dd></div>';}).join('');
   const rsod=e.rsod_status==='READY'?
-   '<dl><div><dt>Top quadrant / strike</dt><dd>'+esc(r.quadrant)+' · '+n(r.strike,4)+'</dd></div>'+
+   '<dl><div><dt>Partitions</dt><dd>'+partitionHtml+'</dd></div><div><dt>Top quadrant / strike</dt><dd>'+esc(r.quadrant)+' · '+n(r.strike,4)+'</dd></div>'+
    '<div><dt>RSOD_RAW</dt><dd>'+n(r.rsod_raw,3)+'</dd></div><div><dt>RSOD_ROBUST_Z</dt><dd>'+n(r.rsod_robust_z,3)+'</dd></div>'+
    '<div><dt>Absolute OI</dt><dd>'+n(r.absolute_oi,4)+'</dd></div><div><dt>~30m ΔOI</dt><dd>'+n(r.delta_oi_30m,4)+'</dd></div>'+
    '<div><dt>RSOD_COVERAGE</dt><dd>'+n(c.eligible_strikes,0)+' / '+n(c.total_strikes,0)+' ('+n((c.fraction||0)*100,1)+'%)</dd></div></dl>':
