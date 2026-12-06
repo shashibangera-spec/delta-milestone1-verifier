@@ -1639,3 +1639,117 @@ def test_confluence_synthesis_uses_responsive_two_by_two_cards_and_status_pills_
     assert "@media(max-width:650px){.confluence-grid{grid-template-columns:1fr}" in HTML
     assert ".status-pill.green" in HTML and ".status-pill.red" in HTML
     assert "class=\"status-pill '" in HTML
+
+
+def _research_preview_rows(market, snapshot, expiry, oi_values=None, iv_values=None):
+    oi_values = oi_values or [10, 20, 30, 40, 100, 60, 70]
+    iv_values = iv_values or [0.50, 0.51, 0.52, 0.53, 0.54, 0.55, 0.56]
+    rows = []
+    strikes = [70, 80, 90, 100, 110, 120, 130]
+    for side in ("CALL", "PUT"):
+        for index, strike in enumerate(strikes):
+            row = {"expiry_ts": expiry, "strike_price": strike, "snapshot_ts": snapshot}
+            if market == "BTCUSD":
+                row.update({"contract_type": "call_options" if side == "CALL" else "put_options",
+                            "oi_btc": oi_values[index], "mark_iv": iv_values[index],
+                            "spot_price": 100, "product_id": f"{side}-{strike}"})
+            elif market == "XAUTUSD":
+                row.update({"option_type": "C" if side == "CALL" else "P",
+                            "oi_xaut": oi_values[index], "implied_volatility": iv_values[index],
+                            "spot_price": 100, "product_id": f"{side}-{strike}"})
+            else:
+                row.update({"option_type": "CE" if side == "CALL" else "PE",
+                            "open_interest": oi_values[index] * 100, "implied_volatility": iv_values[index] * 100,
+                            "synthetic_forward": 100, "spot_price": 100})
+            rows.append(row)
+    return rows
+
+
+@pytest.mark.parametrize("market,floor", [
+    ("BTCUSD", 5.0), ("XAUTUSD", 10.0), ("NIFTY 50 SPOT", 500.0),
+])
+def test_research_preview_rsod_partitions_apply_asset_liquidity_floor_and_freshness(market, floor):
+    from browser_dashboard.main import _build_research_preview
+
+    now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+    snapshot = now - timedelta(minutes=5)
+    expiry = snapshot + timedelta(days=30)
+    rows = _research_preview_rows(market, snapshot, expiry)
+    baseline = _research_preview_rows(market, snapshot - timedelta(minutes=30), expiry,
+                                      oi_values=[5, 10, 15, 20, 50, 30, 35])
+    result = _build_research_preview(rows, baseline, market, snapshot, now)
+    assert result["status"] == "READY"
+    item = result["expiries"][0]
+    assert item["rsod_status"] == "READY"
+    assert item["rsod_top"]["rsod_raw"] > 0
+    assert item["rsod_top"]["rsod_robust_z"] is not None
+    assert item["rsod_top"]["absolute_oi"] >= floor
+    assert item["baseline_delta_status"] == "AVAILABLE"
+    assert item["rsod_coverage"]["eligible_strikes"] > 0
+    assert set(item["rsod_partitions"]) == {
+        "ITM Put (K > F)", "OTM Put (K < F)", "ITM Call (K < F)", "OTM Call (K > F)"
+    }
+    assert item["hygiene"] == "MARK IV · NO BID/ASK STORED"
+    assert item["lower_bound"] < item["forward"] < item["upper_bound"]
+    assert item["time_to_expiry_years"] == pytest.approx(30 / 365)
+
+
+def test_research_preview_rsod_returns_na_when_mad_is_zero_or_neighbors_are_insufficient():
+    from browser_dashboard.main import _build_research_preview
+
+    now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+    snapshot, expiry = now - timedelta(minutes=5), now + timedelta(days=7)
+    constant = _research_preview_rows("BTCUSD", snapshot, expiry, oi_values=[10] * 7)
+    result = _build_research_preview(constant, [], "BTCUSD", snapshot, now)
+    assert result["expiries"][0]["rsod_status"] == "N/A"
+    assert result["expiries"][0]["rsod_top"] is None
+    assert all(value is None for value in result["expiries"][0]["rsod_partitions"].values())
+
+    few = [row for row in _research_preview_rows("BTCUSD", snapshot, expiry)
+           if row["contract_type"] == "call_options" and row["strike_price"] in (90, 100, 110)]
+    result = _build_research_preview(few, [], "BTCUSD", snapshot, now)
+    assert result["expiries"][0]["rsod_status"] == "N/A"
+
+
+def test_research_preview_stale_snapshot_withholds_rsod_and_expected_move():
+    from browser_dashboard.main import _build_research_preview
+
+    now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+    snapshot, expiry = now - timedelta(hours=2), now + timedelta(days=7)
+    rows = _research_preview_rows("BTCUSD", snapshot, expiry)
+    result = _build_research_preview(rows, [], "BTCUSD", snapshot, now)
+    assert result["status"] == "STALE SNAPSHOT"
+    assert result["expiries"][0]["rsod_status"] == "STALE SNAPSHOT"
+    assert result["expiries"][0]["hygiene"] == "STALE QUOTE"
+    assert result["expiries"][0]["lower_bound"] is None
+
+
+def test_research_preview_expected_move_uses_exact_expiry_time_and_atm_iv_interpolation():
+    from browser_dashboard.main import _build_research_preview
+    import math
+
+    now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+    snapshot = now - timedelta(minutes=5)
+    expiry = snapshot + timedelta(days=3, hours=12)
+    rows = _research_preview_rows("NIFTY 50 SPOT", snapshot, expiry,
+                                  oi_values=[1000, 1100, 1200, 1300, 1400, 1500, 1600],
+                                  iv_values=[0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26])
+    result = _build_research_preview(rows, [], "NIFTY 50 SPOT", snapshot, now)
+    item = result["expiries"][0]
+    t = (expiry - snapshot).total_seconds() / (365 * 24 * 60 * 60)
+    assert item["time_to_expiry_years"] == pytest.approx(t)
+    assert item["atm_iv"] == pytest.approx(0.23)
+    assert item["lower_bound"] == pytest.approx(100 * math.exp(-0.23 * math.sqrt(t)))
+    assert item["upper_bound"] == pytest.approx(100 * math.exp(0.23 * math.sqrt(t)))
+    assert item["hygiene"] == "MARK IV · NO BID/ASK STORED"
+
+
+def test_research_preview_ui_is_wired_to_all_three_existing_options_payloads():
+    from browser_dashboard.main import HTML
+
+    for market in ("btc", "xaut", "nifty"):
+        assert f'id="{market}-research-preview"' in HTML
+        assert f"renderResearchPreview('{market}-research-preview'" in HTML
+    assert "MARK IV · NO BID/ASK STORED" in HTML
+    assert "RSOD_ROBUST_Z" in HTML
+    assert "1σ EXPECTED MOVE" in HTML
