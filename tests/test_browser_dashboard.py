@@ -1733,7 +1733,7 @@ def test_research_preview_expected_move_uses_exact_expiry_time_and_atm_iv_interp
     expiry = snapshot + timedelta(days=3, hours=12)
     rows = _research_preview_rows("NIFTY 50 SPOT", snapshot, expiry,
                                   oi_values=[1000, 1100, 1200, 1300, 1400, 1500, 1600],
-                                  iv_values=[20, 21, 22, 23, 24, 25, 26])
+                                  iv_values=[0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26])
     result = _build_research_preview(rows, [], "NIFTY 50 SPOT", snapshot, now)
     item = result["expiries"][0]
     t = (expiry - snapshot).total_seconds() / (365 * 24 * 60 * 60)
