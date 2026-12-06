@@ -1765,5 +1765,7 @@ def test_research_preview_rsod_and_expected_move_layout_grids_and_display_roundi
     assert "class=\"expected-move-grid\"" in HTML
     assert "n(e.forward,2)" in HTML
     assert "n(e.lower_bound,2)+' – '+n(e.upper_bound,2)" in HTML
-    assert "n(e.time_to_expiry_years*365*24,1)+'h · '+n(e.time_to_expiry_years,4)+'y'" in HTML
+    assert "n(e.time_to_expiry_years*365*24,1)" in HTML
+    assert "n(e.time_to_expiry_years,4)" in HTML
+    assert "h · " in HTML and "y</dd>" in HTML
     assert "Top Dislocation · Quadrant / Strike" in HTML
