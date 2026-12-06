@@ -1145,6 +1145,162 @@ def _calculate_xaut_iv_skew(calls, puts, spot):
             "iv_skew_put_count": put_count}
 
 
+
+def _build_research_preview(rows, baseline_rows, market, snapshot_ts, now=None):
+    """Build in-memory RSOD and 1σ lognormal metrics from already-fetched option rows."""
+    import math
+    from statistics import median
+
+    market = str(market).upper()
+    now = _as_utc_datetime(now or datetime.now(timezone.utc))
+    snapshot = _as_utc_datetime(snapshot_ts)
+    stale = snapshot is None or (now - snapshot).total_seconds() > 45 * 60 or (snapshot - now).total_seconds() > 5 * 60
+    if market == "BTCUSD":
+        side_map, oi_key, iv_key, iv_scale, floor = {"call_options": "CALL", "put_options": "PUT"}, "oi_btc", "mark_iv", 1.0, 5.0
+    elif market == "XAUTUSD":
+        side_map, oi_key, iv_key, iv_scale, floor = {"C": "CALL", "P": "PUT"}, "oi_xaut", "implied_volatility", 1.0, 10.0
+    else:
+        side_map, oi_key, iv_key, iv_scale, floor = {"CE": "CALL", "PE": "PUT"}, "open_interest", "implied_volatility", 0.01, 500.0
+
+    def number(value):
+        try:
+            result = float(value)
+            return result if math.isfinite(result) else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    def normalize(row):
+        expiry = _as_utc_datetime(row.get("expiry_ts"))
+        strike, oi = number(row.get("strike_price")), number(row.get(oi_key))
+        side_field = "contract_type" if market == "BTCUSD" else "option_type"
+        side = side_map.get(str(row.get(side_field, "")).upper())
+        iv = number(row.get(iv_key))
+        if iv is not None:
+            iv *= iv_scale
+        forward = number(row.get("synthetic_forward")) if market == "NIFTY 50 SPOT" else number(row.get("spot_price"))
+        return {"expiry": expiry, "strike": strike, "oi": oi, "side": side,
+                "iv": iv if iv is not None and iv > 0 else None, "forward": forward}
+
+    current = [normalize(row) for row in (rows or [])]
+    current = [item for item in current if item["expiry"] is not None and item["strike"] is not None
+               and item["oi"] is not None and item["oi"] >= 0 and item["side"] in ("CALL", "PUT")]
+    baseline = [normalize(row) for row in (baseline_rows or [])]
+    baseline = [item for item in baseline if item["expiry"] is not None and item["strike"] is not None
+                and item["oi"] is not None and item["oi"] >= 0 and item["side"] in ("CALL", "PUT")]
+    baseline_times = [_as_utc_datetime(row.get("snapshot_ts")) for row in (baseline_rows or [])
+                      if row.get("snapshot_ts") is not None]
+    baseline_ts = max(baseline_times) if baseline_times else None
+    baseline_age = snapshot - baseline_ts if snapshot is not None and baseline_ts is not None else None
+    baseline_usable = baseline_age is not None and timedelta(minutes=20) <= baseline_age <= timedelta(minutes=45)
+
+    expiries = []
+    active_expiries = sorted({item["expiry"] for item in current if snapshot is not None and item["expiry"] > snapshot})[:2]
+    for rank, expiry in enumerate(active_expiries, start=1):
+        expiry_rows = [item for item in current if item["expiry"] == expiry]
+        forwards = [item["forward"] for item in expiry_rows if item["forward"] is not None and item["forward"] > 0]
+        forward = median(forwards) if forwards else None
+        strikes_all = sorted({item["strike"] for item in expiry_rows})
+        gaps = [right-left for left,right in zip(strikes_all,strikes_all[1:]) if right > left]
+        step = median(gaps) if gaps else None
+        side_ladders = {"CALL": {}, "PUT": {}}
+        iv_by_side = {"CALL": {}, "PUT": {}}
+        for item in expiry_rows:
+            ladder = side_ladders[item["side"]]
+            ladder[item["strike"]] = ladder.get(item["strike"], 0.0) + item["oi"]
+            if item["iv"] is not None:
+                iv_by_side[item["side"]].setdefault(item["strike"], []).append(item["iv"])
+
+        baseline_by_key = {}
+        if baseline_usable:
+            for item in baseline:
+                if item["expiry"] == expiry:
+                    key = (item["side"], item["strike"])
+                    baseline_by_key[key] = baseline_by_key.get(key, 0.0) + item["oi"]
+
+        candidates, eligible_strikes = [], set()
+        if not stale and forward is not None and step is not None and step > 0:
+            for side, ladder in side_ladders.items():
+                ordered = sorted(ladder)
+                for index, strike in enumerate(ordered):
+                    oi = ladder[strike]
+                    if oi < floor or abs(strike-forward) <= 0.5*step:
+                        continue
+                    neighbors = [ladder[ordered[j]] for j in range(max(0,index-3),min(len(ordered),index+4))
+                                 if j != index and ladder[ordered[j]] >= floor]
+                    if len(neighbors) < 3:
+                        continue
+                    neighbor_median = median(neighbors)
+                    if neighbor_median <= 0:
+                        continue
+                    residual = math.log(oi)-math.log(neighbor_median)
+                    quadrant = ("ITM Put (K > F)" if strike > forward else "OTM Put (K < F)") if side == "PUT" else (
+                        "ITM Call (K < F)" if strike < forward else "OTM Call (K > F)")
+                    prior_oi = baseline_by_key.get((side,strike)) if baseline_usable else None
+                    candidates.append({"side":side,"strike":strike,"quadrant":quadrant,"oi":oi,
+                        "raw":oi/neighbor_median,"residual":residual,
+                        "delta_oi_30m":oi-prior_oi if prior_oi is not None else None})
+                    eligible_strikes.add(strike)
+
+        centers = {}
+        for side in ("CALL","PUT"):
+            residuals = [item["residual"] for item in candidates if item["side"] == side]
+            center = median(residuals) if residuals else None
+            mad = median([abs(value-center) for value in residuals]) if residuals else None
+            centers[side] = (center,mad)
+        for item in candidates:
+            center,mad = centers[item["side"]]
+            item["robust_z"] = ((item["residual"]-center)/(1.4826*mad)
+                                if mad is not None and mad > 0 else None)
+        top = max(candidates,key=lambda item:(item["raw"],item["oi"],-item["strike"])) if candidates else None
+        if top:
+            top = {"quadrant":top["quadrant"],"side":top["side"],"strike":top["strike"],
+                   "rsod_raw":top["raw"],"rsod_robust_z":top["robust_z"],
+                   "absolute_oi":top["oi"],"delta_oi_30m":top["delta_oi_30m"]}
+        total_strikes = len(strikes_all)
+        coverage = len(eligible_strikes)/total_strikes if total_strikes else 0.0
+
+        t_years = (expiry-snapshot).total_seconds()/(365.0*24*60*60) if snapshot is not None else None
+        def interpolate_atm(points):
+            strikes = sorted(points)
+            if forward is None or not strikes:
+                return None
+            exact = [v for k in strikes if math.isclose(k,forward,rel_tol=0,abs_tol=1e-9) for v in points[k]]
+            if exact:
+                return median(exact)
+            below,above = [k for k in strikes if k < forward],[k for k in strikes if k > forward]
+            if not below or not above:
+                return None
+            low,high = max(below),min(above)
+            low_iv,high_iv = median(points[low]),median(points[high])
+            return low_iv+(forward-low)/(high-low)*(high_iv-low_iv)
+        side_ivs = [v for v in (interpolate_atm(iv_by_side["CALL"]),interpolate_atm(iv_by_side["PUT"])) if v is not None]
+        atm_iv = median(side_ivs) if side_ivs else None
+        hygiene = ("STALE QUOTE" if stale else
+                   "INSUFFICIENT ATM STRIKES" if forward is None or step is None or len(
+                       {k for side in iv_by_side.values() for k in side}) < 2
+                       or atm_iv is None or t_years is None or t_years <= 0 else
+                   "MARK IV · NO BID/ASK STORED")
+        lower=upper=move_pct=lower_strike=upper_strike=None
+        if hygiene == "MARK IV · NO BID/ASK STORED":
+            move=atm_iv*math.sqrt(t_years)
+            lower,upper=forward*math.exp(-move),forward*math.exp(move)
+            move_pct=(math.exp(move)-1.0)*100.0
+            lower_strike=min(strikes_all,key=lambda k:abs(k-lower)) if strikes_all else None
+            upper_strike=min(strikes_all,key=lambda k:abs(k-upper)) if strikes_all else None
+        expiries.append({"expiry_rank":rank,"expiry_label":"Front · 0-DTE" if rank==1 else "Next · 1-DTE",
+            "expiry_ts":expiry,"forward":forward,"time_to_expiry_years":t_years,"atm_iv":atm_iv,
+            "hygiene":hygiene,"lower_bound":lower,"upper_bound":upper,"move_pct":move_pct,
+            "nearest_lower_strike":lower_strike,"nearest_upper_strike":upper_strike,"rsod_top":top,
+            "rsod_coverage":{"eligible_strikes":len(eligible_strikes),"total_strikes":total_strikes,
+                             "fraction":coverage},
+            "rsod_status":"STALE SNAPSHOT" if stale else "READY" if top else "N/A",
+            "baseline_delta_status":"AVAILABLE" if baseline_usable else "UNAVAILABLE"})
+    return {"status":"STALE SNAPSHOT" if stale else "READY" if expiries else "UNAVAILABLE",
+        "snapshot_ts":snapshot,"snapshot_age_minutes":(now-snapshot).total_seconds()/60 if snapshot else None,
+        "market":market,"expiries":expiries,
+        "method":"RSOD_RAW + LOG_OI_MAD_Z + LIQUIDITY_FLOOR; 1σ LOGNORMAL · k=1",
+        "observation_only":True}
+
 def load_xaut_options_context():
     with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
       with conn.cursor() as cur:
@@ -1158,7 +1314,8 @@ def load_xaut_options_context():
             WHERE s.snapshot_ts=prev.ts""")
         rows=[dict(r) for r in cur.fetchall()]
     current=[r for r in rows if r["label"]=="current"]
-    previous={(r["product_id"]):r for r in rows if r["label"]=="previous"}
+    previous_rows=[r for r in rows if r["label"]=="previous"]
+    previous={(r["product_id"]):r for r in previous_rows}
     if not current:return {"status":"UNAVAILABLE","reason":"No XAUT option-chain snapshots","expiries":[],"strikes":[]}
     snapshot=current[0]["snapshot_ts"]; spot=float(current[0]["spot_price"])
     grouped={}
@@ -1223,6 +1380,7 @@ def load_xaut_options_context():
         }
     return _json({"status":"READY","snapshot_ts":snapshot,"spot_price":spot,"expiries":expiries[:2],
       "next_expiry_skew":next_expiry_skew,
+      "research_preview":_build_research_preview(current,previous_rows,"XAUTUSD",snapshot),
       "strikes":[{"expiry_date":r["expiry_date"],**v} for r in current
         for v in []] if False else [
           {"expiry_date":g["expiry_date"],**v}
@@ -1336,6 +1494,7 @@ def load_nifty_options_context():
                                {k:grouped[k] for k in ("30m","session_open")})
     result["baseline_status"]={k:bool(grouped[k]) for k in ("30m","session_open")}
     result["next_expiry"] = _build_nifty_next_expiry_summary(current, current[0]["snapshot_ts"])
+    result["research_preview"] = _build_research_preview(current, grouped["30m"], "NIFTY 50 SPOT", current[0]["snapshot_ts"])
     return _json(result)
 
 
@@ -1704,7 +1863,9 @@ def load_options_oi_context():
             **next_expiry_context,
         }
     return _json({"status": "READY", **model, "snapshot_times": timestamps,
-                  "spot_price": current[0]["spot_price"], "strike_context": strike_context,
+                  "spot_price": current[0]["spot_price"],
+                  "research_preview": _build_research_preview(current, grouped["30m"], "BTCUSD", current[0]["snapshot_ts"]),
+                  "strike_context": strike_context,
                   "expiry_metrics": expiry_metrics,
                   "next_expiry_skew": next_expiry_skew,
                   "strike_chart_baseline": oi_change_context["baseline"],
@@ -1893,6 +2054,8 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 .oi-chart-svg .oi-axis-label{font-size:11px!important}
  .confluence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.confluence-card{min-width:0;padding:13px;border:1px solid var(--line);border-radius:10px;background:#0e1723}.confluence-card h3{margin:0 0 8px;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.confluence-card .primary{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700}.confluence-card .secondary{margin-top:7px;color:var(--muted);font-size:11px;line-height:1.55;overflow-wrap:anywhere}.status-pill{display:inline-flex;align-items:center;flex-shrink:0;border:1px solid currentColor;border-radius:999px;padding:2px 8px;font-size:9px;line-height:1.5;letter-spacing:.06em;font-weight:800}.status-pill.green{color:var(--green);background:#123d30}.status-pill.red{color:var(--red);background:#48252c}.status-pill.amber{color:var(--amber);background:#3a2d13}.status-pill.cyan{color:var(--cyan);background:#123541}.status-pill.neutral{color:var(--muted);background:#172232}@media(max-width:650px){.confluence-grid{grid-template-columns:1fr}.confluence-card{padding:10px}}
 .archive-drawer{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:0 14px}.archive-drawer>summary{cursor:pointer;list-style:none;padding:14px 2px;color:var(--muted);font-size:12px;font-weight:750;letter-spacing:.07em}.archive-drawer>summary::-webkit-details-marker{display:none}.archive-drawer>summary:before{content:"＋";display:inline-block;margin-right:9px;color:var(--cyan)}.archive-drawer[open]>summary:before{content:"−"}.archive-drawer>section{margin-top:8px;margin-bottom:14px}.archive-drawer>section:last-of-type{margin-bottom:16px}.shadow-v2-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.shadow-v2-header h2{margin:0 0 3px}.shadow-v2-badge{white-space:nowrap;flex-shrink:0}.shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.shadow-v2-card{min-width:0}.shadow-v2-card strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}.shadow-v2-card .detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere}@media(max-width:767px){.shadow-v2-header{gap:6px}.shadow-v2-header h2{font-size:11px}.shadow-v2-header .sub{font-size:10px}.shadow-v2-badge{font-size:9px;padding:4px 6px}.shadow-v2-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.shadow-v2-card{padding:7px 6px}.shadow-v2-card small{font-size:9px;line-height:1.25}.shadow-v2-card strong{font-size:clamp(10px,2.8vw,14px)}.shadow-v2-card .detail{font-size:9px;line-height:1.3}}@media(max-width:390px){.shadow-v2-card{padding:6px 4px}.shadow-v2-card strong{font-size:10px}.shadow-v2-card .detail{font-size:8px}}
+
+.research-preview{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#0b1420}.research-preview h3{font-size:12px;letter-spacing:.06em;color:var(--cyan);margin:0 0 8px}.research-preview .preview-expiry{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}.research-preview dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.research-preview dl div{min-width:0}.research-preview dt{font-size:10px;color:var(--muted)}.research-preview dd{margin:2px 0 0;font:12px ui-monospace,monospace;overflow-wrap:anywhere}.research-preview .preview-note{font-size:11px;color:var(--muted)}@media(max-width:767px){.research-preview dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head>
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
@@ -1930,6 +2093,11 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3><div id="nifty-options-chart"><div class="oi-chart-empty">Awaiting NIFTY option snapshots…</div></div><div class="sub">Mirrored Call / Put OI · dashed yellow line marks snapshot CMP · change badges ≥5,000 lots</div></div>
  <aside class="oi-expiry-summary next" id="nifty-next-expiry-summary" aria-label="NIFTY next expiry summary"></aside>
 </div>
+ <section class="research-preview" id="nifty-research-preview" aria-label="Research preview RSOD and expected move observation only">
+  <h3>RESEARCH PREVIEW · RSOD &amp; 1σ EXPECTED MOVE (OBSERVATION ONLY)</h3>
+  <div class="preview-note">In-memory from fetched option snapshots · stored IV only; bid/ask not available for quote-spread verification</div>
+  <div class="preview-content">Awaiting option snapshots…</div>
+ </section>
  </section>
 </div>
 <section class="panel section confluence-panel" id="nifty-confluence-panel">
@@ -1983,6 +2151,11 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
    <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3><div id="xaut-options-chart"><div class="oi-chart-empty">Awaiting XAUT option snapshots…</div></div><div class="sub">Mirrored Call / Put OI · signed Δ OI badges in XAUT · dashed yellow line marks snapshot CMP</div></div>
    <aside class="oi-expiry-summary next" id="xaut-next-expiry-summary" aria-label="XAUT next expiry summary"></aside>
   </div>
+ <section class="research-preview" id="xaut-research-preview" aria-label="Research preview RSOD and expected move observation only">
+  <h3>RESEARCH PREVIEW · RSOD &amp; 1σ EXPECTED MOVE (OBSERVATION ONLY)</h3>
+  <div class="preview-note">In-memory from fetched option snapshots · stored IV only; bid/ask not available for quote-spread verification</div>
+  <div class="preview-content">Awaiting option snapshots…</div>
+ </section>
  </section>
  <section class="grid">
   <div class="panel"><h2>Latest XAUTUSD CMP</h2><div class="metric" id="xaut-price">—</div><div class="sub" id="xaut-price-time">Completed 30m candle</div></div>
@@ -2026,6 +2199,11 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <aside class="oi-expiry-summary next" id="btc-next-expiry-summary" aria-label="BTC next expiry summary"></aside>
  </div>
  <div class="sub">PCR = put OI / call OI in the selected BTC ATM ±18 strike window. Walls are highest observed OI in that same window. Missing comparison snapshots are not inferred.</div>
+ <section class="research-preview" id="btc-research-preview" aria-label="Research preview RSOD and expected move observation only">
+  <h3>RESEARCH PREVIEW · RSOD &amp; 1σ EXPECTED MOVE (OBSERVATION ONLY)</h3>
+  <div class="preview-note">In-memory from fetched option snapshots · stored IV only; bid/ask not available for quote-spread verification</div>
+  <div class="preview-content">Awaiting option snapshots…</div>
+ </section>
 </section>
 </div>
 <section class="grid">
@@ -2158,7 +2336,7 @@ async function refreshNiftyOptions(){
  try{
   const r=await fetch('/api/nifty-options-oi',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
   const d=await r.json(),m=d.metrics||{};
-  latestNiftyOptions=d;renderConfluence('nifty',latestNiftyOverview,latestNiftyOptions);
+  latestNiftyOptions=d;renderResearchPreview('nifty-research-preview',d.research_preview);renderConfluence('nifty',latestNiftyOverview,latestNiftyOptions);
   if(d.status!=='READY'){
    status.textContent=d.reason||'NIFTY options context unavailable';
    document.getElementById('nifty-options-chart').innerHTML='<div class="oi-chart-empty">NIFTY option-chain context unavailable · N/A</div>';
@@ -2233,7 +2411,7 @@ async function refreshXautOptions(){
  try{
   const r=await fetch('/api/xaut-options',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
   const d=await r.json();
-  latestXautOptions=d;renderConfluence('xaut',latestXautOverview,latestXautOptions);
+  latestXautOptions=d;renderResearchPreview('xaut-research-preview',d.research_preview);renderConfluence('xaut',latestXautOverview,latestXautOptions);
   if(d.status!=='READY'){status.textContent=d.reason||'XAUT options unavailable';return;}
   const expiries=d.expiries||[],m=expiries[0]||{},next=expiries[1]||{};
   document.getElementById('xaut-front-expiry-summary').innerHTML=xautExpirySummary('Active Expiry',m,d.spot_price);
@@ -2365,11 +2543,39 @@ function observeOiChart(container){
 }
 const fmt=v=>v===null||v===undefined?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
 const cls=v=>String(v||'').includes('ABOVE')||v==='EXPANSION'?'green':String(v||'').includes('BELOW')||v==='CONTRACTION_OR_FLAT'?'red':'amber';
+
+function renderResearchPreview(targetId,preview){
+ const root=document.getElementById(targetId);if(!root)return;
+ const node=root.querySelector('.preview-content');if(!node)return;
+ const esc=escHtml;
+ if(!preview||!Array.isArray(preview.expiries)||!preview.expiries.length){
+  node.textContent=preview&&preview.status==='STALE SNAPSHOT'?'STALE SNAPSHOT · RSOD / EXPECTED MOVE N/A':'No active expiry snapshot · N/A';return;
+ }
+ const n=(v,d=2)=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:d});
+ node.innerHTML=preview.expiries.map(e=>{
+  const r=e.rsod_top||{},c=e.rsod_coverage||{};
+  const rsod=e.rsod_status==='READY'?
+   '<dl><div><dt>Top quadrant / strike</dt><dd>'+esc(r.quadrant)+' · '+n(r.strike,4)+'</dd></div>'+
+   '<div><dt>RSOD_RAW</dt><dd>'+n(r.rsod_raw,3)+'</dd></div><div><dt>RSOD_ROBUST_Z</dt><dd>'+n(r.rsod_robust_z,3)+'</dd></div>'+
+   '<div><dt>Absolute OI</dt><dd>'+n(r.absolute_oi,4)+'</dd></div><div><dt>~30m ΔOI</dt><dd>'+n(r.delta_oi_30m,4)+'</dd></div>'+
+   '<div><dt>RSOD_COVERAGE</dt><dd>'+n(c.eligible_strikes,0)+' / '+n(c.total_strikes,0)+' ('+n((c.fraction||0)*100,1)+'%)</dd></div></dl>':
+   '<div class="preview-note">RSOD N/A · '+esc(e.rsod_status||'INSUFFICIENT ELIGIBLE NEIGHBOURS')+' · Coverage '+n(c.eligible_strikes,0)+' / '+n(c.total_strikes,0)+'</div>';
+  const em=e.hygiene==='MARK IV · NO BID/ASK STORED'?
+   '<dl><div><dt>Quote hygiene</dt><dd>'+esc(e.hygiene)+'</dd></div><div><dt>Forward F</dt><dd>'+n(e.forward,4)+'</dd></div>'+
+   '<div><dt>ATM IV</dt><dd>'+n(Number(e.atm_iv)*100,3)+'%</dd></div><div><dt>Exact T (years)</dt><dd>'+n(e.time_to_expiry_years,8)+'</dd></div>'+
+   '<div><dt>1σ Lognormal bounds</dt><dd>'+n(e.lower_bound,4)+' – '+n(e.upper_bound,4)+'</dd></div>'+
+   '<div><dt>± Move / nearest strikes</dt><dd>'+n(e.move_pct,3)+'% · '+n(e.nearest_lower_strike,4)+' / '+n(e.nearest_upper_strike,4)+'</dd></div></dl>':
+   '<div class="preview-note">Expected Move N/A · '+esc(e.hygiene||'INSUFFICIENT ATM STRIKES')+'</div>';
+  return '<div class="preview-expiry"><strong>'+esc(e.expiry_label)+' · '+esc(e.expiry_ts||'')+'</strong>'+
+   '<div class="preview-note">RSOD · liquidity floor applied · same-side ±3 neighbours · '+esc(e.baseline_delta_status||'UNAVAILABLE')+' baseline</div>'+
+   rsod+'<div class="preview-note">1σ EXPECTED MOVE · k=1</div>'+em+'</div>';
+ }).join('')+'<div class="preview-note">Snapshot age '+n(preview.snapshot_age_minutes,1)+' min · '+esc(preview.method||'')+' · Observation only</div>';
+}
 async function refreshOptionsOi(){
  const status=document.getElementById('options-oi-status');
  try{
   const response=await fetch('/api/options-oi',{cache:'no-store'});
-  const data=await response.json();latestBtcOptions=data;renderConfluence('btc',latestBtcOverview,latestBtcOptions);
+  const data=await response.json();latestBtcOptions=data;renderResearchPreview('btc-research-preview',data.research_preview);renderConfluence('btc',latestBtcOverview,latestBtcOptions);
   if(data.status!=='READY'){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('btc-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);
