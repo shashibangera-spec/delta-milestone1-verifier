@@ -1705,7 +1705,8 @@ def test_research_preview_rsod_returns_na_when_mad_is_zero_or_neighbors_are_insu
     assert result["expiries"][0]["rsod_top"] is None
     assert all(value is None for value in result["expiries"][0]["rsod_partitions"].values())
 
-    few = _research_preview_rows("BTCUSD", snapshot, expiry)[:6]
+    few = [row for row in _research_preview_rows("BTCUSD", snapshot, expiry)
+           if row["contract_type"] == "call_options" and row["strike_price"] in (90, 100, 110)]
     result = _build_research_preview(few, [], "BTCUSD", snapshot, now)
     assert result["expiries"][0]["rsod_status"] == "N/A"
 
