@@ -1753,3 +1753,17 @@ def test_research_preview_ui_is_wired_to_all_three_existing_options_payloads():
     assert "MARK IV · NO BID/ASK STORED" in HTML
     assert "RSOD_ROBUST_Z" in HTML
     assert "1σ EXPECTED MOVE" in HTML
+
+def test_research_preview_rsod_and_expected_move_layout_grids_and_display_rounding():
+    from browser_dashboard.main import HTML
+
+    assert ".research-preview .rsod-partitions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}" in HTML
+    assert ".research-preview .rsod-metrics{grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}" in HTML
+    assert ".research-preview .expected-move-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}" in HTML
+    assert "class=\"rsod-partitions\"" in HTML
+    assert "class=\"rsod-metrics\"" in HTML
+    assert "class=\"expected-move-grid\"" in HTML
+    assert "n(e.forward,2)" in HTML
+    assert "n(e.lower_bound,2)+' – '+n(e.upper_bound,2)" in HTML
+    assert "n(e.time_to_expiry_years*365*24,1)+'h · '+n(e.time_to_expiry_years,4)+'y'" in HTML
+    assert "Top Dislocation · Quadrant / Strike" in HTML
