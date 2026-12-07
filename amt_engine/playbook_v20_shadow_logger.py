@@ -422,7 +422,7 @@ def _process_asset(source, profiles, writer, symbol, now):
                    if (last_cursor is None or b["time"]>last_cursor) and b["time"]+BAR<=now]
         processed=0
         for i,candle in pending:
-            if i < 2 or atrs[i] is None or indicators[i].get("norm_slope") is None:
+            if i < 3 or atrs[i] is None or indicators[i].get("norm_slope") is None:
                 cur.execute("UPDATE amt_engine_v20.shadow_state SET last_processed_candle_open=%s,updated_at=now() WHERE symbol=%s",(candle["time"],symbol))
                 processed+=1
                 continue
@@ -446,7 +446,7 @@ def _process_asset(source, profiles, writer, symbol, now):
                 if exit_info:
                     exit_price=float(exit_info["exit_price"])
                     gross=_gross_r(opened["side"],float(opened["entry_price"]),exit_price,float(opened["risk_points"]))
-                    costs=fee_r(float(opened["entry_price"]),exit_price,float(opened["risk_points"]))
+                    fee_mode=os.environ.get("PLAYBOOK_V21_FEE_MODE","MAKER")\n                    costs=fee_r(float(opened["entry_price"]),exit_price,float(opened["risk_points"]),fee_mode=fee_mode)
                     net=gross-costs
                     cur.execute(
                         """UPDATE amt_engine_v20.shadow_trades SET status='CLOSED',
@@ -458,7 +458,7 @@ def _process_asset(source, profiles, writer, symbol, now):
                     _insert_event(cur,opened["trade_key"],"EXIT",current_close,{
                         "exit_price":exit_price,"exit_reason":exit_info["exit_reason"],
                         "gross_r":gross,"fee_r":costs,"net_r":net,
-                        "fee_model":"0.118% round-trip taker fee + 18% GST, split across actual entry and exit notionals",
+                        "fee_model":f"{fee_mode.upper()} round-trip fee + 18% GST, split across actual entry and exit notionals",
                     })
                 else:
                     cur.execute("UPDATE amt_engine_v20.shadow_trades SET bars_held=bars_held+1,updated_at=now() WHERE trade_key=%s",(opened["trade_key"],))
@@ -478,7 +478,7 @@ def _process_asset(source, profiles, writer, symbol, now):
                     rank2=option_data["metrics"].get(2,{})
                     rank1=option_data["metrics"].get(1,{})
                     signal=build_btc_candidate_b_plus_signal(
-                        previous=prices[i-1],current=candle,previous_two=prices[i-2],
+                        previous=prices[i-1],current=candle,previous_two=prices[i-2],previous_three=prices[i-3],
                         profile=profile,atr=atrs[i],ema=indicators[i]["ema19"],
                         norm_slope=indicators[i]["norm_slope"],futures_oi_delta=oi_delta,
                         futures_oi_change_2bar_pct=oi_pct,
