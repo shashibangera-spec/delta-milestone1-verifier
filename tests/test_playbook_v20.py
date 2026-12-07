@@ -97,9 +97,10 @@ def test_regime_a_b_plus_guard_blocks_extreme_put_panic_at_minus_ten():
 
 def test_regime_b_trend_breakout_is_session_agnostic_and_uses_rank_two_skew():
     signal = build_btc_candidate_b_plus_signal(
-        previous=candle(108, 109, 107, 109),
-        current=candle(110, 114, 109, 113),
-        previous_two=candle(107, 110, 106, 108),
+        previous=candle(111, 113, 110, 112),
+        current=candle(112, 114, 111, 113),
+        previous_two=candle(110, 112, 109, 111),
+        previous_three=candle(107, 110, 106, 108),
         profile={"vah": 110, "val": 100, "poc": 105},
         atr=2, ema=111, norm_slope=0.2, futures_oi_delta=5,
         futures_oi_change_2bar_pct=0.01, atm_iv_0dte=0.7,
@@ -120,5 +121,29 @@ def test_exit_stop_precedes_target_and_fee_uses_both_actual_leg_notionals():
              "regime": "A_TRAP_RECLAIM", "max_hold_bars": 8}
     exit_info = evaluate_exit(trade, candle(100, 106, 94, 101))
     assert exit_info["exit_reason"] == "STOP_FIRST_AMBIGUOUS"
-    expected = ((100 * 0.00059 + 110 * 0.00059) * 1.18) / 5
-    assert fee_r(100, 110, 5) == pytest.approx(expected)
+    maker_expected = ((100 * 0.0002 + 110 * 0.0002) * 1.18) / 5
+    taker_expected = ((100 * 0.00059 + 110 * 0.00059) * 1.18) / 5
+    assert fee_r(100, 110, 5) == pytest.approx(maker_expected)
+    assert fee_r(100, 110, 5, fee_mode="TAKER") == pytest.approx(taker_expected)
+    assert fee_r(100, 110, 5, round_trip_rate=0.0004) == pytest.approx(maker_expected)
+
+
+
+def test_regime_b_requires_three_consecutive_closes_outside_value_area():
+    args = dict(
+        previous=candle(111, 113, 110, 112),
+        current=candle(112, 114, 111, 113),
+        previous_two=candle(110, 112, 109, 111),
+        previous_three=candle(107, 110, 106, 108),
+        profile={"vah": 110, "val": 100, "poc": 105},
+        atr=2, ema=111, norm_slope=0.2, futures_oi_delta=5,
+        futures_oi_change_2bar_pct=0.01, atm_iv_0dte=0.7,
+        previous_atm_iv_0dte=0.72, rr25_1dte=6,
+        wall_features={"put_wall_doi": 2, "call_wall_doi": 2},
+        value_step="OVERLAP", wall_expiry_rank=2,
+    )
+    accepted = build_btc_candidate_b_plus_signal(**args)
+    assert accepted is not None and accepted.regime == "B_TREND_BREAKOUT"
+    args["previous_two"] = candle(108, 110, 106, 109)
+    rejected = build_btc_candidate_b_plus_signal(**args)
+    assert rejected is None

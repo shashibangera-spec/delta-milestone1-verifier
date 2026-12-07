@@ -1,4 +1,4 @@
-"""SHADOW_V2_0 30m-close logger. Reads source data; writes only isolated v2 shadow tables."""
+"""SHADOW_V2_1 30m-close logger. Reads source data; writes only isolated v2 shadow tables."""
 from __future__ import annotations
 
 import json
@@ -376,7 +376,7 @@ def _save_entry(cur, symbol, candle, profile, developing, indicator, signal,
          ema19,atr20,norm_slope,futures_oi_delta,futures_oi_change_2bar_pct,rr25,atm_iv_0dte,
          skew_expiry_rank,wall_expiry_rank,session_label,value_step,flush_extreme,max_hold_bars,
          bars_held,real_capital_usd,mode)
-        VALUES (%s,'SHADOW_V2_0',%s,%s,%s,'OPEN',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+        VALUES (%s,'SHADOW_V2_1',%s,%s,%s,'OPEN',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                 %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0,0,'SHADOW_ONLY')""",
         (trade_key,symbol,signal.regime,signal.side,candle["time"],close_time,close_time,
          signal.entry_price,signal.stop_price,signal.target_price,signal.risk_points,
@@ -387,7 +387,7 @@ def _save_entry(cur, symbol, candle, profile, developing, indicator, signal,
          classify_subsession(candle["time"]),value_step,flush_extreme,signal.max_hold_bars),
     )
     _insert_event(cur,trade_key,"ENTRY",close_time,{
-        "strategy_version":"SHADOW_V2_0","mode":"SHADOW_ONLY","real_capital_usd":0,
+        "strategy_version":"SHADOW_V2_1","mode":"SHADOW_ONLY","real_capital_usd":0,
         "regime":signal.regime,"side":signal.side,"entry_price":signal.entry_price,
         "stop_price":signal.stop_price,"target_price":signal.target_price,
         "risk_points":signal.risk_points,"evidence":evidence,
@@ -414,7 +414,7 @@ def _process_asset(source, profiles, writer, symbol, now):
             cur.execute(
                 """INSERT INTO amt_engine_v20.shadow_state(symbol,strategy_version,shadow_started_at,
                    last_processed_candle_open,starting_realized_r,real_capital_usd,mode,updated_at)
-                   VALUES (%s,'SHADOW_V2_0',%s,%s,0,0,'SHADOW_ONLY',now())
+                   VALUES (%s,'SHADOW_V2_1',%s,%s,0,0,'SHADOW_ONLY',now())
                    ON CONFLICT(symbol) DO NOTHING""",(symbol,now,cursor))
             state = {"last_processed_candle_open":cursor}
         last_cursor = _aware(state["last_processed_candle_open"]) if state.get("last_processed_candle_open") else None
@@ -422,7 +422,7 @@ def _process_asset(source, profiles, writer, symbol, now):
                    if (last_cursor is None or b["time"]>last_cursor) and b["time"]+BAR<=now]
         processed=0
         for i,candle in pending:
-            if i < 2 or atrs[i] is None or indicators[i].get("norm_slope") is None:
+            if i < 3 or atrs[i] is None or indicators[i].get("norm_slope") is None:
                 cur.execute("UPDATE amt_engine_v20.shadow_state SET last_processed_candle_open=%s,updated_at=now() WHERE symbol=%s",(candle["time"],symbol))
                 processed+=1
                 continue
@@ -446,7 +446,8 @@ def _process_asset(source, profiles, writer, symbol, now):
                 if exit_info:
                     exit_price=float(exit_info["exit_price"])
                     gross=_gross_r(opened["side"],float(opened["entry_price"]),exit_price,float(opened["risk_points"]))
-                    costs=fee_r(float(opened["entry_price"]),exit_price,float(opened["risk_points"]))
+                    fee_mode=os.environ.get("PLAYBOOK_V21_FEE_MODE","MAKER")
+                    costs=fee_r(float(opened["entry_price"]),exit_price,float(opened["risk_points"]),fee_mode=fee_mode)
                     net=gross-costs
                     cur.execute(
                         """UPDATE amt_engine_v20.shadow_trades SET status='CLOSED',
@@ -458,7 +459,7 @@ def _process_asset(source, profiles, writer, symbol, now):
                     _insert_event(cur,opened["trade_key"],"EXIT",current_close,{
                         "exit_price":exit_price,"exit_reason":exit_info["exit_reason"],
                         "gross_r":gross,"fee_r":costs,"net_r":net,
-                        "fee_model":"0.118% round-trip taker fee + 18% GST, split across actual entry and exit notionals",
+                        "fee_model":f"{fee_mode.upper()} round-trip fee + 18% GST, split across actual entry and exit notionals",
                     })
                 else:
                     cur.execute("UPDATE amt_engine_v20.shadow_trades SET bars_held=bars_held+1,updated_at=now() WHERE trade_key=%s",(opened["trade_key"],))
@@ -478,7 +479,7 @@ def _process_asset(source, profiles, writer, symbol, now):
                     rank2=option_data["metrics"].get(2,{})
                     rank1=option_data["metrics"].get(1,{})
                     signal=build_btc_candidate_b_plus_signal(
-                        previous=prices[i-1],current=candle,previous_two=prices[i-2],
+                        previous=prices[i-1],current=candle,previous_two=prices[i-2],previous_three=prices[i-3],
                         profile=profile,atr=atrs[i],ema=indicators[i]["ema19"],
                         norm_slope=indicators[i]["norm_slope"],futures_oi_delta=oi_delta,
                         futures_oi_change_2bar_pct=oi_pct,
@@ -519,7 +520,7 @@ def run_shadow_v20(now=None):
          _connect_writer() as writer:
         for symbol in ("BTCUSD","XAUTUSD"):
             results.append(_process_asset(source,profiles,writer,symbol,current))
-    return {"status":"SUCCESS","strategy_version":"SHADOW_V2_0",
+    return {"status":"SUCCESS","strategy_version":"SHADOW_V2_1",
             "mode":"SHADOW_ONLY","real_capital_usd":0,
             "source_branch":SOURCE_BRANCH,"target_branch":TARGET_BRANCH,
             "as_of_utc":current.isoformat(),"assets":results,"orders_sent":0}
