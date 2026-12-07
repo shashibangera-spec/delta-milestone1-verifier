@@ -1,4 +1,4 @@
-"""SHADOW_V2_1 30m-close logger. Reads source data; writes only isolated v2 shadow tables."""
+"""SHADOW_V2_0 persistence contract with Playbook v2.1 logic; shadow-only logger."""
 from __future__ import annotations
 
 import json
@@ -30,6 +30,7 @@ PROJECT_ID = "old-surf-34279165"
 DATABASE = "amt_research"
 SOURCE_BRANCH = "br-lingering-grass-ao07mgrx"
 TARGET_BRANCH = "br-snowy-water-aog0ilqw"
+STRATEGY_VERSION = "SHADOW_V2_0"
 # Railway SOURCE_DATABASE_URL may use either Neon endpoint form. Both resolve
 # to the same approved source branch; no other branch hostname is accepted.
 SOURCE_HOSTS = frozenset({
@@ -376,9 +377,9 @@ def _save_entry(cur, symbol, candle, profile, developing, indicator, signal,
          ema19,atr20,norm_slope,futures_oi_delta,futures_oi_change_2bar_pct,rr25,atm_iv_0dte,
          skew_expiry_rank,wall_expiry_rank,session_label,value_step,flush_extreme,max_hold_bars,
          bars_held,real_capital_usd,mode)
-        VALUES (%s,'SHADOW_V2_1',%s,%s,%s,'OPEN',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+        VALUES (%s,%s,%s,%s,%s,'OPEN',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                 %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0,0,'SHADOW_ONLY')""",
-        (trade_key,symbol,signal.regime,signal.side,candle["time"],close_time,close_time,
+        (trade_key,STRATEGY_VERSION,symbol,signal.regime,signal.side,candle["time"],close_time,close_time,
          signal.entry_price,signal.stop_price,signal.target_price,signal.risk_points,
          profile.get("profile_date"),profile["vah"],profile["poc"],profile["val"],
          developing.get("vah") if developing else None,developing.get("val") if developing else None,
@@ -387,7 +388,7 @@ def _save_entry(cur, symbol, candle, profile, developing, indicator, signal,
          classify_subsession(candle["time"]),value_step,flush_extreme,signal.max_hold_bars),
     )
     _insert_event(cur,trade_key,"ENTRY",close_time,{
-        "strategy_version":"SHADOW_V2_1","mode":"SHADOW_ONLY","real_capital_usd":0,
+        "strategy_version":STRATEGY_VERSION,"mode":"SHADOW_ONLY","real_capital_usd":0,
         "regime":signal.regime,"side":signal.side,"entry_price":signal.entry_price,
         "stop_price":signal.stop_price,"target_price":signal.target_price,
         "risk_points":signal.risk_points,"evidence":evidence,
@@ -414,8 +415,8 @@ def _process_asset(source, profiles, writer, symbol, now):
             cur.execute(
                 """INSERT INTO amt_engine_v20.shadow_state(symbol,strategy_version,shadow_started_at,
                    last_processed_candle_open,starting_realized_r,real_capital_usd,mode,updated_at)
-                   VALUES (%s,'SHADOW_V2_1',%s,%s,0,0,'SHADOW_ONLY',now())
-                   ON CONFLICT(symbol) DO NOTHING""",(symbol,now,cursor))
+                   VALUES (%s,%s,%s,%s,0,0,'SHADOW_ONLY',now())
+                   ON CONFLICT(symbol) DO NOTHING""",(symbol,STRATEGY_VERSION,now,cursor))
             state = {"last_processed_candle_open":cursor}
         last_cursor = _aware(state["last_processed_candle_open"]) if state.get("last_processed_candle_open") else None
         pending = [(i,b) for i,b in enumerate(prices)
@@ -520,7 +521,7 @@ def run_shadow_v20(now=None):
          _connect_writer() as writer:
         for symbol in ("BTCUSD","XAUTUSD"):
             results.append(_process_asset(source,profiles,writer,symbol,current))
-    return {"status":"SUCCESS","strategy_version":"SHADOW_V2_1",
+    return {"status":"SUCCESS","strategy_version":STRATEGY_VERSION,
             "mode":"SHADOW_ONLY","real_capital_usd":0,
             "source_branch":SOURCE_BRANCH,"target_branch":TARGET_BRANCH,
             "as_of_utc":current.isoformat(),"assets":results,"orders_sent":0}
