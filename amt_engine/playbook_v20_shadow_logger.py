@@ -414,7 +414,7 @@ def _process_asset(source, profiles, writer, symbol, now):
             cur.execute(
                 """INSERT INTO amt_engine_v20.shadow_state(symbol,strategy_version,shadow_started_at,
                    last_processed_candle_open,starting_realized_r,real_capital_usd,mode,updated_at)
-                   VALUES (%s,'SHADOW_V2_0',%s,%s,0,0,'SHADOW_ONLY',now())
+                   VALUES (%s,'SHADOW_V2_1',%s,%s,0,0,'SHADOW_ONLY',now())
                    ON CONFLICT(symbol) DO NOTHING""",(symbol,now,cursor))
             state = {"last_processed_candle_open":cursor}
         last_cursor = _aware(state["last_processed_candle_open"]) if state.get("last_processed_candle_open") else None
@@ -520,7 +520,7 @@ def run_shadow_v20(now=None):
          _connect_writer() as writer:
         for symbol in ("BTCUSD","XAUTUSD"):
             results.append(_process_asset(source,profiles,writer,symbol,current))
-    return {"status":"SUCCESS","strategy_version":"SHADOW_V2_0",
+    return {"status":"SUCCESS","strategy_version":"SHADOW_V2_1",
             "mode":"SHADOW_ONLY","real_capital_usd":0,
             "source_branch":SOURCE_BRANCH,"target_branch":TARGET_BRANCH,
             "as_of_utc":current.isoformat(),"assets":results,"orders_sent":0}
