@@ -1440,7 +1440,7 @@ def test_all_market_tabs_have_four_bar_close_confluence_cards_and_v2_shadow_pane
         for suffix in ("auction", "slope", "oi", "options"):
             assert f'id="{market}-confluence-{suffix}"' in HTML
     assert "LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M" in HTML
-    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" in HTML
+    assert "SHADOW PLAYBOOK V2.1 (24/7 · ASSET-CALIBRATED)" in HTML
     assert "$0 REAL CAPITAL · SHADOW ONLY" in HTML
     assert "ARCHIVE · Playbook v1.4 · SHADOW_V1_4" in HTML
 
@@ -1753,3 +1753,12 @@ def test_research_preview_ui_is_wired_to_all_three_existing_options_payloads():
     assert "MARK IV · NO BID/ASK STORED" in HTML
     assert "RSOD_ROBUST_Z" in HTML
     assert "1σ EXPECTED MOVE" in HTML
+    assert "research-kpi-grid" in HTML
+    assert "Trap-Reclaim Zone" in HTML
+    assert "Resistance Wall" in HTML
+    assert '<details class="research-audit">' in HTML
+    assert "Technical Audit Details" in HTML
+    assert "Exact T (years)" in HTML
+    assert "RSOD_COVERAGE" in HTML
+    assert "ITM Put (K > F)" in HTML
+    assert "ITM Call (K < F)" in HTML
