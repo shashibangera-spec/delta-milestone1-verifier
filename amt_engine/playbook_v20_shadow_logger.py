@@ -1,4 +1,4 @@
-"""SHADOW_V2_0 30m-close logger. Reads source data; writes only isolated v2 shadow tables."""
+"""SHADOW_V2_1 30m-close logger. Reads source data; writes only isolated v2 shadow tables."""
 from __future__ import annotations
 
 import json
@@ -376,7 +376,7 @@ def _save_entry(cur, symbol, candle, profile, developing, indicator, signal,
          ema19,atr20,norm_slope,futures_oi_delta,futures_oi_change_2bar_pct,rr25,atm_iv_0dte,
          skew_expiry_rank,wall_expiry_rank,session_label,value_step,flush_extreme,max_hold_bars,
          bars_held,real_capital_usd,mode)
-        VALUES (%s,'SHADOW_V2_0',%s,%s,%s,'OPEN',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+        VALUES (%s,'SHADOW_V2_1',%s,%s,%s,'OPEN',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
                 %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0,0,'SHADOW_ONLY')""",
         (trade_key,symbol,signal.regime,signal.side,candle["time"],close_time,close_time,
          signal.entry_price,signal.stop_price,signal.target_price,signal.risk_points,
@@ -387,7 +387,7 @@ def _save_entry(cur, symbol, candle, profile, developing, indicator, signal,
          classify_subsession(candle["time"]),value_step,flush_extreme,signal.max_hold_bars),
     )
     _insert_event(cur,trade_key,"ENTRY",close_time,{
-        "strategy_version":"SHADOW_V2_0","mode":"SHADOW_ONLY","real_capital_usd":0,
+        "strategy_version":"SHADOW_V2_1","mode":"SHADOW_ONLY","real_capital_usd":0,
         "regime":signal.regime,"side":signal.side,"entry_price":signal.entry_price,
         "stop_price":signal.stop_price,"target_price":signal.target_price,
         "risk_points":signal.risk_points,"evidence":evidence,
@@ -446,7 +446,8 @@ def _process_asset(source, profiles, writer, symbol, now):
                 if exit_info:
                     exit_price=float(exit_info["exit_price"])
                     gross=_gross_r(opened["side"],float(opened["entry_price"]),exit_price,float(opened["risk_points"]))
-                    fee_mode=os.environ.get("PLAYBOOK_V21_FEE_MODE","MAKER")\n                    costs=fee_r(float(opened["entry_price"]),exit_price,float(opened["risk_points"]),fee_mode=fee_mode)
+                    fee_mode=os.environ.get("PLAYBOOK_V21_FEE_MODE","MAKER")
+                    costs=fee_r(float(opened["entry_price"]),exit_price,float(opened["risk_points"]),fee_mode=fee_mode)
                     net=gross-costs
                     cur.execute(
                         """UPDATE amt_engine_v20.shadow_trades SET status='CLOSED',
