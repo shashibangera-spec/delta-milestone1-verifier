@@ -233,7 +233,7 @@ def _make_signal(regime, side, entry, stop, target, skew_rank, wall_rank, max_ho
                         wall_rank, max_hold, evidence)
 
 
-def build_btc_candidate_b_plus_signal(*, previous, current, previous_two,
+def build_btc_candidate_b_plus_signal(*, previous, current, previous_two, previous_three=None,
         profile, atr, ema, norm_slope, futures_oi_delta,
         futures_oi_change_2bar_pct, atm_iv_0dte, previous_atm_iv_0dte,
         rr25_1dte, wall_features, value_step="OVERLAP", developing_dval=None,
@@ -246,6 +246,7 @@ def build_btc_candidate_b_plus_signal(*, previous, current, previous_two,
     high, low = _num(current.get("high")), _num(current.get("low"))
     prev_close = _num(previous.get("close"))
     prev2_close = _num(previous_two.get("close"))
+    prev3_close = _num(previous_three.get("close")) if previous_three is not None else None
     prev_low, prev_high = _num(previous.get("low")), _num(previous.get("high"))
     if any(x is None for x in (entry, high, low, prev_close, prev2_close, prev_low, prev_high)):
         return None
