@@ -1,4 +1,4 @@
-"""Deterministic SHADOW_V2_0 playbook rules. Research-only; never routes orders."""
+"""Deterministic SHADOW_V2_1 playbook rules. Research-only; never routes orders."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -12,6 +12,8 @@ EMA_ALPHA = 0.10
 ATR_PERIOD = 20
 SLOPE_THRESHOLD = 0.12
 BTC_ROUND_TRIP_TAKER_RATE = 0.00118
+DELTA_ROUND_TRIP_MAKER_RATE = 0.0004
+DEFAULT_FEE_MODE = "MAKER"
 GST_RATE = 0.18
 
 
@@ -373,7 +375,7 @@ def fee_r(entry_price: float, exit_price: float, risk_points: float,
 
 
 def deterministic_trade_key(symbol: str, regime: str, side: str, candle_close: str) -> str:
-    raw = "|".join(("SHADOW_V2_0", symbol, regime, side, candle_close))
+    raw = "|".join(("SHADOW_V2_1", symbol, regime, side, candle_close))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
