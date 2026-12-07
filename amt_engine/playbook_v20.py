@@ -292,11 +292,13 @@ def build_btc_candidate_b_plus_signal(*, previous, current, previous_two,
     call_doi = _num((wall_features or {}).get("call_wall_doi"))
     put_doi = _num((wall_features or {}).get("put_wall_doi"))
 
-    # Regime B: trend breakout / failed retest, available across all UTC sessions.
-    short_shape = ((prev_close >= val and entry < val) or
-                   (prev_close < val and high >= val and entry < val))
-    long_shape = ((prev_close <= vah and entry > vah) or
-                  (prev_close > vah and low <= vah and entry > vah))
+    # Regime B: Tom's 3-Bar Acceptance, across all UTC sessions.
+    # Prior close inside VA, then three consecutive completed closes outside.
+    inside_before_break = prev3_close is not None and val <= prev3_close <= vah
+    short_shape = (inside_before_break and prev2_close < val and
+                   prev_close < val and entry < val)
+    long_shape = (inside_before_break and prev2_close > vah and
+                  prev_close > vah and entry > vah)
     oi_delta = _num(futures_oi_delta)
     if slope < -SLOPE_THRESHOLD and entry < ema and short_shape and value_step != "STEP_UP" and oi_delta is not None and oi_delta > 0 and rr is not None and rr <= -5.0:
         return _make_signal("B_TREND_BREAKOUT", "SHORT", entry, entry + atr,
@@ -351,11 +353,20 @@ def evaluate_exit(trade: dict, candle: dict, ema_value: float | None = None) -> 
 
 
 def fee_r(entry_price: float, exit_price: float, risk_points: float,
-          round_trip_rate: float = BTC_ROUND_TRIP_TAKER_RATE,
-          gst_rate: float = GST_RATE) -> float:
-    """Actual entry+exit notional taker fees, plus GST, expressed in initial-risk R."""
+          round_trip_rate: float | None = None, gst_rate: float = GST_RATE,
+          fee_mode: str = DEFAULT_FEE_MODE) -> float:
+    """Actual entry+exit fees plus GST, expressed in initial-risk R."""
     if risk_points <= 0 or min(entry_price, exit_price) <= 0:
         raise ValueError("Entry, exit and risk must be positive")
+    rates = {"MAKER": DELTA_ROUND_TRIP_MAKER_RATE,
+             "TAKER": BTC_ROUND_TRIP_TAKER_RATE}
+    mode = str(fee_mode).strip().upper()
+    if round_trip_rate is None:
+        if mode not in rates:
+            raise ValueError("fee_mode must be MAKER or TAKER")
+        round_trip_rate = rates[mode]
+    elif round_trip_rate < 0:
+        raise ValueError("round_trip_rate must be nonnegative")
     per_side = round_trip_rate / 2.0
     fees = (entry_price * per_side + exit_price * per_side) * (1.0 + gst_rate)
     return fees / risk_points
