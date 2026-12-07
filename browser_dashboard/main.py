@@ -2065,13 +2065,13 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  .confluence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.confluence-card{min-width:0;padding:13px;border:1px solid var(--line);border-radius:10px;background:#0e1723}.confluence-card h3{margin:0 0 8px;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.confluence-card .primary{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700}.confluence-card .secondary{margin-top:7px;color:var(--muted);font-size:11px;line-height:1.55;overflow-wrap:anywhere}.status-pill{display:inline-flex;align-items:center;flex-shrink:0;border:1px solid currentColor;border-radius:999px;padding:2px 8px;font-size:9px;line-height:1.5;letter-spacing:.06em;font-weight:800}.status-pill.green{color:var(--green);background:#123d30}.status-pill.red{color:var(--red);background:#48252c}.status-pill.amber{color:var(--amber);background:#3a2d13}.status-pill.cyan{color:var(--cyan);background:#123541}.status-pill.neutral{color:var(--muted);background:#172232}@media(max-width:650px){.confluence-grid{grid-template-columns:1fr}.confluence-card{padding:10px}}
 .archive-drawer{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:0 14px}.archive-drawer>summary{cursor:pointer;list-style:none;padding:14px 2px;color:var(--muted);font-size:12px;font-weight:750;letter-spacing:.07em}.archive-drawer>summary::-webkit-details-marker{display:none}.archive-drawer>summary:before{content:"＋";display:inline-block;margin-right:9px;color:var(--cyan)}.archive-drawer[open]>summary:before{content:"−"}.archive-drawer>section{margin-top:8px;margin-bottom:14px}.archive-drawer>section:last-of-type{margin-bottom:16px}.shadow-v2-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.shadow-v2-header h2{margin:0 0 3px}.shadow-v2-badge{white-space:nowrap;flex-shrink:0}.shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.shadow-v2-card{min-width:0}.shadow-v2-card strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}.shadow-v2-card .detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere}@media(max-width:767px){.shadow-v2-header{gap:6px}.shadow-v2-header h2{font-size:11px}.shadow-v2-header .sub{font-size:10px}.shadow-v2-badge{font-size:9px;padding:4px 6px}.shadow-v2-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.shadow-v2-card{padding:7px 6px}.shadow-v2-card small{font-size:9px;line-height:1.25}.shadow-v2-card strong{font-size:clamp(10px,2.8vw,14px)}.shadow-v2-card .detail{font-size:9px;line-height:1.3}}@media(max-width:390px){.shadow-v2-card{padding:6px 4px}.shadow-v2-card strong{font-size:10px}.shadow-v2-card .detail{font-size:8px}}
 
-.research-preview{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#0b1420}.research-preview h3{font-size:12px;letter-spacing:.06em;color:var(--cyan);margin:0 0 8px}.research-preview .preview-expiry{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}.research-preview dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.research-preview dl div{min-width:0}.research-preview dt{font-size:10px;color:var(--muted)}.research-preview dd{margin:2px 0 0;font:12px ui-monospace,monospace;overflow-wrap:anywhere}.research-preview .preview-note{font-size:11px;color:var(--muted)}@media(max-width:767px){.research-preview dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.research-preview{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#0b1420}.research-preview h3{font-size:12px;letter-spacing:.06em;color:var(--cyan);margin:0 0 8px}.research-preview .preview-expiry{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}.research-preview dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.research-preview dl div{min-width:0}.research-preview dt{font-size:10px;color:var(--muted)}.research-preview dd{margin:2px 0 0;font:12px ui-monospace,monospace;overflow-wrap:anywhere}.research-preview .preview-note{font-size:11px;color:var(--muted)}.research-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}.research-kpi{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#111e2d}.research-kpi small{display:block;color:var(--muted);font-size:10px;font-weight:750;letter-spacing:.045em}.research-kpi strong{display:block;margin:7px 0 5px;font:700 clamp(17px,2vw,25px) ui-monospace,monospace;overflow-wrap:anywhere}.research-kpi span{display:block;color:var(--muted);font-size:11px;line-height:1.45;overflow-wrap:anywhere}.research-kpi .research-zone-badge{display:inline-block;width:max-content;margin-top:4px;padding:4px 7px;border-radius:99px;background:#263b36;color:#a7e2c4;font-weight:750}.research-kpi.ceiling .research-zone-badge{background:#40332a;color:#ffd0a5}.research-audit{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.research-audit>summary{cursor:pointer;list-style:none;color:var(--muted);font-size:11px;font-weight:750;letter-spacing:.04em;padding:6px 0}.research-audit>summary::-webkit-details-marker{display:none}.research-audit>summary:before{content:"＋";color:var(--cyan);margin-right:8px}.research-audit[open]>summary:before{content:"−"}.research-audit dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:9px 0}.research-audit dl div{min-width:0}.research-audit dt{font-size:10px;color:var(--muted)}.research-audit dd{margin:3px 0 0;font:11px ui-monospace,monospace;overflow-wrap:anywhere}.research-audit dd div{margin:3px 0}@media(max-width:900px){.research-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:767px){.research-preview dl,.research-audit dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head>
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
 <nav class="tabbar" aria-label="Market dashboard"><button id="tab-btc" class="tab active" type="button">BTCUSD</button><button id="tab-nifty" class="tab" type="button">NIFTY 50 SPOT</button><button id="tab-xaut" class="tab" type="button">XAUTUSD</button></nav>
-<section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.0 ledger">
- <div class="shadow-v2-header ladder-heading"><div><h2>SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
+<section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.1 ledger">
+ <div class="shadow-v2-header ladder-heading"><div><h2>SHADOW PLAYBOOK V2.1 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
  <div class="shadow-v2-grid" id="shadow-v2-state-cards"><div class="shadow-v2-card">Loading shadow state…</div></div>
  <h3>LIVE SHADOW POSITIONS</h3>
  <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Bars</th><th>Entry UTC</th></tr></thead><tbody id="shadow-v2-open"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
@@ -2563,24 +2563,38 @@ function renderResearchPreview(targetId,preview){
  }
  const n=(v,d=2)=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:d});
  node.innerHTML=preview.expiries.map(e=>{
-  const r=e.rsod_top||{},c=e.rsod_coverage||{};
-  const partitions=e.rsod_partitions||{};
-  const partitionHtml=['ITM Put (K > F)','OTM Put (K < F)','ITM Call (K < F)','OTM Call (K > F)'].map(label=>{const p=partitions[label];return '<div><dt>'+esc(label)+'</dt><dd>'+(!p?'N/A':n(p.strike,4)+' · RAW '+n(p.rsod_raw,3)+' · Z '+n(p.rsod_robust_z,3))+'</dd></div>';}).join('');
-  const rsod=e.rsod_status==='READY'?
-   '<dl><div><dt>Partitions</dt><dd>'+partitionHtml+'</dd></div><div><dt>Top quadrant / strike</dt><dd>'+esc(r.quadrant)+' · '+n(r.strike,4)+'</dd></div>'+
-   '<div><dt>RSOD_RAW</dt><dd>'+n(r.rsod_raw,3)+'</dd></div><div><dt>RSOD_ROBUST_Z</dt><dd>'+n(r.rsod_robust_z,3)+'</dd></div>'+
-   '<div><dt>Absolute OI</dt><dd>'+n(r.absolute_oi,4)+'</dd></div><div><dt>~30m ΔOI</dt><dd>'+n(r.delta_oi_30m,4)+'</dd></div>'+
-   '<div><dt>RSOD_COVERAGE</dt><dd>'+n(c.eligible_strikes,0)+' / '+n(c.total_strikes,0)+' ('+n((c.fraction||0)*100,1)+'%)</dd></div></dl>':
-   '<div class="preview-note">RSOD N/A · '+esc(e.rsod_status||'INSUFFICIENT ELIGIBLE NEIGHBOURS')+' · Coverage '+n(c.eligible_strikes,0)+' / '+n(c.total_strikes,0)+'</div>';
-  const em=e.hygiene==='MARK IV · NO BID/ASK STORED'?
-   '<dl><div><dt>Quote hygiene</dt><dd>'+esc(e.hygiene)+'</dd></div><div><dt>Forward F</dt><dd>'+n(e.forward,4)+'</dd></div>'+
-   '<div><dt>ATM IV</dt><dd>'+n(Number(e.atm_iv)*100,3)+'%</dd></div><div><dt>Exact T (years)</dt><dd>'+n(e.time_to_expiry_years,8)+'</dd></div>'+
+  const r=e.rsod_top||{},c=e.rsod_coverage||{},p=e.rsod_partitions||{};
+  const put=p['OTM Put (K < F)'],call=p['OTM Call (K > F)'];
+  const partitions=['ITM Put (K > F)','OTM Put (K < F)','ITM Call (K < F)','OTM Call (K > F)'].map(label=>{
+   const row=p[label];return '<div><dt>'+esc(label)+'</dt><dd>'+(!row?'N/A':n(row.strike,4)+' · RAW '+n(row.rsod_raw,3)+' · Z '+n(row.rsod_robust_z,3))+'</dd></div>';
+  }).join('');
+  const ready=e.rsod_status==='READY',expected=e.hygiene==='MARK IV · NO BID/ASK STORED';
+  const cards='<div class="research-kpi-grid">'+
+   '<article class="research-kpi"><small>FORWARD PRICE (F)</small><strong>'+n(e.forward,2)+'</strong><span>ATM IV '+n(Number(e.atm_iv)*100,2)+'%</span></article>'+
+   '<article class="research-kpi"><small>1σ EXPECTED RANGE</small><strong>'+n(e.lower_bound,2)+' – '+n(e.upper_bound,2)+'</strong><span>±'+n(e.move_pct,2)+'% · nearest strikes '+n(e.nearest_lower_strike,2)+' / '+n(e.nearest_upper_strike,2)+'</span></article>'+
+   '<article class="research-kpi floor"><small>PUT FLOOR · OTM PUT (K < F)</small><strong>'+n(put&&put.strike,2)+'</strong><span class="research-zone-badge">Trap-Reclaim Zone</span></article>'+
+   '<article class="research-kpi ceiling"><small>CALL CEILING · OTM CALL (K > F)</small><strong>'+n(call&&call.strike,2)+'</strong><span class="research-zone-badge">Resistance Wall</span></article>'+
+   '</div>';
+  const audit='<details class="research-audit"><summary>Technical Audit Details</summary><dl>'+
+   '<div><dt>Exact T (years)</dt><dd>'+n(e.time_to_expiry_years,8)+'</dd></div>'+
+   '<div><dt>RSOD_RAW</dt><dd>'+n(r.rsod_raw,4)+'</dd></div>'+
+   '<div><dt>RSOD_ROBUST_Z</dt><dd>'+n(r.rsod_robust_z,4)+'</dd></div>'+
+   '<div><dt>RSOD_COVERAGE</dt><dd>'+n(c.eligible_strikes,0)+' / '+n(c.total_strikes,0)+' ('+n((c.fraction||0)*100,1)+'%)</dd></div>'+
+   '<div><dt>Quote hygiene</dt><dd>'+esc(e.hygiene||'N/A')+'</dd></div>'+
+   '<div><dt>ITM Put (K > F)</dt><dd>'+n(p['ITM Put (K > F)']&&p['ITM Put (K > F)'].strike,4)+' · RAW '+n(p['ITM Put (K > F)']&&p['ITM Put (K > F)'].rsod_raw,3)+' · Z '+n(p['ITM Put (K > F)']&&p['ITM Put (K > F)'].rsod_robust_z,3)+'</dd></div>'+
+   '<div><dt>ITM Call (K < F)</dt><dd>'+n(p['ITM Call (K < F)']&&p['ITM Call (K < F)'].strike,4)+' · RAW '+n(p['ITM Call (K < F)']&&p['ITM Call (K < F)'].rsod_raw,3)+' · Z '+n(p['ITM Call (K < F)']&&p['ITM Call (K < F)'].rsod_robust_z,3)+'</dd></div>'+
+   '<div><dt>Top quadrant / strike</dt><dd>'+esc(r.quadrant||'N/A')+' · '+n(r.strike,4)+'</dd></div>'+
+   '<div><dt>Absolute OI</dt><dd>'+n(r.absolute_oi,4)+'</dd></div>'+
+   '<div><dt>~30m ΔOI</dt><dd>'+n(r.delta_oi_30m,4)+'</dd></div>'+
+   '<div><dt>OTM Put / Call partition audit</dt><dd>'+partitions+'</dd></div>'+
    '<div><dt>1σ Lognormal bounds</dt><dd>'+n(e.lower_bound,4)+' – '+n(e.upper_bound,4)+'</dd></div>'+
-   '<div><dt>± Move / nearest strikes</dt><dd>'+n(e.move_pct,3)+'% · '+n(e.nearest_lower_strike,4)+' / '+n(e.nearest_upper_strike,4)+'</dd></div></dl>':
-   '<div class="preview-note">Expected Move N/A · '+esc(e.hygiene||'INSUFFICIENT ATM STRIKES')+'</div>';
+   '<div><dt>± Move / nearest strikes</dt><dd>'+n(e.move_pct,3)+'% · '+n(e.nearest_lower_strike,4)+' / '+n(e.nearest_upper_strike,4)+'</dd></div>'+
+   '</dl><div class="preview-note">RSOD status '+esc(e.rsod_status||'N/A')+' · '+esc(e.baseline_delta_status||'UNAVAILABLE')+' baseline</div></details>';
   return '<div class="preview-expiry"><strong>'+esc(e.expiry_label)+' · '+esc(e.expiry_ts||'')+'</strong>'+
    '<div class="preview-note">RSOD · liquidity floor applied · same-side ±3 neighbours · '+esc(e.baseline_delta_status||'UNAVAILABLE')+' baseline</div>'+
-   rsod+'<div class="preview-note">1σ EXPECTED MOVE · k=1</div>'+em+'</div>';
+   cards+(!ready?'<div class="preview-note">RSOD N/A · '+esc(e.rsod_status||'INSUFFICIENT ELIGIBLE NEIGHBOURS')+'</div>':'')+
+   (!expected?'<div class="preview-note">Expected Move N/A · '+esc(e.hygiene||'INSUFFICIENT ATM STRIKES')+'</div>':'')+
+   audit+'</div>';
  }).join('')+'<div class="preview-note">Snapshot age '+n(preview.snapshot_age_minutes,1)+' min · '+esc(preview.method||'')+' · Observation only</div>';
 }
 async function refreshOptionsOi(){
