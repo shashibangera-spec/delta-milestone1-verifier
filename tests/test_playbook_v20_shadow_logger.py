@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 from amt_engine.playbook_v20_shadow_logger import (
     _json_safe,
+    _save_entry,
+    STRATEGY_VERSION,
     _option_snapshot,
     _xaut_candidate_a_signal,
 )
@@ -72,3 +74,37 @@ def test_shadow_event_json_serialization_handles_datetimes_and_decimal_values():
     value = _json_safe({"time": datetime(2026, 12, 5, tzinfo=timezone.utc),
                         "value": Decimal("1.2500")})
     assert value == {"time": "2026-12-05T00:00:00+00:00", "value": "1.2500"}
+
+
+class RecordingCursor:
+    def __init__(self):
+        self.calls = []
+
+    def execute(self, query, params):
+        self.calls.append((query, params))
+
+
+def test_shadow_trade_and_entry_event_use_database_compatible_strategy_version():
+    from types import SimpleNamespace
+
+    candle_time = datetime(2026, 12, 8, 1, 0, tzinfo=timezone.utc)
+    signal = SimpleNamespace(
+        regime="A_TRAP_RECLAIM", side="LONG", entry_price=100.0,
+        stop_price=99.0, target_price=102.0, risk_points=1.0,
+        evidence={}, skew_expiry_rank=1, wall_expiry_rank=1, max_hold_bars=8,
+    )
+    cursor = RecordingCursor()
+    _save_entry(
+        cursor, "XAUTUSD", {"time": candle_time},
+        {"vah": 105.0, "poc": 102.0, "val": 99.0}, None,
+        {"ema19": 100.0, "atr20": 1.0, "norm_slope": 0.0},
+        signal, {"snapshot_ts": candle_time}, -1.0, -0.01, "OVERLAP",
+    )
+
+    assert STRATEGY_VERSION == "SHADOW_V2_0"
+    trade_query, trade_params = cursor.calls[0]
+    assert "INSERT INTO amt_engine_v20.shadow_trades" in trade_query
+    assert trade_params[1] == "SHADOW_V2_0"
+    event_query, event_params = cursor.calls[1]
+    assert "INSERT INTO amt_engine_v20.shadow_events" in event_query
+    assert event_params[3].obj["strategy_version"] == "SHADOW_V2_0"
