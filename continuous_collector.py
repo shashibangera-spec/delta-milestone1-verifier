@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Continuous Delta BTCUSD 30m collector for the isolated Neon amt_research branch."""
+import argparse
 import json
 import os
 import signal
@@ -525,7 +526,67 @@ def latest_pair_covers(conn, expected_slot):
         return cur.fetchone()["paired_series_count"] == 2
 
 
-def main():
+def run_single_cycle(baseline, first_write_verified, now=None):
+    """Execute one bounded BTC/XAUT/V2/NIFTY collection pass; return 0 or 1."""
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    expected_slot = expected_latest_candle_open(now)
+    btc_pair_ready = False
+    btc_options_ready = False
+    cycle_success = True
+
+    try:
+        with psycopg.connect(DATABASE_URL, connect_timeout=20, row_factory=dict_row) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT current_database() AS db")
+                current_db = cur.fetchone()["db"]
+            if current_db != "amt_research":
+                raise RuntimeError(f"Refusing writes: unexpected database {current_db}")
+            first_write_verified = process_cycle(conn, baseline, first_write_verified)
+            btc_pair_ready = latest_pair_covers(conn, expected_slot)
+        if not btc_pair_ready:
+            log("single_cycle_btc_pair_not_ready",
+                expected_candle_open_utc=datetime.fromtimestamp(expected_slot, timezone.utc).isoformat())
+            cycle_success = False
+        else:
+            btc_options_ready = collect_options_safely(DATABASE_URL)
+            if not btc_options_ready:
+                cycle_success = False
+    except Exception as exc:
+        log("single_cycle_btc_collection_error", error=str(exc)[:1000])
+        cycle_success = False
+
+    xaut_collection_ready = collect_xaut_safely(DATABASE_URL)
+    if not xaut_collection_ready:
+        cycle_success = False
+
+    if btc_pair_ready and btc_options_ready and xaut_collection_ready:
+        shadow_ok = run_shadow_v20_safely(
+            btc_candles_ready=True, btc_options_ready=True, xaut_collection_ready=True)
+        if not shadow_ok:
+            cycle_success = False
+    else:
+        run_shadow_v20_safely(
+            btc_candles_ready=btc_pair_ready, btc_options_ready=btc_options_ready,
+            xaut_collection_ready=xaut_collection_ready)
+
+    nifty_slot = latest_due_nifty_collection_slot(now)
+    if nifty_slot is not None:
+        if not collect_nifty_safely(DATABASE_URL, nifty_slot):
+            cycle_success = False
+    else:
+        log("single_cycle_nifty_not_applicable",
+            weekday_ist=now.astimezone(NIFTY_IST).weekday() < 5,
+            current_ist=now.astimezone(NIFTY_IST).isoformat())
+
+    exit_code = 0 if cycle_success else 1
+    log("single_cycle_completed", exit_code=exit_code,
+        btc_pair_ready=btc_pair_ready, btc_options_ready=btc_options_ready,
+        xaut_collection_ready=xaut_collection_ready,
+        nifty_slot_utc=nifty_slot.isoformat() if nifty_slot else None)
+    return exit_code
+
+
+def main(run_once=False):
     if not DATABASE_URL.startswith(("postgresql://", "postgres://")):
         raise RuntimeError("DATABASE_URL must be PostgreSQL URL")
     configured_branch = os.getenv("NEON_BRANCH_ID")
@@ -541,6 +602,9 @@ def main():
             raise RuntimeError(f"Refusing writes: unexpected database {identity['db']}")
         create_provisional_table(conn)
         baseline = baseline_snapshot(conn)
+
+    if run_once:
+        return run_single_cycle(baseline, first_write_verified=False)
 
     log("collector_started", database="amt_research", neon_branch_id=configured_branch,
         expected_baseline={"PRICE": EXPECTED_PRICE_ROWS, "OI": EXPECTED_OI_ROWS,
@@ -630,4 +694,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Delta research collector")
+    parser.add_argument("--once", action="store_true", help="run one bounded collection cycle and exit")
+    args = parser.parse_args()
+    run_once = args.once or os.getenv("RUN_ONCE", "").strip().lower() in {"1", "true", "yes", "on"}
+    raise SystemExit(main(run_once=run_once))

@@ -148,3 +148,10 @@
 - Add root `AGENTS.md` describing Milestone 1 through PR #120, the source/production schema split, and the $0 real-capital, zero-Supabase, and Draft PR #110 guardrails.
 - Clarify that legacy Supabase backup/migration descriptions are historical only and not active authorization. No Supabase connection, query, migration, or write is performed by this change.
 - No Neon data/schema writes, Railway environment changes, manual restarts, or manual deployments are part of this code change.
+
+## Single-cycle collector and runtime-port support
+- Add `--once` and `RUN_ONCE=true` modes for a single bounded collector pass without entering the continuous loop.
+- Return exit code 0 only when the one-shot collection succeeds (NIFTY outside a due weekday IST slot is not applicable); collection-step failures return exit code 1 for scheduler visibility.
+- Keep existing BTC immutable baseline and approved source-branch guards, XAUT isolation, and the canonical guarded Playbook v2.0 runner.
+- Make the browser dashboard Docker command bind to runtime `PORT`, defaulting to 8080.
+- Add offline tests for one-cycle success/failure and runtime Docker port configuration. No database, Neon schema, Supabase, Railway, thresholds, or real-capital behavior changed.

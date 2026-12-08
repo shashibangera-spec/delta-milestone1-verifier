@@ -58,6 +58,28 @@ The NSE collector uses curl_cffi with Chrome impersonation, homepage cookie warm
 
 BTCUSD, XAUTUSD and NIFTY 50 Spot each display four descriptive 30-minute confluence cards: prior auction location, EMA19/Wilder ATR20 slope plus sub-session value step, Futures OI flow, and expiry options context. Call/put GEX walls show their available ~30-minute OI change as HOLDING or REDUCING; Max Pain is labeled an expiry reference / OI-derived estimate. NIFTY Spot explicitly reports Futures OI unavailable because no aligned spot Futures OI series is collected. Dashboard Neon query results are cached in memory for 60 seconds.
 
+
+## Single-cycle collector mode for scheduled free-host execution
+
+The collector supports a bounded invocation with `python continuous_collector.py --once`
+or `RUN_ONCE=true`. It performs one BTCUSD PRICE/OI pass, BTC options collection
+when the paired completed candle is ready, independent XAUTUSD candles/options
+collection, the canonical guarded Playbook v2.0 shadow logger when its collection
+prerequisites succeed, and NIFTY 50 SPOT collection only when a scheduled weekday
+IST slot is due. It exits without entering the continuous polling/sleep loop.
+
+A successful cycle (including NIFTY being legitimately not due) returns exit code
+`0`. Any collection-step failure or missing BTC completed PRICE/OI pair returns
+`1`, making failures visible to cron/scheduler hosts. Fatal startup, branch
+identity, database identity, or frozen-baseline validation errors remain nonzero.
+
+For a host scheduler, use cron UTC `16,46 * * * *` (the NIFTY 09:16 and 09:46 IST
+slots align to 03:46 and 04:16 UTC; the cadence continues every half hour). The
+application requires the existing approved Neon environment and credentials;
+this documentation does not authorize or perform any hosting, database, or secret
+configuration changes. The browser dashboard container binds to runtime `PORT`,
+defaulting to 8080.
+
 ## Historical (inactive) Neon → Supabase backup proposal
 
 This is retained as historical project context only. It is not an active or approved workflow. Do not configure SUPABASE_DB_URL, connect to Supabase, or execute this proposal. The current project guardrail is Supabase 100% untouched.
