@@ -29,7 +29,7 @@ def fetch():
  try:
   with s.cursor() as q:
    q.execute("""SELECT candle_time,open_value,high_value,low_value,close_value FROM research.delta_candles
-    WHERE symbol='BTCUSD' AND series_type='PRICE' AND resolution='30m' AND source='delta_india' ORDER BY candle_time"""); b=q.fetchall()
+    WHERE symbol='BTCUSD' AND series_type='PRICE' AND resolution='30m' AND source='delta_india' AND candle_time <= TIMESTAMPTZ '2026-12-08 19:30:00+00' ORDER BY candle_time"""); b=q.fetchall()
   with p.cursor() as q:
    q.execute("""SELECT session_date,poc_lower,poc_upper,val_lower FROM amt_engine_v17.session_profiles
     WHERE symbol='BTCUSD' AND method_version='AMT_ENGINE_V1.7' AND source='delta_india'
