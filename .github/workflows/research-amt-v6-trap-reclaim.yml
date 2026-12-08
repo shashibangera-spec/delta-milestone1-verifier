@@ -1,0 +1,67 @@
+name: Research - BTCUSD AMT V6 Trap Reclaim
+on:
+  push:
+    branches: [research/amt-v6-trap-reclaim]
+    paths:
+      - '.github/workflows/research-amt-v6-trap-reclaim.yml'
+      - 'research/amt_v6_trap_reclaim.py'
+      - 'tests/test_amt_v6_trap_reclaim.py'
+permissions:
+  contents: read
+concurrency:
+  group: research-amt-v6-trap-reclaim
+  cancel-in-progress: false
+jobs:
+  historical-backtest:
+    if: github.ref == 'refs/heads/research/amt-v6-trap-reclaim'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      V17_SOURCE_READONLY_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+      V17_PROD_TARGET_READONLY_DATABASE_URL: ${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
+      PYTHONUNBUFFERED: '1'
+      BACKTEST_OUTPUT_DIR: backtest-output
+    steps:
+      - name: Enforce research branch
+        run: test "$GITHUB_REF" = 'refs/heads/research/amt-v6-trap-reclaim'
+      - name: Checkout research branch
+        uses: actions/checkout@v4
+        with:
+          ref: research/amt-v6-trap-reclaim
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install PostgreSQL driver
+        run: python -m pip install 'psycopg[binary]==3.2.3'
+      - name: Run isolated V6 rule tests
+        run: python -m unittest tests.test_amt_v6_trap_reclaim -v
+      - name: Validate both Neon endpoint identities
+        run: |
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          expected = {
+            'V17_SOURCE_READONLY_DATABASE_URL': 'ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech',
+            'V17_PROD_TARGET_READONLY_DATABASE_URL': 'ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech',
+          }
+          for key, host in expected.items():
+            value = os.environ.get(key, '')
+            if not value: raise SystemExit('Missing required secret mapping: ' + key)
+            parsed = urlparse(value)
+            if parsed.hostname != host or parsed.path.lstrip('/') != 'amt_research':
+              raise SystemExit(key + ' endpoint mismatch')
+          print('Both Neon endpoint identities validated.')
+          PY
+      - name: Run historical V6 backtest with SELECT-only transactions
+        run: python -m research.amt_v6_trap_reclaim
+      - name: Upload V6 report and trade ledger
+        uses: actions/upload-artifact@v4
+        with:
+          name: btcusd-amt-v6-trap-reclaim
+          path: backtest-output/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 6
