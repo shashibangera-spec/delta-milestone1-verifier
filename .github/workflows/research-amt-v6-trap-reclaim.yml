@@ -6,6 +6,8 @@ on:
       - '.github/workflows/research-amt-v6-trap-reclaim.yml'
       - 'research/amt_v6_trap_reclaim.py'
       - 'tests/test_amt_v6_trap_reclaim.py'
+      - 'research/amt_v6c_maker_reclaim.py'
+      - 'tests/test_amt_v6c_maker_reclaim.py'
 permissions:
   contents: read
 concurrency:
@@ -36,8 +38,8 @@ jobs:
           cache: pip
       - name: Install PostgreSQL driver
         run: python -m pip install 'psycopg[binary]==3.2.3'
-      - name: Run isolated V6 rule tests
-        run: python -m unittest tests.test_amt_v6_trap_reclaim -v
+      - name: Run isolated V6 and V6-C rule tests
+        run: python -m unittest tests.test_amt_v6_trap_reclaim tests.test_amt_v6c_maker_reclaim -v
       - name: Validate both Neon endpoint identities
         run: |
           python - <<'PY'
@@ -57,7 +59,9 @@ jobs:
           PY
       - name: Run historical V6 backtest with SELECT-only transactions
         run: python -m research.amt_v6_trap_reclaim
-      - name: Upload V6 report and trade ledger
+      - name: Run historical V6-C maker reclaim backtest with SELECT-only transactions
+        run: python -m research.amt_v6c_maker_reclaim
+      - name: Upload V6 and V6-C reports and trade ledgers
         uses: actions/upload-artifact@v4
         with:
           name: btcusd-amt-v6-trap-reclaim
