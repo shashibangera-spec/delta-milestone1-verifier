@@ -1,0 +1,92 @@
+name: Scheduled single-cycle source collector
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "16,46 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-single-cycle-source-collector
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    name: Validate source identity and run one collector cycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL: ${{ secrets.SOURCE_COLLECTOR_DATABASE_URL }}
+      NEON_BRANCH_ID: br-lingering-grass-ao07mgrx
+      V17_SOURCE_READONLY_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+      V17_TARGET_READONLY_DATABASE_URL: ${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
+      V17_PROD_DATABASE_URL: ${{ secrets.V17_PROD_DATABASE_URL }}
+      NEON_DATABASE_NAME: amt_research
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Validate required secrets and source writer identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in DATABASE_URL V17_SOURCE_READONLY_DATABASE_URL V17_TARGET_READONLY_DATABASE_URL V17_PROD_DATABASE_URL; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required GitHub Actions secret mapped to $name is missing."
+              exit 1
+            fi
+          done
+          test "$NEON_BRANCH_ID" = "br-lingering-grass-ao07mgrx"
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          import psycopg
+
+          expected = {
+              "branch": "br-lingering-grass-ao07mgrx",
+              "database": "amt_research",
+              "host": "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech",
+          }
+          parsed = urlparse(os.environ["DATABASE_URL"])
+          assert parsed.hostname == expected["host"], "DATABASE_URL is not pinned to the source collector branch host"
+          assert parsed.path.lstrip("/") == expected["database"], "DATABASE_URL targets an unexpected database"
+
+          with psycopg.connect(os.environ["DATABASE_URL"], sslmode="require", connect_timeout=20) as conn:
+              with conn.cursor() as cur:
+                  cur.execute("SHOW transaction_read_only")
+                  read_only = cur.fetchone()[0].lower()
+                  assert read_only in ("off", "false", "0"), f"Source connection is read-only: {read_only}"
+                  cur.execute("SELECT current_database(), current_user, session_user")
+                  database, current_user, session_user = cur.fetchone()
+                  assert database == expected["database"], f"Unexpected current_database(): {database}"
+                  assert current_user == session_user, "Session role differs from effective role; refusing role-switched identity"
+                  cur.execute("""
+                      SELECT
+                        has_table_privilege(current_user, 'research.delta_candles', 'INSERT'),
+                        has_table_privilege(current_user, 'research.delta_candles', 'UPDATE'),
+                        has_table_privilege(current_user, 'options_oi.btc_chain_snapshots', 'INSERT'),
+                        has_table_privilege(current_user, 'options_oi.xaut_chain_snapshots', 'INSERT')
+                  """)
+                  candle_insert, candle_update, btc_options_insert, xaut_options_insert = cur.fetchone()
+                  assert candle_insert and candle_update, "Source writer role lacks INSERT/UPDATE on research.delta_candles"
+                  assert btc_options_insert and xaut_options_insert, "Source writer role lacks INSERT on BTC/XAUT options snapshot tables"
+          print(f"SOURCE WRITER IDENTITY PASS: branch={expected['branch']}; database={database}; role={current_user}; transaction_read_only=off; write grants verified (privilege checks only)")
+          PY
+
+      - name: Run one bounded collection cycle
+        run: python continuous_collector.py --once
