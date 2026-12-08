@@ -65,3 +65,5 @@ jobs:
           if-no-files-found: error
           retention-days: 30
           compression-level: 6
+
+# V6 research workflow; runs only on the isolated research branch.
