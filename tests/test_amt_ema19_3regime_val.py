@@ -10,7 +10,7 @@ class RulesV3(unittest.TestCase):
  def test_yellow_disabled(self):self.assertEqual(entries("YELLOW",{"low":89.,"high":111.},100.,self.lv()),[])
  def test_poc_long_touch_from_above(self):self.assertEqual(entries("GREEN",{"low":99.,"high":105.},105.,self.lv())[0][0],"POC Long")
  def test_val_long_touch_from_above(self):self.assertEqual(entries("GREEN",{"low":89.,"high":95.},95.,self.lv())[0][0],"VAL Long")
- def test_green_no_touch_from_below(self):self.assertEqual(entries("GREEN",{"low":89.,"high":105.},95.,self.lv()),[])
+ def test_green_neither_level_touch_from_below(self):self.assertEqual(entries("GREEN",{"low":89.,"high":105.},85.,self.lv()),[])
  def test_red_poc_short_from_below(self):self.assertEqual(entries("RED",{"low":95.,"high":101.},95.,self.lv())[0][0],"POC Short")
  def test_red_short_not_from_above(self):self.assertEqual(entries("RED",{"low":95.,"high":111.},105.,self.lv()),[])
  def test_breakout_and_vah_short_removed(self):self.assertEqual(SETUPS,("POC Long","VAL Long","POC Short"))
