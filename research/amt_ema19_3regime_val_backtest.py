@@ -117,12 +117,13 @@ def simulate(bars,profiles,emas,atrs,th=None,baseline=False):
  done=[]; opened=None; missing=ambiguous=0
  for i in range(2,len(bars)):
   b=bars[i]; prev=bars[i-1]; lv=profiles.get(b['time'].date()-timedelta(days=1))
-  if lv is None: missing+=1; continue
-  if atrs[i-1] is None or atrs[i-1]<=0: continue
+  if lv is None: missing+=1
   if opened is not None:
    x=resolve(opened,b)
    if x: done.append(finish(opened,b,*x)); opened=None
    continue
+  if lv is None: continue
+  if atrs[i-1] is None or atrs[i-1]<=0: continue
   if baseline:
    reg,slope='UNFILTERED',None; cs=baseline_entries(b,prev['close'],lv)
    if not cs and prev['close']>lv['VAL'] and prev['close']<lv['VAH'] and b['low']<=lv['VAL'] and b['high']>=lv['VAH']: ambiguous+=1
