@@ -1,7 +1,13 @@
 name: Research - BTCUSD EMA19 3-regime stored value area backtest
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - research/amt-ema19-3regime-val
+    paths:
+      - '.github/workflows/research-amt-ema19-3regime-val.yml'
+      - 'research/amt_ema19_3regime_val_backtest.py'
+      - 'tests/test_amt_ema19_3regime_val.py'
 
 permissions:
   contents: read
