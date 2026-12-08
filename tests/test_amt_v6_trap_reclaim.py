@@ -49,7 +49,7 @@ class RulesV6(unittest.TestCase):
         ts=[{"gross_r":1.,"net_r":.8,"net_usd":80.,"fees_usd":20.,"win":True},{"gross_r":-1.,"net_r":-1.2,"net_usd":-120.,"fees_usd":20.,"win":False}]
         m=metrics(ts); self.assertEqual(m["total_trades"],2); self.assertEqual(m["win_rate_pct"],50.); self.assertEqual(m["profit_factor_gross_r"],1.); self.assertEqual(m["max_drawdown_net_usd"],120.)
     def test_entry_bar_not_used_for_exit(self):
-        bs=[bar(0,95),bar(1,88,low=85),bar(2,101,high=102),bar(3,101,high=102)]
+        bs=[bar(0,95),bar(1,88,low=85),bar(2,99,high=102),bar(3,99,high=102)]
         x=simulate(bs,self.profiles,"LONG"); self.assertEqual(x["trades"][0]["entry_index"],2)
         self.assertEqual(x["trades"][0]["exit_time"],bs[3]["time"].isoformat())
     def test_constants(self): self.assertEqual(MAX_RECLAIM_BARS,3); self.assertEqual(TICK_SIZE_USD,.5)
