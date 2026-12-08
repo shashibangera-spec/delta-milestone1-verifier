@@ -397,3 +397,63 @@ class ShadowV20CollectorHookTests(unittest.TestCase):
                 xaut_collection_ready=True, runner=fail,
             )
         self.assertFalse(result)
+
+
+class SingleCycleExitCodeTests(unittest.TestCase):
+    def _fake_conn(self):
+        from unittest.mock import MagicMock
+        conn = MagicMock()
+        conn.__enter__.return_value = conn
+        cursor = MagicMock()
+        cursor.__enter__.return_value = cursor
+        cursor.fetchone.return_value = {"db": "amt_research"}
+        conn.cursor.return_value = cursor
+        return conn
+
+    def test_one_cycle_returns_zero_when_steps_succeed_and_nifty_not_due(self):
+        from unittest.mock import patch
+        import continuous_collector as cc
+
+        now = datetime(2026, 11, 28, 0, 16, tzinfo=timezone.utc)  # Saturday; NIFTY N/A
+        with patch.object(cc.psycopg, "connect", return_value=self._fake_conn()), \
+             patch.object(cc, "process_cycle", return_value=True), \
+             patch.object(cc, "latest_pair_covers", return_value=True), \
+             patch.object(cc, "collect_options_safely", return_value=True), \
+             patch.object(cc, "collect_xaut_safely", return_value=True), \
+             patch.object(cc, "run_shadow_v20_safely", return_value=True):
+            self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 0)
+
+    def test_one_cycle_returns_one_when_btc_pair_validation_fails(self):
+        from unittest.mock import patch
+        import continuous_collector as cc
+
+        now = datetime(2026, 11, 28, 0, 16, tzinfo=timezone.utc)
+        with patch.object(cc.psycopg, "connect", return_value=self._fake_conn()), \
+             patch.object(cc, "process_cycle", return_value=False), \
+             patch.object(cc, "latest_pair_covers", return_value=False), \
+             patch.object(cc, "collect_xaut_safely", return_value=True), \
+             patch.object(cc, "run_shadow_v20_safely", return_value=False):
+            self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 1)
+
+    def test_one_cycle_returns_one_when_due_nifty_collection_fails(self):
+        from unittest.mock import patch
+        import continuous_collector as cc
+
+        now = datetime(2026, 11, 30, 3, 46, tzinfo=timezone.utc)  # Monday 09:16 IST
+        with patch.object(cc.psycopg, "connect", return_value=self._fake_conn()), \
+             patch.object(cc, "process_cycle", return_value=True), \
+             patch.object(cc, "latest_pair_covers", return_value=True), \
+             patch.object(cc, "collect_options_safely", return_value=True), \
+             patch.object(cc, "collect_xaut_safely", return_value=True), \
+             patch.object(cc, "run_shadow_v20_safely", return_value=True), \
+             patch.object(cc, "collect_nifty_safely", return_value=False):
+            self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 1)
+
+
+class DashboardDockerPortTests(unittest.TestCase):
+    def test_dashboard_container_respects_runtime_port_with_default(self):
+        from pathlib import Path
+        content = (Path(__file__).resolve().parents[1] / "browser_dashboard" / "Dockerfile").read_text()
+        self.assertIn("${PORT:-8080}", content)
+        self.assertIn('CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]', content)
+
