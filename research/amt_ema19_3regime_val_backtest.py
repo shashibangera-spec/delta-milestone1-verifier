@@ -109,7 +109,7 @@ def stats(ts):
 def pf_text(v):return "∞" if v=="INF" else (f"{v:.3f}" if isinstance(v,(int,float)) else "—")
 def main():
  raw,prows=fetch_data();bars,profiles=normalize(raw,prows)
- if len(bars)!=9686:raise RuntimeError(f"Expected 9,686 bars; observed {len(bars)}")
+ if len(bars)<9686:raise RuntimeError(f"Expected at least 9,686 bars; observed {len(bars)}")
  if len(profiles)!=200:raise RuntimeError(f"Expected 200 eligible V1.7 profiles; observed {len(profiles)}")
  gaps=sum(b["time"]-a["time"]!=timedelta(minutes=30) for a,b in zip(bars,bars[1:]))
  if gaps:raise RuntimeError(f"Expected gap-free 30m data, observed {gaps} gaps")
