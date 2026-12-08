@@ -1,9 +1,9 @@
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from research.amt_v6_trap_reclaim import find_reclaim, inside, resolve, finish, quantity, fee_rate, metrics, simulate, MAX_RECLAIM_BARS, TICK_SIZE_USD, FIXED_NOTIONAL_USD
 
 def bar(n, close, low=None, high=None):
-    return {"time":datetime(2026,12,1,0,0,tzinfo=timezone.utc).replace(minute=30*n),"open":close,
+    return {"time":datetime(2026,12,1,0,0,tzinfo=timezone.utc)+timedelta(minutes=30*n),"open":close,
       "high":close if high is None else high,"low":close if low is None else low,"close":close}
 
 class RulesV6(unittest.TestCase):
