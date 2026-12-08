@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from research.amt_ema19_3regime_val_backtest import indicators,regime,entries,breakout_signal,resolve,finish,MAX_HOLD
 class RulesV2(unittest.TestCase):
  def lv(self):return {"VAL":90.,"POC":100.,"VAH":110.}
@@ -21,6 +22,6 @@ class RulesV2(unittest.TestCase):
  def test_short_stop_first(self):self.assertEqual(resolve({"side":"SHORT","stop":105.,"target":95.},{"low":94.,"high":106.}),(105.,"STOP_FIRST_BOTH_HIT"))
  def test_timeout_12_bars(self):self.assertEqual(MAX_HOLD,12)
  def test_gross_metrics_per_btc(self):
-  x=finish({"side":"LONG","entry":100.,"risk":5.},{"time":"2026-01-01T00:00:00+00:00"},110.,"TARGET")
+  x=finish({"side":"LONG","entry":100.,"risk":5.},{"time":datetime(2026,1,1,tzinfo=timezone.utc)},110.,"TARGET")
   self.assertEqual(x["gross_r"],2.);self.assertEqual(x["gross_points_per_btc"],10.);self.assertEqual(x["gross_usd_per_1_btc"],10.)
 if __name__=="__main__":unittest.main()
