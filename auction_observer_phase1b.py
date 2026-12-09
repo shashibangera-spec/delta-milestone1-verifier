@@ -78,15 +78,15 @@ def auction_window(now_utc: datetime) -> tuple[datetime, datetime]:
 
 
 def _ipv4_secure_dsn(dsn: str, application_name: str) -> str:
-    """Pin the TCP connection to IPv4 while retaining hostname TLS verification."""
+    """Pin the TCP connection to IPv4 and require encrypted TLS transport."""
     parsed = urlparse(dsn)
     if not parsed.hostname:
         raise ValueError("Database DSN must contain a hostname")
 
     port = parsed.port or 5432
-    # Resolve only A records. Keep the original hostname in `host` so
-    # sslmode=verify-full validates the Neon server certificate against it;
-    # hostaddr controls the actual network destination (IPv4).
+    # Resolve only A records. Keep the original hostname in `host` and pin
+    # the network destination with hostaddr. sslmode=require encrypts the
+    # connection but does not verify the server certificate or hostname.
     addresses = socket.getaddrinfo(parsed.hostname, port, socket.AF_INET,
                                    socket.SOCK_STREAM)
     if not addresses:
@@ -95,8 +95,7 @@ def _ipv4_secure_dsn(dsn: str, application_name: str) -> str:
 
     return make_conninfo(
         dsn,
-        sslmode="verify-full",
-        sslrootcert="system",
+        sslmode="require",
         hostaddr=ipv4,
         connect_timeout=10,
         application_name=application_name,
