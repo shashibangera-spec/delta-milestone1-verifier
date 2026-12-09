@@ -1516,7 +1516,16 @@ def nifty_options_overview(_username: str = Depends(require_dashboard_auth)):
     except Exception as exc:
         raise HTTPException(status_code=503,detail=f"NIFTY options unavailable: {type(exc).__name__}") from exc
 
-def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=None):
+def _expiry_dte_days(expiry_ts, snapshot_ts):
+    """Return fractional days to the exact UTC settlement instant; expired means None."""
+    expiry = _as_utc_datetime(expiry_ts)
+    snapshot = _as_utc_datetime(snapshot_ts)
+    if expiry is None or snapshot is None or expiry <= snapshot:
+        return None
+    return (expiry - snapshot).total_seconds() / 86400.0
+
+
+def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=None, now=None):
     """Build read-only front-expiry options metrics from the existing chain snapshot."""
     import math
 
@@ -1532,10 +1541,12 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=N
         "status": "UNAVAILABLE", "expiry_code": None, "spot_price": spot,
         "max_pain": None, "local_pcr": None, "call_gex_wall": None,
         "put_gex_wall": None, "iv_skew": None, "call_gex_walls": [], "put_gex_walls": [], "strikes": [],
+        "window_scope": "ATM ±18 (37-strike)", "snapshot_quality": None,
     }
     if spot is None or spot <= 0 or snapshot_ts is None:
         return unavailable
     snapshot_ts = snapshot_ts.astimezone(timezone.utc)
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     active = []
     for row in rows or []:
         expiry_ts = row.get("expiry_ts")
@@ -1569,6 +1580,9 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=N
     call_total = put_total = 0.0
     call_gex, put_gex = {}, {}
     iv_by_side = {"call_options": [], "put_options": []}
+    oi_valid_contracts = len(selected)
+    gamma_valid_contracts = 0
+    greek_valid_contracts = 0
     previous_by_product = {
         int(row["product_id"]): row for row in (baseline_rows or [])
         if row.get("product_id") is not None
@@ -1580,6 +1594,10 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=N
             "call_change_btc": None, "put_change_btc": None,
         })
         gamma, iv, delta = num(row.get("gamma")), num(row.get("mark_iv")), num(row.get("delta"))
+        if gamma is not None and gamma >= 0:
+            gamma_valid_contracts += 1
+        if gamma is not None and gamma >= 0 and delta is not None:
+            greek_valid_contracts += 1
         exposure = gamma * oi * spot * spot if gamma is not None and gamma >= 0 else None
         prior = previous_by_product.get(int(row["product_id"])) if row.get("product_id") is not None else None
         oi_change = None if prior is None else oi - float(prior.get("oi_btc") or 0)
@@ -1603,6 +1621,27 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=N
             iv_by_side[kind].append((strike, iv, delta))
 
     candidate_strikes = sorted(by_strike)
+    expected_strikes = len(candidate_strikes)
+    call_coverage = len({strike for strike, item in by_strike.items() if item["call_oi_btc"] >= 0 and any(
+        row_strike == strike and kind == "call_options" for _, row_strike, _, kind in selected
+    )})
+    put_coverage = len({strike for strike, item in by_strike.items() if item["put_oi_btc"] >= 0 and any(
+        row_strike == strike and kind == "put_options" for _, row_strike, _, kind in selected
+    )})
+    snapshot_quality = {
+        "snapshot_ts": snapshot_ts,
+        "freshness_seconds": max(0.0, (now - snapshot_ts).total_seconds()),
+        "call_strikes_received": call_coverage,
+        "call_strikes_expected": expected_strikes,
+        "put_strikes_received": put_coverage,
+        "put_strikes_expected": expected_strikes,
+        "coverage_basis": "distinct OI-valid strikes observed in the selected front-expiry ATM ±18 window",
+        "oi_valid_contracts": oi_valid_contracts,
+        "iv_valid_contracts": sum(len(values) for values in iv_by_side.values()),
+        "greek_valid_contracts": greek_valid_contracts,
+        "gamma_valid_contracts": gamma_valid_contracts,
+        "completeness": "READY" if expected_strikes > 0 and call_coverage == expected_strikes and put_coverage == expected_strikes else "PARTIAL",
+    }
     payouts = {}
     for settlement in candidate_strikes:
         payouts[settlement] = sum(
@@ -1665,7 +1704,8 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=N
 
     return {
         "status": "READY", "expiry_code": expiry_code, "spot_price": spot,
-        "max_pain": max_pain, "max_pain_label": "Expiry Reference / OI-Derived Estimate",
+        "max_pain": max_pain, "max_pain_label": "Local-window Max Pain (ATM ±18)",
+        "window_scope": "ATM ±18 (37-strike)", "snapshot_quality": snapshot_quality,
         "local_pcr": put_total / call_total if call_total else None,
         "call_gex_wall": max(call_gex, key=lambda k: (call_gex[k], -k)) if call_gex else None,
         "put_gex_wall": max(put_gex, key=lambda k: (put_gex[k], -k)) if put_gex else None,
@@ -1678,7 +1718,7 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=N
 
 
 def _build_significant_strike_oi_changes(current_rows, baselines, threshold_btc=1.0):
-    """Select front-expiry strike changes >= threshold; prefer ~30m, else session open."""
+    """Use a valid paired 30m baseline even when no move reaches the display threshold."""
     def utc(value):
         if value is None:
             return None
@@ -1689,42 +1729,58 @@ def _build_significant_strike_oi_changes(current_rows, baselines, threshold_btc=
     current = list(current_rows or [])
     expiry_values = [utc(row.get("expiry_ts")) for row in current if row.get("expiry_ts") is not None]
     if not expiry_values:
-        return {"baseline": "session_open", "changes": []}
+        return {"baseline": "session_open", "baseline_interval": "session_open",
+                "paired_contract_count": 0, "changes": [], "no_significant_change": True}
     front_expiry = min(expiry_values)
     front_rows = [row for row in current if utc(row.get("expiry_ts")) == front_expiry]
 
-    def significant(baseline_name):
+    def compare(baseline_name):
         previous_by_product = {
             int(row["product_id"]): row
             for row in ((baselines or {}).get(baseline_name) or [])
             if row.get("product_id") is not None
             and utc(row.get("expiry_ts")) == front_expiry
+            and row.get("oi_btc") is not None
         }
         totals = {}
+        paired = 0
         for row in front_rows:
+            if row.get("product_id") is None or row.get("oi_btc") is None:
+                continue
             previous = previous_by_product.get(int(row["product_id"]))
             if previous is None:
                 continue
             try:
-                change = float(row.get("oi_btc") or 0) - float(previous.get("oi_btc") or 0)
+                change = float(row["oi_btc"]) - float(previous["oi_btc"])
                 strike = float(row["strike_price"])
             except (TypeError, ValueError, KeyError):
                 continue
+            paired += 1
             key = (str(row.get("contract_type")), strike)
             totals[key] = totals.get(key, 0.0) + change
-        return [
+        changes = [
             {"contract_type": kind, "strike_price": strike, "change_btc": change}
             for (kind, strike), change in sorted(totals.items())
             if abs(change) >= threshold_btc
         ]
+        return paired, changes
 
-    thirty_minute = significant("30m")
-    if thirty_minute:
-        return {"baseline": "~30m", "changes": thirty_minute}
-    return {"baseline": "session_open", "changes": significant("session_open")}
+    paired_30m, changes_30m = compare("30m")
+    if paired_30m > 0:
+        baseline, paired, changes = "~30m", paired_30m, changes_30m
+    else:
+        paired, changes = compare("session_open")
+        baseline = "session_open"
+    return {
+        "baseline": baseline,
+        "baseline_interval": baseline,
+        "paired_contract_count": paired,
+        "changes": changes,
+        "no_significant_change": not bool(changes),
+    }
 
 
-def _render_open_interest_by_strike_chart(context, oi_changes=None, baseline_label="session_open"):
+def _render_open_interest_by_strike_chart(context, oi_changes=None, baseline_label="session_open", baseline_paired_count=0, no_significant_change=False):
     """Render a responsive SVG of front-expiry Call/Put OI with a precise CMP line."""
     import html
     import math
@@ -1791,7 +1847,7 @@ def _render_open_interest_by_strike_chart(context, oi_changes=None, baseline_lab
     svg.append('<line class="oi-cmp-line" x1="18" y1="{:.2f}" x2="982" y2="{:.2f}"/>'.format(cmp_y, cmp_y))
     svg.append('<rect class="oi-cmp-tag" x="850" y="{:.2f}" width="132" height="22" rx="5"/>'.format(cmp_y-12))
     svg.append('<text class="oi-cmp-text" x="916" y="{:.2f}" text-anchor="middle">CMP {}</text>'.format(cmp_y+4, html.escape("$" + "{:,.0f}".format(spot))))
-    subtitle = "SIGNIFICANT Δ OI BADGES · ≥1.0 BTC VS " + ("~30m BASELINE" if baseline_label == "~30m" else "SESSION_OPEN FALLBACK")
+    subtitle = "SIGNIFICANT Δ OI BADGES · ≥1.0 BTC VS " + ("~30m BASELINE" if baseline_label == "~30m" else "SESSION_OPEN FALLBACK") + " · PAIRED " + str(baseline_paired_count) + (" · NO SIGNIFICANT CHANGE" if no_significant_change else "")
     svg.append('<text class="oi-axis-label" x="500" y="18" text-anchor="middle">' + html.escape(subtitle) + '</text>')
     svg.append('<text class="oi-axis-label" x="500" y="34" text-anchor="middle">PUT OI ← · CALL OI →</text></svg>')
     return ''.join(svg)
@@ -1844,7 +1900,8 @@ def load_options_oi_context():
     strike_context = _build_options_strike_context(
         current, current[0]["spot_price"], current[0]["snapshot_ts"], grouped["30m"]
     )
-    active_expiries = sorted({row["expiry_ts"] for row in current if row.get("expiry_ts") is not None})
+    active_expiries = sorted({row["expiry_ts"] for row in current
+                              if _expiry_dte_days(row.get("expiry_ts"), current[0]["snapshot_ts"]) is not None})
     expiry_metrics = []
     for expiry_rank, expiry_ts in enumerate(active_expiries[:2], start=1):
         expiry_rows = [row for row in current if row.get("expiry_ts") == expiry_ts]
@@ -1853,6 +1910,8 @@ def load_options_oi_context():
         )
         expiry_metrics.append({"expiry_rank": expiry_rank, "expiry_ts": expiry_ts,
                                "expiry_date": expiry_rows[0].get("expiry_date") if expiry_rows else None,
+                               "snapshot_ts": current[0]["snapshot_ts"],
+                               "dte_days": _expiry_dte_days(expiry_ts, current[0]["snapshot_ts"]),
                                **expiry_context})
     oi_change_context = _build_significant_strike_oi_changes(
         current, {"30m": grouped["30m"], "session_open": grouped["session_open"]}
@@ -1870,6 +1929,8 @@ def load_options_oi_context():
             "expiry_rank": 2,
             "expiry_ts": next_expiry_ts,
             "expiry_date": next_expiry_rows[0].get("expiry_date") if next_expiry_rows else None,
+            "snapshot_ts": current[0]["snapshot_ts"],
+            "dte_days": _expiry_dte_days(next_expiry_ts, current[0]["snapshot_ts"]),
             **next_expiry_context,
         }
     return _json({"status": "READY", **model, "snapshot_times": timestamps,
@@ -1879,8 +1940,11 @@ def load_options_oi_context():
                   "expiry_metrics": expiry_metrics,
                   "next_expiry_skew": next_expiry_skew,
                   "strike_chart_baseline": oi_change_context["baseline"],
+                  "strike_chart_paired_contracts": oi_change_context["paired_contract_count"],
+                  "strike_chart_no_significant_change": oi_change_context["no_significant_change"],
                   "strike_chart_svg": _render_open_interest_by_strike_chart(
-                      strike_context, oi_change_context["changes"], oi_change_context["baseline"]
+                      strike_context, oi_change_context["changes"], oi_change_context["baseline"],
+                      oi_change_context["paired_contract_count"], oi_change_context["no_significant_change"]
                   )})
 
 
@@ -2193,10 +2257,10 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="sub">Delta India live chain snapshots · descriptive OI context only; not directional or execution signals</div></div><span class="pill">READ-ONLY</span></div>
  <div class="sub" id="options-oi-status">Loading options chain snapshot…</div>
  <div class="options-kpis" id="options-oi-kpis" aria-label="Front and next expiry options context">
-  <div class="options-kpi"><small>Max Pain</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>Local-window Max Pain (ATM ±18)</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>Local BTC OI PCR</small><strong>N/A</strong></div>
-  <div class="options-kpi"><small>Call GEX Wall</small><strong>N/A</strong></div>
-  <div class="options-kpi"><small>Put GEX Wall</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>Call OI Wall · ATM ±18</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>Put OI Wall · ATM ±18</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>0-DTE · Front Expiry · 25Δ IV Skew</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>1-DTE · Next Expiry · 25Δ IV Skew</small><strong>N/A</strong></div>
  </div>
@@ -2204,7 +2268,8 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <aside class="oi-expiry-summary" id="btc-front-expiry-summary" aria-label="BTC active expiry summary"></aside>
   <div class="options-chart-wrap"><h3>OPEN INTEREST BY STRIKE</h3>
    <div id="options-oi-strike-chart" aria-live="polite"><div class="oi-chart-empty">Awaiting options snapshots…</div></div>
-   <div class="sub" id="options-oi-chart-subtitle">Front expiry · Call OI (green) and Put OI (red); dashed yellow line marks exact snapshot CMP.</div>
+   <div class="sub" id="options-oi-chart-subtitle">Front expiry · ATM ±18 (37-strike) · Call OI (green) and Put OI (red); dashed yellow line marks exact snapshot CMP.</div>
+   <div class="sub" id="options-oi-quality">Snapshot freshness and Call/Put strike coverage pending…</div>
   </div>
   <aside class="oi-expiry-summary next" id="btc-next-expiry-summary" aria-label="BTC next expiry summary"></aside>
  </div>
@@ -2293,13 +2358,13 @@ function renderConfluence(market,overview,options){
  let next=expiries[1]||(market==='nifty'?options.next_expiry:null);
  const wallLines=(label,walls)=>'<div class="wall-line"><b>'+label+'</b> '+((walls||[]).length?(walls||[]).map((w,i)=>'#'+(i+1)+' '+n(w.strike_price)+' · ΔOI '+(w.change_in_oi_30m>0?'+':'')+n(w.change_in_oi_30m)+' · '+escHtml(w.status||'UNAVAILABLE')).join(' · '):'N/A')+'</div>';
  const skew=row=>{const value=row?(row.rr25??row.iv_skew):null;return value===null||value===undefined?'N/A':(Number(value)>0?'+':'')+n(value)+' vol pts';};
- const expiryLabel=(row,rank)=>{const raw=row&&(row.expiry_date||row.expiry_ts);if(!raw)return 'Rank '+rank;const day=String(raw).slice(0,10),today=new Date().toISOString().slice(0,10);const days=Math.round((Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);return days===0?'0-DTE':days===1?'1-DTE':'Rank '+rank+' · '+days+'d';};
+ const expiryLabel=(row,rank)=>{if(market!=='btc'){const raw=row&&(row.expiry_date||row.expiry_ts);if(!raw)return 'Rank '+rank;const day=String(raw).slice(0,10),today=new Date().toISOString().slice(0,10);const days=Math.round((Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);return days===0?'0-DTE':days===1?'1-DTE':'Rank '+rank+' · '+days+'d';}if(!row||!row.expiry_ts||!row.snapshot_ts)return 'Rank '+rank;const expiryMs=Date.parse(row.expiry_ts),snapshotMs=Date.parse(row.snapshot_ts);if(!Number.isFinite(expiryMs)||!Number.isFinite(snapshotMs))return 'Rank '+rank;const dte=Math.max(0,(expiryMs-snapshotMs)/86400000);const expiryText=new Date(expiryMs).toISOString().replace('T',' ').slice(0,16)+' UTC';return (rank===1?'Front':'Next')+' · '+dte.toFixed(2)+' DTE · expires '+expiryText;};
  const maxPain=front?(front.max_pain??front.max_pain_price):null;
  const maxLabel=front?(front.max_pain_label||'Expiry Reference / OI-Derived Estimate'):'Expiry Reference / OI-Derived Estimate';
  put('options','<div class="primary">'+expiryLabel(front,1)+' 25Δ RR25: '+skew(front)+' · '+expiryLabel(next,2)+': '+skew(next)+'</div>'+
-  wallLines('Call GEX walls · '+expiryLabel(front,1),front&&front.call_gex_walls)+
-  wallLines('Put GEX walls · '+expiryLabel(front,1),front&&front.put_gex_walls)+
-  '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>Gamma × OI estimates option concentration; wall ΔOI is the recent change. HOLDING means OI did not fall; REDUCING means it fell.'+
+  wallLines((market==='btc'?'Call OI walls · ATM ±18 (37-strike)':'Call GEX walls')+' · '+expiryLabel(front,1),front&&front.call_gex_walls)+
+  wallLines((market==='btc'?'Put OI walls · ATM ±18 (37-strike)':'Put GEX walls')+' · '+expiryLabel(front,1),front&&front.put_gex_walls)+
+  '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>'+(market==='btc'?'Gamma-weighted OI concentration is unsigned (gamma × OI × spot²); it is not signed dealer GEX. ':'Gamma × OI estimates option concentration. ')+'Wall ΔOI is the recent change. HOLDING means OI did not fall; REDUCING means it fell.'+
   (market==='nifty'?'<br>Synthetic forward '+n(front&&front.synthetic_forward)+' · '+escHtml(front&&front.greeks_method||'Black-76 unavailable')+' · matched pairs '+n(front&&front.synthetic_forward_pair_count):'')+'</div>',front?'AVAILABLE':'UNAVAILABLE',front?'cyan':'neutral');
 }
 function selectMarket(market){
@@ -2606,7 +2671,7 @@ async function refreshOptionsOi(){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('btc-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);
    document.getElementById('btc-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','N/A',null,null,null,null,null,true);
-    document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','0-DTE · Front Expiry · 25Δ IV Skew','1-DTE · Next Expiry · 25Δ IV Skew'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
+    document.getElementById('options-oi-kpis').innerHTML=['Local-window Max Pain (ATM ±18)','Local BTC OI PCR','Call OI Wall · ATM ±18','Put OI Wall · ATM ±18','Front Expiry · 25Δ IV Skew','Next Expiry · 25Δ IV Skew'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
    document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
    return;
   }
@@ -2626,20 +2691,24 @@ async function refreshOptionsOi(){
   const nextExpirySkew=data.next_expiry_skew||expiryMetrics.find(row=>row.expiry_rank===2);
   const formatExpirySkew=row=>!row||row.iv_skew===null||row.iv_skew===undefined?'N/A':
    (Number(row.iv_skew)>0?'+':'')+Number(row.iv_skew).toFixed(2)+' vol pts';
+  const btcExpiryLabel=(row,rank)=>{if(!row||!row.expiry_ts||!row.snapshot_ts)return 'Rank '+rank;const expiryMs=Date.parse(row.expiry_ts),snapshotMs=Date.parse(row.snapshot_ts);if(!Number.isFinite(expiryMs)||!Number.isFinite(snapshotMs))return 'Rank '+rank;const dte=Math.max(0,(expiryMs-snapshotMs)/86400000);const expiryText=new Date(expiryMs).toISOString().replace('T',' ').slice(0,16)+' UTC';return (rank===1?'Front':'Next')+' · '+dte.toFixed(2)+' DTE · expires '+expiryText;};
   document.getElementById('options-oi-kpis').innerHTML=
-   kpiValue('Max Pain',usd(strikeContext.max_pain))+
+   kpiValue('Local-window Max Pain (ATM ±18)',usd(strikeContext.max_pain))+
    kpiValue('Local BTC OI PCR',strikeContext.local_pcr===null||strikeContext.local_pcr===undefined?'N/A':Number(strikeContext.local_pcr).toFixed(2))+
-   kpiValue('Call GEX Wall',usd(strikeContext.call_gex_wall))+
-   kpiValue('Put GEX Wall',usd(strikeContext.put_gex_wall))+
-   kpiValue('0-DTE · Front Expiry · 25Δ IV Skew',formatExpirySkew(frontExpirySkew))+
-   kpiValue('1-DTE · Next Expiry · 25Δ IV Skew',formatExpirySkew(nextExpirySkew));
+   kpiValue('Call OI Wall · ATM ±18',usd(strikeContext.call_gex_wall))+
+   kpiValue('Put OI Wall · ATM ±18',usd(strikeContext.put_gex_wall))+
+   kpiValue(btcExpiryLabel(frontExpirySkew,1)+' · 25Δ IV Skew',formatExpirySkew(frontExpirySkew))+
+   kpiValue(btcExpiryLabel(nextExpirySkew,2)+' · 25Δ IV Skew',formatExpirySkew(nextExpirySkew));
   document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
    '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
   observeOiChart(document.getElementById('options-oi-strike-chart'));
   const chartBaseline=data.strike_chart_baseline||'session_open';
   setText('options-oi-chart-subtitle',
-   'Front expiry · Call OI (green) / Put OI (red) · Badges show |Δ OI| ≥1.0 BTC vs '+
-   (chartBaseline==='~30m'?'~30m baseline':'session_open fallback')+' · Dashed yellow line = snapshot CMP');
+   'Front expiry · Call OI (green) / Put OI (red) · ATM ±18 (37-strike) · Badges show |Δ OI| ≥1.0 BTC vs '+
+   (chartBaseline==='~30m'?'~30m baseline':'session_open fallback')+' · paired contracts '+n(data.strike_chart_paired_contracts)+' · '+(data.strike_chart_no_significant_change?'no significant change':'significant changes shown')+' · Dashed yellow line = snapshot CMP');
+  const quality=strikeContext.snapshot_quality||{};
+  const freshness=quality.freshness_seconds===undefined?'N/A':(quality.freshness_seconds<60?Math.round(quality.freshness_seconds)+'s':Math.round(quality.freshness_seconds/60)+'m');
+  setText('options-oi-quality','Gamma-weighted OI concentration (unsigned; gamma × OI × spot²) · Snapshot '+(quality.completeness||'PARTIAL')+' · freshness '+freshness+' · Call strikes '+n(quality.call_strikes_received)+'/'+n(quality.call_strikes_expected)+' · Put strikes '+n(quality.put_strikes_received)+'/'+n(quality.put_strikes_expected)+' · expected = observed window strike set');
   status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
    ' · ~30m '+(times['30m']?'available':'unavailable')+' · ~1h '+(times['1h']?'available':'unavailable')+
    ' · Session Open '+(times.session_open?'available':'unavailable')+' · Spot '+fmt(data.spot_price);
