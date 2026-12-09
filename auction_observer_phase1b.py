@@ -25,10 +25,12 @@ import hashlib
 import json
 import math
 import os
+import socket
 from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Any
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -75,17 +77,44 @@ def auction_window(now_utc: datetime) -> tuple[datetime, datetime]:
     return start_utc, start_utc + timedelta(days=1)
 
 
+def _ipv4_secure_dsn(dsn: str, application_name: str) -> str:
+    """Pin the TCP connection to IPv4 while retaining hostname TLS verification."""
+    parsed = urlparse(dsn)
+    if not parsed.hostname:
+        raise ValueError("Database DSN must contain a hostname")
+
+    port = parsed.port or 5432
+    # Resolve only A records. Keep the original hostname in `host` so
+    # sslmode=verify-full validates the Neon server certificate against it;
+    # hostaddr controls the actual network destination (IPv4).
+    addresses = socket.getaddrinfo(parsed.hostname, port, socket.AF_INET,
+                                   socket.SOCK_STREAM)
+    if not addresses:
+        raise OSError(f"No IPv4 address resolved for database host {parsed.hostname!r}")
+    ipv4 = addresses[0][4][0]
+
+    return make_conninfo(
+        dsn,
+        sslmode="verify-full",
+        hostaddr=ipv4,
+        connect_timeout=10,
+        application_name=application_name,
+    )
+
+
 def read_only_connection(dsn: str):
-    secure_dsn = make_conninfo(dsn, sslmode="verify-full", connect_timeout=10,
-                               application_name="auction-intelligence-observer-ro")
+    secure_dsn = _ipv4_secure_dsn(
+        dsn, "auction-intelligence-observer-ro"
+    )
     conn = psycopg.connect(secure_dsn, row_factory=dict_row)
     conn.execute("SET TRANSACTION READ ONLY")
     return conn
 
 
 def ledger_connection(dsn: str):
-    secure_dsn = make_conninfo(dsn, sslmode="verify-full", connect_timeout=10,
-                               application_name="auction-intelligence-ledger-writer")
+    secure_dsn = _ipv4_secure_dsn(
+        dsn, "auction-intelligence-ledger-writer"
+    )
     return psycopg.connect(secure_dsn, row_factory=dict_row)
 
 
