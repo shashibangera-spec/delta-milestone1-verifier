@@ -1,6 +1,10 @@
 name: Auction Intelligence Observer
 
 on:
+  pull_request:
+    paths:
+      - 'auction_observer_phase1b.py'
+      - '.github/workflows/auction-intelligence-observer.yml'
   schedule:
     # GitHub Actions cron is UTC. Runs at :00 and :30; scheduled runs can be delayed.
     - cron: '0,30 * * * *'
@@ -14,7 +18,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate-observer:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install observer dependency
+        run: python -m pip install "psycopg[binary]==3.2.3"
+      - name: Compile observer
+        run: python -m py_compile auction_observer_phase1b.py
+
   observe:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
