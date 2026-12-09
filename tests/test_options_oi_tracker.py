@@ -136,3 +136,13 @@ def test_malformed_optional_iv_and_greek_values_are_null_not_chain_fatal():
     assert normalized["gamma"] is None
     assert normalized["iv_valid"] is False
     assert normalized["greek_valid"] is False
+
+
+def test_negative_oi_contract_is_not_oi_eligible():
+    row = ticker("C-BTC-60000-291126", 905, "call_options", 60000, oi=-1)
+    normalized = normalize_ticker(row)
+    assert normalized["oi_valid"] is False
+    selected = select_chain_rows(
+        [row], 60000, datetime(2026, 11, 29, 10, tzinfo=timezone.utc)
+    )
+    assert selected == []
