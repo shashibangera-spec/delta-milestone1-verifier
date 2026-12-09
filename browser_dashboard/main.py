@@ -2328,6 +2328,8 @@ let latestBtcOverview=null,latestBtcOptions=null;
 let latestXautOverview=null,latestXautOptions=null;
 let latestNiftyOverview=null,latestNiftyOptions=null;
 function setText(id,val){const el=document.getElementById(id);if(el)el.textContent=val;}
+// Shared null-safe formatter for renderers that execute outside refresh-local scopes.
+function n(v){return v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});}
 
 function renderConfluence(market,overview,options){
  if(!overview)return;
