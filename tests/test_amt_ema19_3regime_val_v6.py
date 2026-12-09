@@ -23,15 +23,18 @@ class RulesV6(unittest.TestCase):
    ts,opened,d=simulate(self.bars(),profiles,[1]*4,[10]*4,1.5)
   self.assertEqual(d["long_signals"],1);self.assertEqual(d["short_signals"],0)
   self.assertEqual(opened["entry"],112.);self.assertEqual(opened["side"],"LONG")
-  self.assertEqual(opened["stop"],105.);self.assertEqual(opened["target"],122.5)
+  self.assertEqual(opened["stop"],103.);self.assertEqual(opened["target"],125.5)
   self.assertEqual(opened["profile_date"],"2026-01-01")
  def test_breakout_short_formula(self):
   b=self.bars();b[0]["close"]=92.;b[1]["close"]=89.;b[1]["high"]=91.;b[2]["open"]=88.;b[2]["low"]=85.;b[2]["high"]=89.
+  emas=[91.,90.,89.,88.] # breakout close 89 is below EMA19 90; compression close 92 is above VAL
   profiles={b[2]["time"].date()-__import__("datetime").timedelta(days=1):{"VAL":90.,"POC":100.,"VAH":110.}}
   def fake_regime(i,*args,**kwargs):
    return ("YELLOW",-.01) if i==1 else ("RED",-.15)
   with patch("research.amt_ema19_3regime_val_v6_backtest.regime",side_effect=fake_regime):
-   ts,opened,d=simulate(b,profiles,[1]*4,[10]*4,2.)
-  self.assertEqual(d["short_signals"],1);self.assertEqual(opened["side"],"SHORT")
-  self.assertEqual(opened["entry"],88.);self.assertEqual(opened["stop"],96.);self.assertEqual(opened["target"],72.)
+   ts,opened,d=simulate(b,profiles,emas,[10]*4,2.)
+  self.assertEqual(d["short_signals"],1);self.assertEqual(len(ts),1)
+  trade=ts[0]
+  self.assertEqual(trade["side"],"SHORT")
+  self.assertEqual(trade["entry"],88.);self.assertEqual(trade["stop"],96.);self.assertEqual(trade["target"],72.)
 if __name__=="__main__":unittest.main()
