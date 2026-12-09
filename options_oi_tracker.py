@@ -93,7 +93,9 @@ def select_chain_rows(rows: list[dict[str, Any]], spot_price: float,
     normalized = []
     for raw in rows:
         try:
-            normalized.append(normalize_ticker(raw))
+            normalized_row = normalize_ticker(raw)
+            if normalized_row["oi_valid"]:
+                normalized.append(normalized_row)
         except ValueError as exc:
             # An unusable OI observation excludes only that contract. Missing or
             # non-finite IV/Greeks are represented as None by normalize_ticker
