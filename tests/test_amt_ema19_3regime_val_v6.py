@@ -1,5 +1,5 @@
 import unittest
-from datetime import datetime,timezone
+from datetime import datetime,timezone,timedelta
 from unittest.mock import patch
 from research.amt_ema19_3regime_val_v6_backtest import simulate,resolve,close_trade,MAX_HOLD,STOP_ATR,TARGETS
 class RulesV6(unittest.TestCase):
@@ -16,7 +16,7 @@ class RulesV6(unittest.TestCase):
   self.assertEqual(resolve({"side":"LONG","stop":100.,"target":120.},{"low":99.,"high":121.}),(100.,"STOP_FIRST_BOTH_HIT"))
   self.assertEqual(resolve({"side":"SHORT","stop":120.,"target":100.},{"low":99.,"high":121.}),(120.,"STOP_FIRST_BOTH_HIT"))
  def test_breakout_long_enters_next_open_and_stop_formula(self):
-  profiles={self.bars()[2]["time"].date()-__import__("datetime").timedelta(days=1):{"VAL":90.,"POC":100.,"VAH":110.}}
+  profiles={self.bars()[2]["time"].date()-timedelta(days=1):{"VAL":90.,"POC":100.,"VAH":110.}}
   def fake_regime(i,*args,**kwargs):
    return ("YELLOW",0.01) if i==1 else ("GREEN",.15)
   with patch("research.amt_ema19_3regime_val_v6_backtest.regime",side_effect=fake_regime):
