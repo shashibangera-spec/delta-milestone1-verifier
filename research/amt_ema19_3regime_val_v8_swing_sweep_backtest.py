@@ -543,7 +543,7 @@ def main():
         "incidents": incidents,
         "results": runs,
     }
-    (OUT / "results.json").write_text(json.dumps(payload, indent=2, allow_nan=False), encoding="utf-8")
+    (OUT / "results.json").write_text(json.dumps(payload, indent=2, allow_nan=False, default=str), encoding="utf-8")
     print(report)
     print("JSON ledger: " + str((OUT / "results.json").resolve()))
 
