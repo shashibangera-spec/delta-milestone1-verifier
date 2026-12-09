@@ -2691,13 +2691,14 @@ async function refreshOptionsOi(){
   const nextExpirySkew=data.next_expiry_skew||expiryMetrics.find(row=>row.expiry_rank===2);
   const formatExpirySkew=row=>!row||row.iv_skew===null||row.iv_skew===undefined?'N/A':
    (Number(row.iv_skew)>0?'+':'')+Number(row.iv_skew).toFixed(2)+' vol pts';
+  const btcExpiryLabel=(row,rank)=>{if(!row||!row.expiry_ts||!row.snapshot_ts)return 'Rank '+rank;const expiryMs=Date.parse(row.expiry_ts),snapshotMs=Date.parse(row.snapshot_ts);if(!Number.isFinite(expiryMs)||!Number.isFinite(snapshotMs))return 'Rank '+rank;const dte=Math.max(0,(expiryMs-snapshotMs)/86400000);const expiryText=new Date(expiryMs).toISOString().replace('T',' ').slice(0,16)+' UTC';return (rank===1?'Front':'Next')+' · '+dte.toFixed(2)+' DTE · expires '+expiryText;};
   document.getElementById('options-oi-kpis').innerHTML=
    kpiValue('Local-window Max Pain (ATM ±18)',usd(strikeContext.max_pain))+
    kpiValue('Local BTC OI PCR',strikeContext.local_pcr===null||strikeContext.local_pcr===undefined?'N/A':Number(strikeContext.local_pcr).toFixed(2))+
    kpiValue('Call OI Wall · ATM ±18',usd(strikeContext.call_gex_wall))+
    kpiValue('Put OI Wall · ATM ±18',usd(strikeContext.put_gex_wall))+
-   kpiValue(expiryLabel(frontExpirySkew,1)+' · 25Δ IV Skew',formatExpirySkew(frontExpirySkew))+
-   kpiValue(expiryLabel(nextExpirySkew,2)+' · 25Δ IV Skew',formatExpirySkew(nextExpirySkew));
+   kpiValue(btcExpiryLabel(frontExpirySkew,1)+' · 25Δ IV Skew',formatExpirySkew(frontExpirySkew))+
+   kpiValue(btcExpiryLabel(nextExpirySkew,2)+' · 25Δ IV Skew',formatExpirySkew(nextExpirySkew));
   document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
    '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
   observeOiChart(document.getElementById('options-oi-strike-chart'));
