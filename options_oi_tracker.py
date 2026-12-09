@@ -212,6 +212,19 @@ def collect_options_snapshot(database_url: str, *, fetcher=fetch_options_payload
         except Exception as exc:
             conn.rollback()
             print(json.dumps({"event":"gamma_blast_shadow_error","error":str(exc)[:500]}), flush=True)
+        # V0.2 runs independently; never route its errors into V0.1's ledger or state.
+        try:
+            from options_oi.gamma_blast_v02 import evaluate_v02
+            with conn.cursor() as cur:
+                cur.execute("""SELECT product_id,symbol,expiry_date,expiry_ts,contract_type,strike_price,
+                    oi_btc,last_price,spot_price FROM options_oi.btc_chain_snapshots WHERE snapshot_ts=%s""",
+                    (snapshot_ts,))
+                v02_chain = cur.fetchall()
+            result_v02 = evaluate_v02(conn, snapshot_ts, spot, [dict(row) for row in v02_chain])
+            print(json.dumps({"event":"gamma_blast_v02_shadow_cycle","result":result_v02}, default=str), flush=True)
+        except Exception as exc:
+            conn.rollback()
+            print(json.dumps({"event":"gamma_blast_v02_shadow_error","error":str(exc)[:500]}), flush=True)
     return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot, "rows_saved": count}
 
 
