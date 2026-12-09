@@ -1,0 +1,41 @@
+name: AMT Blind Replay
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    name: Initial read-only replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      AMT_REPLAY_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+      AMT_REPLAY_EXPECTED_HOST: ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech
+    steps:
+      - name: Check out research branch
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "psycopg[binary]>=3.2" pandas
+
+      - name: Run initial replay
+        run: python amt_blind_replay.py --phase initial
+
+      - name: Upload replay output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amt-blind-replay-output
+          path: replay_output/
+          if-no-files-found: warn
+          retention-days: 30
