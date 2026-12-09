@@ -52,17 +52,14 @@ class V8SwingSweepTests(unittest.TestCase):
         start = datetime(2026, 6, 2, 20, 0, tzinfo=timezone.utc)
         bars = make_bars([5, 4, 3, 1, 2, 3, 4, 0.5, 0.4, 0.3], start=start)
         # pivot at 21:30 UTC, confirmed after midnight; event on June 4 is expired.
-        bars[7]["close"] = 1.2
-        bars[8]["close"] = 1.1
+        bars[7]["close"] = 0.8  # wick through pivot, but no same-bar reclaim
+        bars[8]["close"] = 1.2  # reclaim occurs after strict expiry
         bars[9]["close"] = 1.2
         atrs = [2.0] * len(bars)
         profiles = {datetime(2026, 6, 3, tzinfo=timezone.utc).date():
                     {"VAL": 1.0, "POC": 5.0, "VAH": 9.0}}
         incidents, _ = build_incidents(bars, atrs, profiles)
-        # Any event on June 3 is within next-day expiry; June 4 is not.
-        self.assertTrue(all(datetime.fromisoformat(e["sweep_time"]).date() <=
-                            datetime.fromisoformat(e["pivot_time"]).date() + timedelta(days=1)
-                            for e in incidents))
+        self.assertEqual(incidents, [])
 
     def test_fee_rate_is_split_round_trip_plus_gst(self):
         self.assertAlmostEqual(MAKER_RATE_PER_SIDE * 2, ROUND_TRIP_MAKER_RATE)
@@ -71,7 +68,7 @@ class V8SwingSweepTests(unittest.TestCase):
     def test_trade_uses_next_open_stop_first_and_fees(self):
         bars = make_bars([5, 4, 3, 1, 2, 3, 4, 0.5, 4.0])
         bars[7]["close"] = 1.2
-        bars[8].update({"open": 2.0, "high": 5.0, "low": 1.5, "close": 4.5})
+        bars[8].update({"open": 2.0, "high": 6.0, "low": 1.5, "close": 4.5})
         atrs = [2.0] * len(bars)
         profiles = {bars[7]["time"].date() - timedelta(days=1):
                     {"VAL": 1.0, "POC": 5.0, "VAH": 9.0}}
