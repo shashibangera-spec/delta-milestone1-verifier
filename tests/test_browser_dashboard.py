@@ -1845,3 +1845,33 @@ def test_btc_options_ui_exposes_local_window_scope_and_snapshot_quality():
     assert "Put OI Wall · ATM ±18" in HTML
     assert 'id="options-oi-quality"' in HTML
     assert "Call strikes '+n(quality.call_strikes_received)+'/'+n(quality.call_strikes_expected)" in HTML
+
+def test_btc_options_refresh_declares_its_number_formatter_before_strike_coverage_rendering():
+    from browser_dashboard.main import HTML
+
+    start = HTML.index("async function refreshOptionsOi(){")
+    end = HTML.index("\nfunction fmtGammaEntryTime", start)
+    refresh = HTML[start:end]
+    assert "const n=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A'" in refresh
+    assert refresh.index("const n=") < refresh.index("n(data.strike_chart_paired_contracts)")
+    assert "setText('options-oi-quality'" in refresh
+
+
+def test_research_preview_expiry_labels_use_fractional_dte_from_snapshot_timestamp():
+    from browser_dashboard.main import _build_research_preview
+
+    now = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
+    snapshot = now - timedelta(minutes=5)
+    front_expiry = snapshot + timedelta(days=0.45)
+    next_expiry = snapshot + timedelta(days=1.45)
+    rows = (
+        _research_preview_rows("BTCUSD", snapshot, front_expiry)
+        + _research_preview_rows("BTCUSD", snapshot, next_expiry)
+    )
+
+    result = _build_research_preview(rows, [], "BTCUSD", snapshot, now)
+
+    assert result["expiries"][0]["dte_days"] == pytest.approx(0.45)
+    assert result["expiries"][0]["expiry_label"] == "Front · 0.45 DTE"
+    assert result["expiries"][1]["dte_days"] == pytest.approx(1.45)
+    assert result["expiries"][1]["expiry_label"] == "Next · 1.45 DTE"
