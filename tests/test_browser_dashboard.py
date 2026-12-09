@@ -1941,6 +1941,7 @@ const context = {
   expirySummaryHtml: (...args) => '<summary>'+String(args[0])+'</summary>',
   observeOiChart: () => {},
   fmt: value => value == null ? '—' : String(value),
+  escHtml: value => String(value ?? ''),
   setText: (id,value) => { const el=elements.get(id); if(el) el.textContent=value; },
   Date, Number, Math, String, Object, Array, Promise, Error,
 };
