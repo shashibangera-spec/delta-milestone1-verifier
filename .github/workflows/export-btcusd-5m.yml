@@ -1,0 +1,110 @@
+name: Export BTCUSD 5m candles (Dec 8 to now)
+
+on:
+  push:
+    branches:
+      - research/amt-ema19-3regime-val
+    paths:
+      - .github/workflows/export-btcusd-5m.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: export-btcusd-5m-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch and validate Delta Exchange candles
+        shell: bash
+        run: |
+          python - <<'PY'
+          import csv
+          import json
+          import time
+          import urllib.parse
+          import urllib.request
+          from datetime import datetime, timezone, timedelta
+
+          START = 1796688000
+          INTERVAL = 300
+          IST = timezone(timedelta(hours=5, minutes=30))
+          now = int(time.time())
+          end = (now // INTERVAL) * INTERVAL
+          if end <= START:
+              raise SystemExit("Invalid time range")
+
+          params = urllib.parse.urlencode({
+              "symbol": "BTCUSD",
+              "resolution": "5m",
+              "start": START,
+              "end": end,
+          })
+          url = "https://api.india.delta.exchange/v2/history/candles?" + params
+          request = urllib.request.Request(
+              url,
+              headers={"Accept": "application/json", "User-Agent": "BTCUSD-5m-research-export/1.0"},
+          )
+          with urllib.request.urlopen(request, timeout=30) as response:
+              payload = json.loads(response.read().decode("utf-8"))
+
+          if not payload.get("success", False):
+              raise SystemExit("Delta API returned success=false: " + repr(payload)[:1000])
+          candles = payload.get("result")
+          if not isinstance(candles, list):
+              raise SystemExit("Unexpected Delta API response: result is not a list")
+
+          by_timestamp = {}
+          for candle in candles:
+              ts = int(candle["time"])
+              # Exclude any still-forming candle; end is the latest 5m boundary.
+              if ts < START or ts + INTERVAL > now:
+                  continue
+              by_timestamp[ts] = candle
+
+          expected = list(range(START, end, INTERVAL))
+          missing = [ts for ts in expected if ts not in by_timestamp]
+          unexpected = sorted(set(by_timestamp) - set(expected))
+          if missing:
+              sample = [datetime.fromtimestamp(x, timezone.utc).isoformat() for x in missing[:20]]
+              raise SystemExit(f"Missing {len(missing)} five-minute intervals; first missing: {sample}")
+          if unexpected:
+              raise SystemExit(f"Unexpected candle timestamps: {unexpected[:10]}")
+
+          output = "btcusd_5m_dec8_to_now.csv"
+          fields = ["timestamp_utc", "timestamp_ist", "open", "high", "low", "close", "volume"]
+          with open(output, "w", newline="", encoding="utf-8") as handle:
+              writer = csv.DictWriter(handle, fieldnames=fields)
+              writer.writeheader()
+              for ts in expected:
+                  c = by_timestamp[ts]
+                  utc = datetime.fromtimestamp(ts, timezone.utc)
+                  ist = utc.astimezone(IST)
+                  writer.writerow({
+                      "timestamp_utc": utc.strftime("%Y-%m-%d %H:%M:%S"),
+                      "timestamp_ist": ist.strftime("%Y-%m-%d %H:%M:%S"),
+                      "open": c["open"],
+                      "high": c["high"],
+                      "low": c["low"],
+                      "close": c["close"],
+                      "volume": c["volume"],
+                  })
+
+          print(f"CSV: {output}")
+          print(f"Rows: {len(expected)}")
+          print(f"Start UTC: {datetime.fromtimestamp(START, timezone.utc).isoformat()}")
+          print(f"Last completed candle UTC: {datetime.fromtimestamp(expected[-1], timezone.utc).isoformat()}")
+          print("Missing 5m intervals: 0")
+          PY
+
+      - name: Upload CSV artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: btcusd-5m-dec8-to-now
+          path: btcusd_5m_dec8_to_now.csv
+          if-no-files-found: error
+          retention-days: 7
