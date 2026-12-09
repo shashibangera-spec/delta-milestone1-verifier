@@ -25,7 +25,7 @@ class V5FeeHurdleTests(unittest.TestCase):
  def test_ungated_poc_target_accepts_same_candidate(self):
   bars,profiles,emas,atrs=self.fixture()
   with patch("research.amt_ema19_3regime_val_v5_fee_gate_backtest.regime",return_value=("GREEN",.2)):r=simulate(bars,profiles,emas,atrs,"POC",None,None)
-  self.assertEqual(r["diagnostics"]["accepted_entries"],1);self.assertEqual(r["diagnostics"]["fee_choked_candidates"],0);self.assertEqual(r["open_trade_at_end"]["target"],90.1)
+  self.assertEqual(r["diagnostics"]["accepted_entries"],1);self.assertEqual(r["diagnostics"]["fee_choked_candidates"],0);self.assertEqual(len(r["trades"]),1);self.assertEqual(r["trades"][0]["target"],90.1);self.assertEqual(r["trades"][0]["exit_reason"],"TARGET")
  def test_1_5r_target_uses_stop_distance_and_expected_gross(self):
   bars,profiles,emas,atrs=self.fixture()
   with patch("research.amt_ema19_3regime_val_v5_fee_gate_backtest.regime",return_value=("GREEN",.2)):r=simulate(bars,profiles,emas,atrs,"R",1.5,4.0)
