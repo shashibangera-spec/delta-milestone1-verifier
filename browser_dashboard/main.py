@@ -1297,7 +1297,10 @@ def _build_research_preview(rows, baseline_rows, market, snapshot_ts, now=None):
             move_pct=(math.exp(move)-1.0)*100.0
             lower_strike=min(strikes_all,key=lambda k:abs(k-lower)) if strikes_all else None
             upper_strike=min(strikes_all,key=lambda k:abs(k-upper)) if strikes_all else None
-        expiries.append({"expiry_rank":rank,"expiry_label":"Front · 0-DTE" if rank==1 else "Next · 1-DTE",
+        dte_days = (expiry - snapshot).total_seconds() / 86400.0 if snapshot is not None else None
+        expiry_name = "Front" if rank == 1 else "Next"
+        expiry_label = f"{expiry_name} · {dte_days:.2f} DTE" if dte_days is not None else f"{expiry_name} · DTE unavailable"
+        expiries.append({"expiry_rank":rank,"expiry_label":expiry_label,"dte_days":dte_days,
             "expiry_ts":expiry,"forward":forward,"time_to_expiry_years":t_years,"atm_iv":atm_iv,
             "hygiene":hygiene,"lower_bound":lower,"upper_bound":upper,"move_pct":move_pct,
             "nearest_lower_strike":lower_strike,"nearest_upper_strike":upper_strike,"rsod_top":top,"rsod_partitions":partition_tops,
@@ -2675,6 +2678,7 @@ async function refreshOptionsOi(){
    document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
    return;
   }
+  const n=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
   const times=data.snapshot_times||{};
   const expiryRows=data.expiries||[];
   const renderBtcExpiry=(id,title,row)=>{
