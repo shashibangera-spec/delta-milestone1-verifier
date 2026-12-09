@@ -135,3 +135,7 @@ The V2 shadow logger source connection is pinned to source branch `br-lingering-
 Canonical branch placement: source branch contains `research.delta_candles` (PRICE/OI distinguished by `series_type`) and `options_oi.btc_chain_snapshots` / `options_oi.xaut_chain_snapshots`. The production branch contains `amt_engine_v17.session_profiles` and `amt_engine_v20.shadow_state` (plus the V2 event/trade ledgers). Do not assume the source candle relation is mirrored to production.
 
 No schema, migration, Supabase, or collector data changes are part of the endpoint allowlist fix.
+
+## AIE Phase 1C — outcome evaluation boundary
+
+The Phase 1C evaluator is currently a pure offline Python module. It consumes an immutable report snapshot plus finalized BTCUSD 30-minute candle rows supplied by its caller; it has no database connection or persistence adapter. It anchors forward measurements to the report's original `candle_close` and frozen report VAH/VAL, with 2/8/24-bar horizons and a one-hour post-horizon grace period. No schema migration, SQL write, permission change, or scheduled database query is included. The existing `auction_intelligence.outcomes` table remains untouched; mapping evaluator results to persisted outcome rows is a separate future change requiring explicit design/approval.
