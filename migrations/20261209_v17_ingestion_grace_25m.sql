@@ -68,7 +68,7 @@ BEGIN
  ) d;
 
  -- Closed-candle boundary remains strict. Source availability has no grace;
- -- ingestion receipt alone may arrive up to 10 minutes after session cutoff.
+ -- ingestion receipt alone may arrive up to 25 minutes after session cutoff.
  SELECT count(*) INTO v_price_late FROM jsonb_to_recordset(p_price_records) AS r(
   timestamp timestamptz,source_available_at timestamptz,ingested_at timestamptz)
  WHERE r.timestamp+interval '30 minutes'<=p_cutoff_at
@@ -140,7 +140,7 @@ $function$;
 
 -- Additional V1.7 ingestion-receipt guards aligned to the same 25-minute policy.
 -- Each function body below is copied verbatim from the verified existing baseline;
--- only occurrences of interval '10 minutes' are changed to interval '25 minutes'.
+-- only occurrences of interval '25 minutes' are changed to interval '25 minutes'.
 
 CREATE OR REPLACE FUNCTION amt_engine_v17.assert_full_bundle_source_audit_v2(p_bundle jsonb)
  RETURNS void
@@ -200,7 +200,7 @@ BEGIN
  ) THEN
   RAISE EXCEPTION 'Boundary records require identity, timestamps, validity and exact 30m interval';
  END IF;
- -- Source availability remains strict at cutoff; only ingestion receipt gets 10 minutes.
+ -- Source availability remains strict at cutoff; only ingestion receipt gets 25 minutes.
  SELECT count(*) INTO v_excluded_late
  FROM jsonb_to_recordset(p_records) AS r(
   candle_id text,candle_open timestamptz,candle_close timestamptz,
