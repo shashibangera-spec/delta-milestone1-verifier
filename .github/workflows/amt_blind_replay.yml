@@ -1,7 +1,9 @@
 name: AMT Blind Replay
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - research/amt-blind-replay
 
 permissions:
   contents: read
