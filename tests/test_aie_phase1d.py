@@ -1,5 +1,6 @@
 import os
 import unittest
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 
 from aie_phase1d import (
@@ -98,6 +99,10 @@ class AIEPhase1DAdapterTests(unittest.TestCase):
         class FakeConnection:
             def __init__(self):
                 self.calls = []
+                self.info = SimpleNamespace(
+                    host="ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech",
+                    dbname="amt_research", user="amt_dashboard_ro",
+                )
             def execute(self, sql, params=None):
                 self.calls.append((sql, params))
                 return FakeCursor()

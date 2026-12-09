@@ -15,6 +15,11 @@ from typing import Any, Iterable, Mapping
 from outcome_evaluator import BAR_INTERVAL, DEFAULT_GRACE_BARS, DEFAULT_HORIZONS, OUTCOME_NAME, evaluate_horizon
 
 SOURCE_BRANCH_ID = "br-lingering-grass-ao07mgrx"
+SOURCE_ALLOWED_HOSTS = frozenset({
+    "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech",
+    "ep-sparkling-queen-aoqgp0mw-pooler.c-2.ap-southeast-1.aws.neon.tech",
+})
+SOURCE_READONLY_ROLE = "amt_dashboard_ro"
 SOURCE_TABLE = "research.delta_candles"
 SOURCE_SYMBOL = "BTCUSD"
 SOURCE_RESOLUTION = "30m"
@@ -141,10 +146,24 @@ def candle_input_fingerprint(rows: Iterable[Mapping[str, Any]]) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _assert_connection_identity(conn: Any, *, allowed_hosts: Iterable[str], expected_role: str) -> None:
+    """Fail closed on endpoint, database, or role mismatch before any SQL read."""
+    info = getattr(conn, "info", None)
+    if info is None:
+        raise ValueError("DATABASE_CONNECTION_IDENTITY_UNAVAILABLE")
+    if info.host not in set(allowed_hosts):
+        raise ValueError("DATABASE_HOST_NOT_ALLOWLISTED")
+    if info.dbname != "amt_research":
+        raise ValueError("DATABASE_NAME_MISMATCH")
+    if info.user != expected_role:
+        raise ValueError("DATABASE_ROLE_MISMATCH")
+
+
 def read_source_window(conn: Any, anchor_close: datetime, as_of: datetime) -> list[dict[str, Any]]:
-    """Read at most 24 subsequent finalized bars; requires a fresh transaction."""
+    """Read at most 24 subsequent finalized bars from the pinned source endpoint."""
     anchor = _aware_utc(anchor_close, "anchor_close")
     cutoff = _aware_utc(as_of, "as_of")
+    _assert_connection_identity(conn, allowed_hosts=SOURCE_ALLOWED_HOSTS, expected_role=SOURCE_READONLY_ROLE)
     conn.execute("SET TRANSACTION READ ONLY")
     rows = conn.execute(
         SOURCE_WINDOW_SQL, {"anchor_close": anchor, "as_of": cutoff}
