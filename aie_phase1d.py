@@ -160,16 +160,27 @@ def _assert_connection_identity(conn: Any, *, allowed_hosts: Iterable[str], expe
         raise ValueError("DATABASE_ROLE_MISMATCH")
 
 
+def _row_as_dict(cursor: Any, row: Any) -> dict[str, Any]:
+    if isinstance(row, Mapping):
+        return dict(row)
+    names = [column.name for column in cursor.description]
+    return dict(zip(names, row))
+
+
+def _fetchall_as_dicts(cursor: Any) -> list[dict[str, Any]]:
+    return [_row_as_dict(cursor, row) for row in cursor.fetchall()]
+
+
 def read_source_window(conn: Any, anchor_close: datetime, as_of: datetime) -> list[dict[str, Any]]:
     """Read at most 24 subsequent finalized bars from the pinned source endpoint."""
     anchor = _aware_utc(anchor_close, "anchor_close")
     cutoff = _aware_utc(as_of, "as_of")
     _assert_connection_identity(conn, allowed_hosts=SOURCE_ALLOWED_HOSTS, expected_role=SOURCE_READONLY_ROLE)
     conn.execute("SET TRANSACTION READ ONLY")
-    rows = conn.execute(
+    cursor = conn.execute(
         SOURCE_WINDOW_SQL, {"anchor_close": anchor, "as_of": cutoff}
-    ).fetchall()
-    return [dict(row) for row in rows]
+    )
+    return _fetchall_as_dicts(cursor)
 
 
 def read_report_horizon_candidates(
@@ -180,7 +191,7 @@ def read_report_horizon_candidates(
         raise ValueError("LEDGER_ENDPOINT_AND_READONLY_ROLE_REQUIRED")
     _assert_connection_identity(conn, allowed_hosts={expected_host}, expected_role=expected_role)
     conn.execute("SET TRANSACTION READ ONLY")
-    return [dict(row) for row in conn.execute(REPORT_CANDIDATES_SQL).fetchall()]
+    return _fetchall_as_dicts(conn.execute(REPORT_CANDIDATES_SQL))
 
 
 def build_outcome_record(
@@ -270,13 +281,15 @@ def persist_outcomes(conn: Any, records: Iterable[Mapping[str, Any]]) -> list[di
                 record["status"], record.get("evaluated_at"),
                 record.get("resolved_through"), payload,
             )
-            row = conn.execute(UPSERT_OUTCOME_SQL, params).fetchone()
+            cursor = conn.execute(UPSERT_OUTCOME_SQL, params)
+            row = cursor.fetchone()
             if row is None:
-                row = conn.execute(
+                cursor = conn.execute(
                     SELECT_EXISTING_OUTCOME_SQL,
                     (record["report_id"], OUTCOME_NAME, record["horizon_bars"]),
-                ).fetchone()
+                )
+                row = cursor.fetchone()
             if row is None:
                 raise RuntimeError("OUTCOME_UPSERT_DID_NOT_RETURN_OR_FIND_ROW")
-            results.append(dict(row))
+            results.append(_row_as_dict(cursor, row))
     return results
