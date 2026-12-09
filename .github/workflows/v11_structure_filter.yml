@@ -1,5 +1,6 @@
 name: V11 BTCUSD Structure Filter Backtest
 on:
+  workflow_dispatch:
   push:
     branches: [research/v11-structure-filter]
     paths:
