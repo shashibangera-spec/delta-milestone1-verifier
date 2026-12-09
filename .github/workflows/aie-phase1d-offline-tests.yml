@@ -1,0 +1,50 @@
+name: AIE Phase 1D isolated offline and PostgreSQL tests
+
+on:
+  pull_request:
+    paths:
+      - 'aie_phase1d.py'
+      - 'outcome_evaluator.py'
+      - 'tests/test_aie_phase1d.py'
+      - '.github/workflows/aie-phase1d-offline-tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aie-phase1d-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: aie_test
+          POSTGRES_PASSWORD: aie_test
+          POSTGRES_DB: aie_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aie_test -d aie_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://aie_test:aie_test@localhost:5432/aie_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test-only PostgreSQL driver
+        run: python -m pip install "psycopg[binary]==3.2.3"
+      - name: Compile Phase 1D adapter and tests
+        run: python -m py_compile aie_phase1d.py outcome_evaluator.py tests/test_aie_phase1d.py
+      - name: Run Phase 1C evaluator regression tests
+        run: python -m unittest discover -s tests -p 'test_aie_outcome_evaluator.py' -v
+      - name: Run Phase 1D adapter and disposable PostgreSQL persistence tests
+        run: python -m unittest discover -s tests -p 'test_aie_phase1d.py' -v

@@ -139,3 +139,10 @@ No schema, migration, Supabase, or collector data changes are part of the endpoi
 ## AIE Phase 1C — outcome evaluation boundary
 
 The Phase 1C evaluator is currently a pure offline Python module. It consumes an immutable report snapshot plus finalized BTCUSD 30-minute candle rows supplied by its caller; it has no database connection or persistence adapter. It anchors forward measurements to the report's original `candle_close` and frozen report VAH/VAL, with 2/8/24-bar horizons and a one-hour post-horizon grace period. No schema migration, SQL write, permission change, or scheduled database query is included. The existing `auction_intelligence.outcomes` table remains untouched; mapping evaluator results to persisted outcome rows is a separate future change requiring explicit design/approval.
+
+
+## AIE Phase 1D — read and persistence boundary
+
+The aie_phase1d.py module provides read-only SQL adapters for research.delta_candles on source branch br-lingering-grass-ao07mgrx and auction_intelligence.reports/outcomes on the dedicated AIE ledger branch. Each reader begins with SET TRANSACTION READ ONLY. The source window starts inclusively at the report's original candle_close, is capped at 12 hours (24 subsequent 30-minute bars), and excludes any candle whose interval has not closed by the supplied as_of time.
+
+The outcome persistence function is deliberately not connected to any Neon DSN, environment variable, workflow, or application entry point. Its tests create a temporary auction_intelligence.outcomes table in a disposable PostgreSQL service container and exercise the existing unique key (report_id, outcome_name, horizon_bars). No migration or live ledger write is part of Phase 1D. RESOLVED rows are immutable; INSUFFICIENT_DATA may later resolve but cannot be downgraded to PENDING.

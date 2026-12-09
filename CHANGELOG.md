@@ -161,3 +161,10 @@
 - Measure forward return, maximum upside/downside excursion, and future close counts above/within/below frozen VAH/VAL; exact VAH/VAL closes classify as within.
 - Keep incomplete/invalid horizons pending for a one-hour grace period, then mark insufficient data; late-arriving data can resolve on retry.
 - Add offline unittest coverage and a pull-request-only CI test step. No scheduled workflow behavior, ledger persistence, schema, Neon data, Supabase, or production integration is changed.
+
+
+## AIE Phase 1D — isolated adapters and local PostgreSQL tests
+- Add read-only BTCUSD source-candle and AIE report/horizon retrieval adapters, anchored at the original report close and limited to 24 finalized 30-minute PRICE candles.
+- Add deterministic provenance payload construction around the unchanged Phase 1C evaluator, preserving the original report fingerprint and frozen value-area levels.
+- Add an isolated outcome persistence adapter with immutable RESOLVED rows and recoverable INSUFFICIENT_DATA transitions; exercise it only against disposable PostgreSQL in pull-request CI.
+- Add a pull-request-only test workflow with a disposable PostgreSQL service. No Neon connections or writes, migrations, scheduled observer behavior, Supabase operations, or Playbook v2.1 integration are introduced.

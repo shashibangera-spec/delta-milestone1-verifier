@@ -91,3 +91,8 @@ This is retained as historical project context only. It is not an active or appr
 ## AIE Phase 1C — offline forward-outcome evaluator
 
 The isolated `outcome_evaluator.py` module evaluates BTCUSD report outcomes over 2, 8, and 24 finalized 30-minute candles. It anchors strictly to the original report `candle_close`, excludes the anchor candle, and uses only the report's frozen developing VAH/VAL. It calculates forward close return, maximum upside/downside excursion, and future close counts above/within/below that frozen value area. Missing or invalid data remains `PENDING` for a one-hour grace period after the horizon; at the deadline it becomes `INSUFFICIENT_DATA`. This phase is a pure offline evaluator with unittest coverage only: it does not read databases, write `auction_intelligence.outcomes`, alter reports, or run in the scheduled observer workflow.
+
+
+## AIE Phase 1D — isolated outcome adapters
+
+Phase 1D adds caller-driven adapters around the pure Phase 1C evaluator. It selects BTCUSD report/horizon pairs that are missing or unresolved, reads only subsequent finalized BTCUSD PRICE 30-minute candles from the dedicated source branch, and prepares deterministic outcome payloads for 2/8/24 bars. The original report fingerprint and frozen developing VAH/VAL are retained as provenance; the report is never updated. Read operations force transaction read-only mode. Persistence is a separately callable adapter with no credential lookup, connection factory, CLI, or scheduler, and is tested only against disposable local PostgreSQL. No Neon write, migration, scheduled workflow behavior, Supabase operation, or Playbook v2.1 integration is included.
