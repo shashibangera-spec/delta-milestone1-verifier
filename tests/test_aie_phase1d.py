@@ -155,6 +155,7 @@ class AIEPhase1DPostgresPersistenceTests(unittest.TestCase):
 
     def setUp(self):
         self.conn = self.psycopg.connect(os.environ["TEST_DATABASE_URL"])
+        self.conn.execute("TRUNCATE auction_intelligence.outcomes RESTART IDENTITY")
 
     def tearDown(self):
         self.conn.close()
