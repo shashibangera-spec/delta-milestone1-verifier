@@ -95,3 +95,30 @@ def test_ticker_last_price_is_read_from_quotes_or_top_level():
     row.pop("last_price")
     row["close"] = 0.14
     assert normalize_ticker(row)["last_price"] == 0.14
+
+
+def test_missing_or_nonfinite_iv_and_greeks_do_not_invalidate_oi_contract():
+    row = ticker("C-BTC-60000-291126", 901, "call_options", 60000)
+    row["quotes"]["mark_iv"] = "NaN"
+    row["greeks"]["delta"] = None
+    row["greeks"]["gamma"] = "Infinity"
+    normalized = normalize_ticker(row)
+    assert normalized["oi_valid"] is True
+    assert normalized["oi_btc"] == 20
+    assert normalized["mark_iv"] is None
+    assert normalized["iv_valid"] is False
+    assert normalized["delta"] is None
+    assert normalized["gamma"] is None
+    assert normalized["greek_valid"] is False
+
+
+def test_invalid_oi_contract_is_excluded_without_dropping_valid_chain_rows():
+    good = ticker("C-BTC-60000-291126", 902, "call_options", 60000, oi=25)
+    bad = ticker("P-BTC-60000-291126", 903, "put_options", 60000, oi=10)
+    bad["oi"] = "NaN"
+    selected = select_chain_rows(
+        [good, bad], 60000, datetime(2026, 11, 29, 10, tzinfo=timezone.utc)
+    )
+    assert len(selected) == 1
+    assert selected[0]["product_id"] == 902
+    assert selected[0]["oi_valid"] is True
