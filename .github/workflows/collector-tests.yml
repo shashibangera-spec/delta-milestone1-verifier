@@ -22,7 +22,10 @@ on:
       - "Dockerfile"
       - ".github/workflows/collector-tests.yml"
   push:
-    branches: [fix/immutable-neon-historical-baseline]
+    branches: [
+      fix/immutable-neon-historical-baseline,
+      audit/btc-options-existing-logic
+    ]
     paths:
       - "continuous_collector.py"
       - "oi_metrics.py"
