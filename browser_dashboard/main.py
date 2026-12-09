@@ -27,6 +27,9 @@ EXPECTED_SOURCE_HOST = "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.
 EXPECTED_DATABASE = "amt_research"
 EXPECTED_ROLE = "amt_dashboard_ro"
 
+EXPECTED_AIE_HOST = "ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech"
+EXPECTED_AIE_ROLE = "aie_dashboard_reader"
+
 app = FastAPI(title="BTC V1.7 / Shadow Playbook V2.0 Observation Dashboard")
 security = HTTPBasic()
 OVERVIEW_CACHE_TTL_SECONDS = 60
@@ -180,6 +183,73 @@ def _connect(env_name="DATABASE_URL", expected_host=EXPECTED_HOST):
     except Exception:
         conn.close()
         raise
+
+
+
+def _validated_aie_database_url():
+    url = os.environ.get("AIE_LEDGER_READONLY_DATABASE_URL", "")
+    parsed = urlparse(url)
+    accepted_hosts = {
+        EXPECTED_AIE_HOST,
+        EXPECTED_AIE_HOST.replace("-pooler.c-", ".c-"),
+    }
+    if parsed.scheme not in ("postgres", "postgresql") or parsed.hostname not in accepted_hosts:
+        raise RuntimeError("AIE_LEDGER_READONLY_DATABASE_URL must use the dedicated AIE ledger branch")
+    if parsed.path.lstrip("/") != EXPECTED_DATABASE:
+        raise RuntimeError("AIE ledger reader must target amt_research")
+    return url
+
+
+def _connect_aie_reader():
+    url = _validated_aie_database_url()
+    conn = psycopg.connect(url, sslmode="verify-full", row_factory=dict_row)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SET TRANSACTION READ ONLY")
+            cur.execute("SELECT current_database() AS db,current_user AS usr,session_user AS su")
+            identity = cur.fetchone()
+        if (identity["db"], identity["usr"], identity["su"]) != (
+            EXPECTED_DATABASE, EXPECTED_AIE_ROLE, EXPECTED_AIE_ROLE
+        ):
+            raise RuntimeError("AIE dashboard connection must use aie_dashboard_reader on amt_research")
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
+def load_auction_intelligence_latest():
+    """Fetch the independent observer's latest immutable report and comparisons."""
+    with _connect_aie_reader() as conn:
+        report = conn.execute("""
+            SELECT report_id, symbol, auction_start, candle_open, candle_close,
+                   generated_at, observer_version, mentor_state, narrative,
+                   evidence, hypotheses, data_quality, source_cutoff
+            FROM auction_intelligence.reports
+            WHERE symbol = 'BTCUSD'
+            ORDER BY candle_close DESC, generated_at DESC
+            LIMIT 1
+        """).fetchone()
+        if not report:
+            return {
+                "status": "WAITING_FOR_FIRST_REPORT",
+                "report": None,
+                "disagreements": [],
+                "notice": "No Auction Intelligence report has been written yet.",
+            }
+        disagreements = conn.execute("""
+            SELECT reference_engine, reference_as_of, reference_state,
+                   mentor_state, comparison_status, explanation
+            FROM auction_intelligence.disagreements
+            WHERE report_id = %s
+            ORDER BY reference_engine
+        """, (report["report_id"],)).fetchall()
+    return _json({
+        "status": "READY",
+        "report": report,
+        "disagreements": disagreements,
+        "notice": "Independent observer · descriptive research only · no trade instructions",
+    })
 
 
 def _session_rows(rows, session_date):
@@ -2047,6 +2117,19 @@ def load_gamma_blast_v02_shadow_context():
     })
 
 
+@app.get("/api/auction-intelligence/latest")
+def auction_intelligence_latest(_username: str = Depends(require_dashboard_auth)):
+    try:
+        return _cached_json("auction_intelligence_latest", load_auction_intelligence_latest)
+    except Exception as exc:
+        return JSONResponse({
+            "status": "UNAVAILABLE",
+            "report": None,
+            "disagreements": [],
+            "notice": f"Auction Intelligence ledger unavailable: {type(exc).__name__}",
+        }, status_code=503)
+
+
 @app.get("/", response_class=HTMLResponse)
 def index(_username: str = Depends(require_dashboard_auth)):
     return HTML
@@ -2164,6 +2247,25 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
 <nav class="tabbar" aria-label="Market dashboard"><button id="tab-btc" class="tab active" type="button">BTCUSD</button><button id="tab-nifty" class="tab" type="button">NIFTY 50 SPOT</button><button id="tab-xaut" class="tab" type="button">XAUTUSD</button></nav>
+<section class="panel section" id="auction-intelligence-panel" aria-label="Independent Auction Intelligence observer">
+ <div class="shadow-v2-header ladder-heading">
+  <div><h2>AUCTION INTELLIGENCE · INDEPENDENT OBSERVER</h2>
+   <div class="sub">BTCUSD · 30m finalized-candle observations · independent of V1.7 / V2.0 · no orders</div>
+  </div><span class="pill">RESEARCH · SHADOW ONLY</span>
+ </div>
+ <div class="shadow-v2-grid" id="aie-kpis">
+  <div class="shadow-v2-card">Waiting for first ledger report…</div>
+ </div>
+ <div class="research-preview">
+  <h3>AUCTION NARRATIVE</h3>
+  <div id="aie-narrative" aria-live="polite">Waiting for the first completed report.</div>
+ </div>
+ <div class="sub" id="aie-evidence">Evidence and data-quality details will appear here.</div>
+ <h3>INDEPENDENT READING VS REFERENCE ENGINES</h3>
+ <div class="scroll"><table><thead><tr><th>Reference</th><th>As Of</th><th>Reference State</th><th>Mentor State</th><th>Comparison</th><th>Note</th></tr></thead>
+ <tbody id="aie-disagreements"><tr><td colspan="6">Waiting for first comparison record…</td></tr></tbody></table></div>
+ <div class="sub" id="aie-status">Ledger status: waiting…</div>
+</section>
 <section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.1 ledger">
  <div class="shadow-v2-header ladder-heading"><div><h2>SHADOW PLAYBOOK V2.1 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
  <div class="shadow-v2-grid" id="shadow-v2-state-cards"><div class="shadow-v2-card">Loading shadow state…</div></div>
@@ -2413,6 +2515,8 @@ function renderConfluence(market,overview,options){
 }
 function selectMarket(market){
  activeMarket=market;
+ document.getElementById('auction-intelligence-panel').hidden=market!=='btc';
+ if(market==='btc')refreshAuctionIntelligence();
  document.getElementById('shadow-v2-panel').hidden=market==='nifty';
  refreshShadowV2();
  document.getElementById('btc-view').hidden=market!=='btc';
@@ -2773,6 +2877,51 @@ function fmtGammaEntryTime(value){
  const hhmm=d=>String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0');
  return hhmm(ist)+' IST / '+hhmm(utc)+' UTC';
 }
+
+async function refreshAuctionIntelligence(){
+ const status=document.getElementById('aie-status');
+ try{
+  const response=await fetch('/api/auction-intelligence/latest',{cache:'no-store'});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.notice||('API '+response.status));
+  const report=data.report;
+  if(!report){
+   document.getElementById('aie-kpis').innerHTML='<div class="shadow-v2-card">No report written yet</div>';
+   document.getElementById('aie-narrative').textContent=data.notice||'Waiting for first report.';
+   document.getElementById('aie-disagreements').innerHTML='<tr><td colspan="6">No comparison records yet</td></tr>';
+   status.textContent='Ledger status · '+(data.status||'WAITING');
+   return;
+  }
+  const stamp=v=>v?new Date(v).toISOString().replace('T',' ').slice(0,19)+' UTC':'—';
+  const card=(label,value,detail)=>'<article class="ladder-metric shadow-v2-card"><small>'+escHtml(label)+'</small><strong>'+escHtml(value||'—')+'</strong><div class="detail">'+escHtml(detail||'')+'</div></article>';
+  document.getElementById('aie-kpis').innerHTML=
+   card('OBSERVER STATE',report.mentor_state,report.observer_version)+
+   card('LAST COMPLETED BAR',stamp(report.candle_close),'Candle open '+stamp(report.candle_open))+
+   card('REPORT GENERATED',stamp(report.generated_at),'Source cutoff '+stamp(report.source_cutoff));
+  document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
+  const dq=report.data_quality||{};
+  const evidence=report.evidence||{};
+  const auction=evidence.auction||{};
+  const current=auction.current||{};
+  document.getElementById('aie-evidence').textContent=
+   'Data freshness · '+(dq.freshness||'UNKNOWN')+
+   ' · OI alignment · '+(dq.oi_alignment||'UNKNOWN')+
+   ' · Price OHLC · '+(dq.price_ohlc_quality||'UNKNOWN')+
+   ' · Sequence · '+(dq.sequence_quality||'UNKNOWN')+
+   ' · Completed bars in auction · '+(current.completed_bars??'—')+
+   ' · Prototype profile · '+(current.developing_profile&&current.developing_profile.method||'not available');
+  const rows=data.disagreements||[];
+  document.getElementById('aie-disagreements').innerHTML=rows.map(row=>
+   '<tr><td>'+escHtml(row.reference_engine)+'</td><td>'+escHtml(stamp(row.reference_as_of))+'</td>'+
+   '<td>'+escHtml(row.reference_state||'Unavailable')+'</td><td>'+escHtml(row.mentor_state||'Unavailable')+'</td>'+
+   '<td>'+escHtml(row.comparison_status)+'</td><td>'+escHtml(row.explanation||'')+'</td></tr>'
+  ).join('')||'<tr><td colspan="6">No reference comparison records</td></tr>';
+  status.textContent=(data.notice||'Independent observer')+' · '+report.symbol+' · report #'+report.report_id;
+ }catch(e){
+  status.textContent='Auction Intelligence unavailable: '+e.message;
+ }
+}
+
 async function refreshShadowV2(){
  const panel=document.getElementById('shadow-v2-panel');
  const status=document.getElementById('shadow-v2-status');
@@ -2850,7 +2999,7 @@ async function refreshGammaBlastV02(){
 }
 async function refresh(){
  const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);refreshOptionsOi();refreshGammaBlast();refreshGammaBlastV02();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
+ const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);refreshAuctionIntelligence();refreshOptionsOi();refreshGammaBlast();refreshGammaBlastV02();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
  renderValueLadder('btc',d.value_ladder);
  setText('asof','UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19));
  const px=l.price||{};setText('price',fmt(px.close_value));
@@ -2897,7 +3046,7 @@ let refreshTimer=null;
 function refreshActiveMarket(){
  if(document.hidden)return;
  refreshShadowV2();
- if(activeMarket==='btc')refresh().catch(()=>{});
+ if(activeMarket==='btc'){refresh().catch(()=>{});refreshAuctionIntelligence();}
  else if(activeMarket==='xaut')refreshXaut().catch(()=>{});
  else refreshNifty().catch(()=>{});
 }

@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from fastapi.security import HTTPBasicCredentials
 
 from browser_dashboard.auction_context import build_prior_auction_context
-from browser_dashboard.main import EXPECTED_HOST, _calculate_v17_developing_profile, _calculate_subsession_value_progression, _calculate_nifty_intraday_value_progression, _connect, _discovery, _json, _session_rows, _validated_database_url, require_dashboard_auth
+from browser_dashboard.main import EXPECTED_HOST, EXPECTED_AIE_HOST, _calculate_v17_developing_profile, _calculate_subsession_value_progression, _calculate_nifty_intraday_value_progression, _connect, _discovery, _json, _session_rows, _validated_aie_database_url, _validated_database_url, require_dashboard_auth
 
 
 def rows(*closes):
@@ -2008,3 +2008,23 @@ def test_gamma_blast_v02_dashboard_reads_new_shadow_table_read_only(monkeypatch)
     assert result["trade_count"] == 1
     assert result["recent"][0]["status"] == "NO_TRADE"
     assert result["recent"][0]["decision_reason"] == "ROLLING_8H_BREAKOUT_NOT_CONFIRMED"
+
+
+def test_aie_dashboard_reader_accepts_only_dedicated_ledger_host(monkeypatch):
+    url = (
+        "postgresql://aie_dashboard_reader:secret@"
+        + EXPECTED_AIE_HOST
+        + "/amt_research"
+    )
+    monkeypatch.setenv("AIE_LEDGER_READONLY_DATABASE_URL", url)
+    assert _validated_aie_database_url() == url
+
+
+def test_aie_dashboard_reader_rejects_production_branch_host(monkeypatch):
+    monkeypatch.setenv(
+        "AIE_LEDGER_READONLY_DATABASE_URL",
+        "postgresql://aie_dashboard_reader:secret@"
+        "ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech/amt_research",
+    )
+    with pytest.raises(RuntimeError, match="dedicated AIE ledger branch"):
+        _validated_aie_database_url()

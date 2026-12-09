@@ -1,0 +1,711 @@
+#!/usr/bin/env python3
+"""
+Auction Intelligence Engine — Phase 1B prototype
+Read-only market inputs plus an isolated, idempotent write to the AIE ledger. No source/production writes, no trade execution, no strategy dependency.
+
+Required:
+  pip install "psycopg[binary]>=3.2"
+
+Environment:
+  V17_SOURCE_READONLY_DATABASE_URL
+Optional production comparison:
+  V17_PROD_TARGET_READONLY_DATABASE_URL
+Required ledger writer:
+  AIE_LEDGER_DATABASE_URL  (aie_report_writer on the dedicated branch; TLS verify-full)
+Dashboard reader (configure on the FastAPI service only):
+  AIE_LEDGER_READONLY_DATABASE_URL  (aie_dashboard_reader)
+
+The prototype uses finalized rows in research.delta_candles only.
+It deliberately ignores research.delta_candles_provisional for calculations.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from collections import Counter
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import psycopg
+from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
+
+SOURCE_BRANCH = "br-lingering-grass-ao07mgrx"
+PRODUCTION_BRANCH = "br-snowy-water-aog0ilqw"
+DATABASE_NAME = "amt_research"
+SYMBOL = "BTCUSD"
+PRICE_SYMBOL = "BTCUSD"
+OI_SYMBOL = "OI:BTCUSD"
+RESOLUTION = "30m"
+LOOKBACK_BARS = 100
+
+# Prototype profile settings are explicit and versioned. They are not a trade rule.
+TPO_ROW_SIZE = 50.0
+VALUE_AREA_PCT = 0.70
+OBSERVER_VERSION = "AIE_PHASE1B_0.2"
+IST = ZoneInfo("Asia/Kolkata")
+
+
+def json_default(value: Any) -> Any:
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    raise TypeError(f"Cannot JSON encode {type(value)!r}")
+
+
+def as_float(value: Any) -> float | None:
+    return None if value is None else float(value)
+
+
+def auction_window(now_utc: datetime) -> tuple[datetime, datetime]:
+    """Auction resets at 05:30 IST; before reset, the prior local date is active."""
+    local_now = now_utc.astimezone(IST)
+    session_date = local_now.date()
+    boundary = datetime.combine(session_date, time(5, 30), tzinfo=IST)
+    if local_now < boundary:
+        session_date -= timedelta(days=1)
+        boundary = datetime.combine(session_date, time(5, 30), tzinfo=IST)
+    start_utc = boundary.astimezone(timezone.utc)
+    return start_utc, start_utc + timedelta(days=1)
+
+
+def read_only_connection(dsn: str):
+    secure_dsn = make_conninfo(dsn, sslmode="verify-full", connect_timeout=10,
+                               application_name="auction-intelligence-observer-ro")
+    conn = psycopg.connect(secure_dsn, row_factory=dict_row)
+    conn.execute("SET TRANSACTION READ ONLY")
+    return conn
+
+
+def ledger_connection(dsn: str):
+    secure_dsn = make_conninfo(dsn, sslmode="verify-full", connect_timeout=10,
+                               application_name="auction-intelligence-ledger-writer")
+    return psycopg.connect(secure_dsn, row_factory=dict_row)
+
+
+def fetch_source_data(conn, now_utc: datetime) -> tuple[list[dict], list[dict]]:
+    """Fetch latest completed price candles, left-joined to OI at identical candle_time."""
+    sql = """
+        WITH p AS (
+            SELECT id, candle_time, open_value, high_value, low_value,
+                   close_value, volume, retrieved_at
+            FROM research.delta_candles
+            WHERE source = 'delta_india'
+              AND symbol = %(price_symbol)s
+              AND series_type = 'PRICE'
+              AND resolution = %(resolution)s
+              AND candle_time + interval '30 minutes' <= %(now_utc)s
+            ORDER BY candle_time DESC
+            LIMIT %(limit)s
+        )
+        SELECT
+            p.id AS price_id,
+            p.candle_time,
+            p.open_value AS price_open,
+            p.high_value AS price_high,
+            p.low_value AS price_low,
+            p.close_value AS price_close,
+            p.volume AS price_volume,
+            p.retrieved_at AS price_retrieved_at,
+            o.id AS oi_id,
+            o.open_value AS oi_open,
+            o.high_value AS oi_high,
+            o.low_value AS oi_low,
+            o.close_value AS oi_close,
+            o.retrieved_at AS oi_retrieved_at
+        FROM p
+        LEFT JOIN research.delta_candles o
+          ON o.source = 'delta_india'
+         AND o.symbol = %(oi_symbol)s
+         AND o.series_type = 'OI'
+         AND o.resolution = %(resolution)s
+         AND o.candle_time = p.candle_time
+        ORDER BY p.candle_time ASC
+    """
+    rows = conn.execute(
+        sql,
+        {
+            "price_symbol": PRICE_SYMBOL,
+            "oi_symbol": OI_SYMBOL,
+            "resolution": RESOLUTION,
+            "limit": LOOKBACK_BARS,
+            "now_utc": now_utc,
+        },
+    ).fetchall()
+
+    provisional = conn.execute(
+        """
+        SELECT symbol, series_type, candle_time, status, observed_at
+        FROM research.delta_candles_provisional
+        WHERE source = 'delta_india'
+          AND resolution = %(resolution)s
+          AND symbol IN (%(price_symbol)s, %(oi_symbol)s)
+        ORDER BY candle_time DESC, series_type
+        LIMIT 10
+        """,
+        {
+            "resolution": RESOLUTION,
+            "price_symbol": PRICE_SYMBOL,
+            "oi_symbol": OI_SYMBOL,
+        },
+    ).fetchall()
+    return rows, provisional
+
+
+def validate_rows(rows: list[dict]) -> dict:
+    missing_oi = null_price = invalid_price = null_oi = invalid_oi = 0
+    price_gaps = oi_gaps = 0
+    previous_price_time = previous_oi_time = None
+
+    for row in rows:
+        if row["oi_id"] is None:
+            missing_oi += 1
+
+        price_values = [
+            row["price_open"], row["price_high"],
+            row["price_low"], row["price_close"],
+        ]
+        if any(v is None for v in price_values):
+            null_price += 1
+        else:
+            op, hi, lo, cl = map(float, price_values)
+            if hi < lo or hi < max(op, cl) or lo > min(op, cl):
+                invalid_price += 1
+
+        if previous_price_time is not None:
+            if row["candle_time"] - previous_price_time != timedelta(minutes=30):
+                price_gaps += 1
+        previous_price_time = row["candle_time"]
+
+        if row["oi_id"] is not None:
+            oi_values = [row["oi_open"], row["oi_high"], row["oi_low"], row["oi_close"]]
+            if any(v is None for v in oi_values):
+                null_oi += 1
+            else:
+                op, hi, lo, cl = map(float, oi_values)
+                if hi < lo or hi < max(op, cl) or lo > min(op, cl):
+                    invalid_oi += 1
+            if previous_oi_time is not None:
+                if row["candle_time"] - previous_oi_time != timedelta(minutes=30):
+                    oi_gaps += 1
+            previous_oi_time = row["candle_time"]
+
+    return {
+        "price_rows": len(rows),
+        "oi_missing_rows": missing_oi,
+        "null_price_ohlc_rows": null_price,
+        "invalid_price_ohlc_rows": invalid_price,
+        "null_oi_ohlc_rows": null_oi,
+        "invalid_oi_ohlc_rows": invalid_oi,
+        "price_non_30m_steps": price_gaps,
+        "oi_non_30m_steps": oi_gaps,
+        "oi_alignment": "PASS" if rows and missing_oi == 0 else "CHECK",
+        "price_ohlc_quality": (
+            "PASS" if rows and null_price == 0 and invalid_price == 0 else "CHECK"
+        ),
+        "oi_ohlc_quality": (
+            "PASS" if rows and missing_oi == 0 and null_oi == 0 and invalid_oi == 0 else "CHECK"
+        ),
+        "sequence_quality": (
+            "PASS" if rows and price_gaps == 0 and oi_gaps == 0 else "CHECK"
+        ),
+    }
+
+
+def build_tpo_profile(rows: list[dict], row_size: float, value_area_pct: float) -> dict:
+    """
+    Prototype TPO approximation: each 30m candle contributes one TPO to
+    every row touched by its high-low range. Tie-breaks are deterministic.
+    Validate parity before treating these levels as canonical AMT values.
+    """
+    counts: Counter[int] = Counter()
+    for row in rows:
+        if row["price_high"] is None or row["price_low"] is None:
+            continue
+        low_idx = math.floor(float(row["price_low"]) / row_size)
+        high_idx = math.floor(float(row["price_high"]) / row_size)
+        for idx in range(low_idx, high_idx + 1):
+            counts[idx] += 1
+
+    if not counts:
+        return {"available": False, "reason": "NO_VALID_PRICE_RANGES"}
+
+    # Highest count wins; on ties choose the lower price row.
+    poc_idx = sorted(counts, key=lambda idx: (-counts[idx], idx))[0]
+    total_tpos = sum(counts.values())
+    target = math.ceil(total_tpos * value_area_pct)
+    low_idx = high_idx = poc_idx
+    included = counts[poc_idx]
+
+    while included < target:
+        below = counts.get(low_idx - 1, 0)
+        above = counts.get(high_idx + 1, 0)
+        if below == 0 and above == 0:
+            break
+        # On equal adjacent counts, expand down first; deterministic, not directional.
+        if below >= above and below > 0:
+            low_idx -= 1
+            included += below
+        elif above > 0:
+            high_idx += 1
+            included += above
+        else:
+            break
+
+    return {
+        "available": True,
+        "method": "range_overlap_tpo_prototype_v1",
+        "row_size": row_size,
+        "value_area_pct": value_area_pct,
+        "total_tpos": total_tpos,
+        "poc": {
+            "low": poc_idx * row_size,
+            "high": (poc_idx + 1) * row_size,
+            "tpo_count": counts[poc_idx],
+        },
+        "vah": (high_idx + 1) * row_size,
+        "val": low_idx * row_size,
+        "value_area_tpos": included,
+    }
+
+
+def summarize_session(rows: list[dict]) -> dict:
+    if not rows:
+        return {"available": False, "reason": "NO_COMPLETED_CANDLES"}
+
+    valid = [r for r in rows if r["price_close"] is not None]
+    if not valid:
+        return {"available": False, "reason": "NO_VALID_PRICE_CANDLES"}
+
+    first = valid[0]
+    last = valid[-1]
+    session_high = max(float(r["price_high"]) for r in valid if r["price_high"] is not None)
+    session_low = min(float(r["price_low"]) for r in valid if r["price_low"] is not None)
+    start_price = as_float(first["price_open"])
+    last_price = as_float(last["price_close"])
+    price_change_pct = (
+        ((last_price / start_price) - 1.0) * 100.0
+        if start_price not in (None, 0) and last_price is not None
+        else None
+    )
+
+    oi_first = as_float(first["oi_open"])
+    oi_last = as_float(last["oi_close"])
+    oi_change_pct = (
+        ((oi_last / oi_first) - 1.0) * 100.0
+        if oi_first not in (None, 0) and oi_last is not None
+        else None
+    )
+
+    latest_volume = as_float(last["price_volume"])
+    prior_volumes = [
+        as_float(r["price_volume"])
+        for r in valid[-21:-1]
+        if r["price_volume"] is not None
+    ]
+    avg_prior_volume = (
+        sum(prior_volumes) / len(prior_volumes) if prior_volumes else None
+    )
+    volume_multiple = (
+        latest_volume / avg_prior_volume
+        if latest_volume is not None and avg_prior_volume not in (None, 0)
+        else None
+    )
+
+    profile = build_tpo_profile(valid, TPO_ROW_SIZE, VALUE_AREA_PCT)
+    location = "UNAVAILABLE"
+    if profile["available"] and last_price is not None:
+        if last_price > profile["vah"]:
+            location = "ABOVE_DEVELOPING_VALUE"
+        elif last_price < profile["val"]:
+            location = "BELOW_DEVELOPING_VALUE"
+        else:
+            location = "WITHIN_DEVELOPING_VALUE"
+
+    return {
+        "available": True,
+        "completed_bars": len(valid),
+        "first_candle_open": first["candle_time"],
+        "last_candle_open": last["candle_time"],
+        "last_candle_close_time": last["candle_time"] + timedelta(minutes=30),
+        "session_open": start_price,
+        "last_close": last_price,
+        "session_high": session_high,
+        "session_low": session_low,
+        "price_change_pct_from_open": price_change_pct,
+        "oi_open": oi_first,
+        "oi_last_close": oi_last,
+        "oi_change_pct_from_open": oi_change_pct,
+        "latest_volume": latest_volume,
+        "prior_20_bar_average_volume": avg_prior_volume,
+        "latest_volume_multiple": volume_multiple,
+        "developing_profile": profile,
+        "price_location": location,
+    }
+
+
+def build_narrative(session: dict, data_quality: dict, provisional: list[dict]) -> str:
+    if not session.get("available"):
+        return (
+            "The observer does not yet have enough completed candles to interpret "
+            "the active auction. It will continue collecting finalized 30-minute bars."
+        )
+
+    parts = []
+    parts.append(
+        f"BTCUSD has {session['completed_bars']} completed 30-minute candles "
+        f"in the active auction. The session range is {session['session_low']:,.2f} "
+        f"to {session['session_high']:,.2f}, and the latest close is "
+        f"{session['last_close']:,.2f}."
+    )
+
+    change = session.get("price_change_pct_from_open")
+    if change is not None:
+        parts.append(f"Price is {change:+.2f}% from the auction open.")
+
+    parts.append(
+        "The latest close is " + session["price_location"].replace("_", " ").lower() + "."
+    )
+
+    oi_change = session.get("oi_change_pct_from_open")
+    if oi_change is None:
+        parts.append("Matched futures OI context is incomplete.")
+    else:
+        parts.append(
+            f"Matched futures OI is {oi_change:+.2f}% from its first available "
+            "auction observation; this describes participation change and does "
+            "not identify trader direction."
+        )
+
+    vol_multiple = session.get("latest_volume_multiple")
+    if vol_multiple is not None:
+        parts.append(
+            f"Latest candle volume is {vol_multiple:.2f} times the average "
+            "of the preceding available 20 candles."
+        )
+
+    profile = session.get("developing_profile", {})
+    if profile.get("available"):
+        parts.append(
+            f"The prototype developing TPO reference is POC "
+            f"{profile['poc']['low']:,.0f}–{profile['poc']['high']:,.0f}, "
+            f"VAH {profile['vah']:,.0f}, VAL {profile['val']:,.0f}. "
+            "This profile method is provisional and has not yet been certified "
+            "for parity with the existing AMT implementation."
+        )
+
+    if (
+        data_quality["oi_missing_rows"]
+        or data_quality["price_non_30m_steps"]
+        or data_quality["oi_non_30m_steps"]
+        or data_quality["null_price_ohlc_rows"]
+        or data_quality["invalid_price_ohlc_rows"]
+        or data_quality["null_oi_ohlc_rows"]
+        or data_quality["invalid_oi_ohlc_rows"]
+    ):
+        parts.append(
+            "Data-quality warning: OI alignment, OHLC validity, or candle continuity requires review."
+        )
+    if data_quality.get("freshness") == "DATA_DELAYED":
+        parts.append(
+            "FEED WARNING: the latest finalized candle is behind the expected "
+            "30-minute close. This report is stale and must not be treated as a fresh update."
+        )
+
+    if provisional:
+        parts.append(
+            f"{len(provisional)} provisional source row(s) exist. They are excluded "
+            "from the narrative until finalized."
+        )
+
+    parts.append(
+        "Interpretation remains observational: no strategy signal, entry, "
+        "stop-loss or trade instruction is generated in Phase 1B."
+    )
+    return " ".join(parts)
+
+
+def fetch_production_comparisons(conn) -> dict:
+    """Read-only references. Their states are retained without forcing shared semantics."""
+    result: dict[str, Any] = {}
+    result["v17_latest_btc_profile"] = conn.execute(
+        """
+        SELECT session_date, method_version, profile_status, is_complete,
+               last_candle_open, calculated_at, poc_lower, poc_upper,
+               vah_lower, vah_upper, val_lower, val_upper
+        FROM amt_engine_v17.session_profiles
+        WHERE symbol = 'BTCUSD'
+        ORDER BY session_date DESC, calculated_at DESC
+        LIMIT 1
+        """
+    ).fetchone()
+
+    result["v20_btc_state"] = conn.execute(
+        """
+        SELECT symbol, strategy_version, last_processed_candle_open,
+               updated_at, mode, real_capital_usd
+        FROM amt_engine_v20.shadow_state
+        WHERE symbol = 'BTCUSD'
+        LIMIT 1
+        """
+    ).fetchone()
+    return result
+
+
+def mentor_state_for(session: dict) -> str:
+    if not session.get("available"):
+        return "NO_COMPLETED_AUCTION_DATA"
+    return {
+        "ABOVE_DEVELOPING_VALUE": "PRICE_ABOVE_DEVELOPING_VALUE",
+        "BELOW_DEVELOPING_VALUE": "PRICE_BELOW_DEVELOPING_VALUE",
+        "WITHIN_DEVELOPING_VALUE": "PRICE_WITHIN_DEVELOPING_VALUE",
+    }.get(session.get("price_location"), "LOCATION_UNAVAILABLE")
+
+
+def json_safe(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    return value
+
+
+def fingerprint_inputs(rows: list[dict]) -> str:
+    stable_rows = []
+    for row in rows:
+        stable_rows.append({
+            key: json_safe(value)
+            for key, value in row.items()
+        })
+    canonical = json.dumps(stable_rows, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def persist_report(report: dict, rows: list[dict]) -> dict:
+    """Insert the report and reference comparisons atomically; never duplicate a candle."""
+    current = report["auction"]["current"]
+    if not current.get("available"):
+        return {"written": False, "reason": "NO_CURRENT_AUCTION_CANDLE"}
+
+    candle_open = current["last_candle_open"]
+    candle_close = current["last_candle_close_time"]
+    auction_start = report["auction"]["start_utc"]
+    source_cutoff = candle_close
+    fingerprint = fingerprint_inputs(rows)
+
+    evidence = {
+        "source": report["source"],
+        "auction": report["auction"],
+        "production_comparisons": report["production_comparisons"],
+        "provisional_rows_excluded": report["provisional_rows_excluded"],
+    }
+
+    with ledger_connection(os.environ["AIE_LEDGER_DATABASE_URL"]) as conn:
+        with conn.transaction():
+            inserted = conn.execute(
+                """
+                INSERT INTO auction_intelligence.reports (
+                    symbol, auction_start, candle_open, candle_close, generated_at,
+                    observer_version, input_fingerprint, source_branch_id,
+                    source_cutoff, mentor_state, narrative, evidence,
+                    hypotheses, data_quality
+                )
+                VALUES (
+                    %(symbol)s, %(auction_start)s, %(candle_open)s, %(candle_close)s,
+                    %(generated_at)s, %(observer_version)s, %(input_fingerprint)s,
+                    %(source_branch_id)s, %(source_cutoff)s, %(mentor_state)s,
+                    %(narrative)s, %(evidence)s::jsonb, %(hypotheses)s::jsonb,
+                    %(data_quality)s::jsonb
+                )
+                ON CONFLICT (symbol, candle_open, observer_version, input_fingerprint)
+                DO NOTHING
+                RETURNING report_id
+                """,
+                {
+                    "symbol": report["symbol"],
+                    "auction_start": auction_start,
+                    "candle_open": candle_open,
+                    "candle_close": candle_close,
+                    "generated_at": report["generated_at"],
+                    "observer_version": report["observer_version"],
+                    "input_fingerprint": fingerprint,
+                    "source_branch_id": SOURCE_BRANCH,
+                    "source_cutoff": source_cutoff,
+                    "mentor_state": report["mentor_state"],
+                    "narrative": report["narrative"],
+                    "evidence": json.dumps(json_safe(evidence), separators=(",", ":")),
+                    "hypotheses": json.dumps(report.get("hypotheses", [])),
+                    "data_quality": json.dumps(json_safe(report["data_quality"])),
+                },
+            ).fetchone()
+
+            if inserted:
+                report_id = inserted["report_id"]
+                is_new = True
+            else:
+                existing = conn.execute(
+                    """
+                    SELECT report_id
+                    FROM auction_intelligence.reports
+                    WHERE symbol=%s AND candle_open=%s
+                      AND observer_version=%s AND input_fingerprint=%s
+                    """,
+                    (report["symbol"], candle_open, report["observer_version"], fingerprint),
+                ).fetchone()
+                report_id = existing["report_id"] if existing else None
+                is_new = False
+
+            # V1.7 profile status and V2.0 mode are not yet semantically equivalent
+            # to the mentor's independent auction-location state. Preserve them as
+            # UNAVAILABLE comparisons until an explicit mapping is validated.
+            references = report.get("production_comparisons", {}).get("references", {})
+            comparison_specs = [
+                ("AMT_ENGINE_V1_7", references.get("v17_latest_btc_profile")),
+                ("SHADOW_PLAYBOOK_V2_0", references.get("v20_btc_state")),
+            ]
+            for engine_name, ref in comparison_specs:
+                ref = json_safe(ref) if ref else None
+                ref_as_of = None
+                ref_state = None
+                if engine_name == "AMT_ENGINE_V1_7" and ref:
+                    ref_as_of = ref.get("last_candle_open") or ref.get("calculated_at")
+                    ref_state = ref.get("profile_status")
+                elif engine_name == "SHADOW_PLAYBOOK_V2_0" and ref:
+                    ref_as_of = ref.get("last_processed_candle_open") or ref.get("updated_at")
+                    ref_state = ref.get("mode")
+
+                conn.execute(
+                    """
+                    INSERT INTO auction_intelligence.disagreements (
+                        report_id, reference_engine, reference_as_of,
+                        reference_state, mentor_state, comparison_status,
+                        explanation, reference_payload
+                    )
+                    VALUES (%s,%s,%s,%s,%s,'UNAVAILABLE',%s,%s::jsonb)
+                    ON CONFLICT (report_id, reference_engine) DO NOTHING
+                    """,
+                    (
+                        report_id, engine_name, ref_as_of, ref_state,
+                        report["mentor_state"],
+                        "Reference retained for side-by-side review. No validated shared "
+                        "state taxonomy exists yet, so agreement/disagreement is not "
+                        "asserted automatically.",
+                        json.dumps(ref or {}),
+                    ),
+                )
+
+    return {
+        "written": is_new,
+        "report_id": report_id,
+        "duplicate": not is_new,
+        "input_fingerprint": fingerprint,
+    }
+
+
+def main() -> None:
+    now_utc = datetime.now(timezone.utc)
+    auction_start, auction_end = auction_window(now_utc)
+
+    source_dsn = os.environ["V17_SOURCE_READONLY_DATABASE_URL"]
+    with read_only_connection(source_dsn) as conn:
+        rows, provisional = fetch_source_data(conn, now_utc)
+
+    quality = validate_rows(rows)
+    current_rows = [r for r in rows if auction_start <= r["candle_time"] < auction_end]
+    previous_start = auction_start - timedelta(days=1)
+    previous_rows = [r for r in rows if previous_start <= r["candle_time"] < auction_start]
+
+    current_summary = summarize_session(current_rows)
+    previous_summary = summarize_session(previous_rows)
+
+    comparisons: dict[str, Any] = {"status": "NOT_CONFIGURED"}
+    production_dsn = os.getenv("V17_PROD_TARGET_READONLY_DATABASE_URL")
+    if production_dsn:
+        try:
+            with read_only_connection(production_dsn) as conn:
+                comparisons = {
+                    "status": "READ_ONLY",
+                    "references": fetch_production_comparisons(conn),
+                }
+        except Exception as exc:
+            comparisons = {"status": "UNAVAILABLE", "reason": str(exc)}
+
+    latest_close_time = (
+        current_summary.get("last_candle_close_time")
+        if current_summary.get("available") else None
+    )
+    expected_close = now_utc.replace(
+        minute=(now_utc.minute // 30) * 30, second=0, microsecond=0
+    )
+    freshness = (
+        "CURRENT"
+        if latest_close_time is not None and latest_close_time >= expected_close
+        else "DATA_DELAYED"
+    )
+
+    mentor_state = mentor_state_for(current_summary)
+    if freshness == "DATA_DELAYED":
+        mentor_state = "DATA_DELAYED"
+
+    report = {
+        "observer_version": OBSERVER_VERSION,
+        "symbol": SYMBOL,
+        "resolution": RESOLUTION,
+        "generated_at": now_utc,
+        "source": {
+            "branch_id": SOURCE_BRANCH,
+            "table": "research.delta_candles",
+            "price_symbol": PRICE_SYMBOL,
+            "oi_symbol": OI_SYMBOL,
+            "finalized_rows_only": True,
+            "lookback_requested": LOOKBACK_BARS,
+        },
+        "auction": {
+            "start_utc": auction_start,
+            "end_utc": auction_end,
+            "timezone": "Asia/Kolkata",
+            "reset_local": "05:30",
+            "current": current_summary,
+            "previous_reference": previous_summary,
+        },
+        "data_quality": {**quality, "freshness": freshness},
+        "provisional_rows_excluded": provisional,
+        "production_comparisons": comparisons,
+        "mentor_state": mentor_state,
+        "report_status": "STALE_SOURCE" if freshness == "DATA_DELAYED" else "CURRENT",
+        "narrative": build_narrative(
+            current_summary, {**quality, "freshness": freshness}, provisional
+        ),
+        "hypotheses": [],
+        "trade_instruction": None,
+        "ledger_write_performed": False,
+    }
+
+    # A stale source feed is recorded transparently if a finalized candle exists.
+    # If there is no completed candle in this auction yet, no fabricated report is inserted.
+    if not current_summary.get("available"):
+        report["ledger_write"] = {
+            "written": False,
+            "reason": "NO_CURRENT_AUCTION_CANDLE",
+        }
+    else:
+        # Fail closed: a scheduled production invocation must never silently skip persistence.
+        ledger_dsn = os.environ["AIE_LEDGER_DATABASE_URL"]
+        report["ledger_write"] = persist_report(report, rows)
+        report["ledger_write_performed"] = report["ledger_write"]["report_id"] is not None
+
+    print(json.dumps(report, indent=2, default=json_default))
+
+
+if __name__ == "__main__":
+    main()
