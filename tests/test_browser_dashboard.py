@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from fastapi.security import HTTPBasicCredentials
 
 from browser_dashboard.auction_context import build_prior_auction_context
-from browser_dashboard.main import EXPECTED_HOST, EXPECTED_AIE_HOST, _calculate_v17_developing_profile, _calculate_subsession_value_progression, _calculate_nifty_intraday_value_progression, _connect, _connect_aie_reader, _discovery, _json, _session_rows, _validated_aie_database_url, _validated_database_url, require_dashboard_auth
+from browser_dashboard.main import EXPECTED_HOST, EXPECTED_AIE_HOST, _calculate_v17_developing_profile, _calculate_subsession_value_progression, _calculate_nifty_intraday_value_progression, _connect, _discovery, _json, _session_rows, _validated_aie_database_url, _validated_database_url, require_dashboard_auth
 
 
 def rows(*closes):
