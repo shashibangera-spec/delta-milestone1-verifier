@@ -202,7 +202,7 @@ def _validated_aie_database_url():
 
 def _connect_aie_reader():
     url = _validated_aie_database_url()
-    conn = psycopg.connect(url, sslmode="require", row_factory=dict_row)
+    conn = psycopg.connect(url, sslmode="verify-full", row_factory=dict_row)
     try:
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION READ ONLY")
