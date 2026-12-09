@@ -11,7 +11,7 @@ class V7FeeGateTests(unittest.TestCase):
         bars=[{"time":start+timedelta(minutes=30*i),"open":100.,"high":102.,"low":99.,"close":101.} for i in range(4)]
         bars[1]["close"]=102.
         bars[2].update({"low":99.,"high":103.,"close":102.})
-        profiles={start.date()-timedelta(days=1):{"VAL":90.,"POC":100.,"VAH":110.}}
+        profiles={start.date()-timedelta(days=1):{"VAL":90.,"POC":100.,"VAH":100.1}}
         return bars,profiles,[99.,100.,101.,102.],[10.]*4
 
     def test_gate_thresholds_and_reference_fee(self):
