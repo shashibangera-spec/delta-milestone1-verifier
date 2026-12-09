@@ -1960,3 +1960,51 @@ const context = {
 """.replace("__PAYLOAD__", json.dumps(payload)).replace("__FUNCTION__", json.dumps(function_source))
     result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr or result.stdout
+
+
+def test_gamma_blast_v02_dashboard_reads_new_shadow_table_read_only(monkeypatch):
+    from browser_dashboard.main import load_gamma_blast_v02_shadow_context
+
+    queries = []
+
+    class Result:
+        def fetchall(self):
+            return [{
+                "timestamp": datetime(2026, 12, 9, 12, 30, tzinfo=timezone.utc),
+                "status": "NO_TRADE",
+                "decision_reason": "ROLLING_8H_BREAKOUT_NOT_CONFIRMED",
+                "strike": None,
+                "entry_premium": None,
+                "realized_r": 0,
+            }]
+
+    class Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def execute(self, query):
+            queries.append(query)
+            return Result()
+
+    monkeypatch.setattr(
+        "browser_dashboard.main._connect",
+        lambda env_name, expected_host: Connection(),
+    )
+
+    result = load_gamma_blast_v02_shadow_context()
+
+    assert len(queries) == 1
+    assert "FROM options_oi.gamma_blast_v2_shadow_trades" in queries[0]
+    assert "entry_ts AS timestamp" in queries[0]
+    assert "decision_reason" in queries[0]
+    assert "strike_price AS strike" in queries[0]
+    assert "entry_price AS entry_premium" in queries[0]
+    assert "realized_r" in queries[0]
+    assert "ORDER BY entry_ts DESC LIMIT 50" in queries[0]
+    assert result["status"] == "READY"
+    assert result["trade_count"] == 1
+    assert result["recent"][0]["status"] == "NO_TRADE"
+    assert result["recent"][0]["decision_reason"] == "ROLLING_8H_BREAKOUT_NOT_CONFIRMED"
