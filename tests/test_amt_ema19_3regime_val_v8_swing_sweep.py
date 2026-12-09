@@ -50,11 +50,10 @@ class V8SwingSweepTests(unittest.TestCase):
 
     def test_expiry_after_next_utc_day(self):
         start = datetime(2026, 6, 2, 20, 0, tzinfo=timezone.utc)
-        bars = make_bars([5, 4, 3, 1, 2, 3, 4, 0.5, 0.4, 0.3], start=start)
-        # pivot at 21:30 UTC, confirmed after midnight; event on June 4 is expired.
-        bars[7]["close"] = 0.8  # wick through pivot, but no same-bar reclaim
-        bars[8]["close"] = 1.2  # reclaim occurs after strict expiry
-        bars[9]["close"] = 1.2
+        bars = make_bars([5, 4, 3, 1, 2, 3, 4] + [5.0] * 50, start=start)
+        # Pivot at 21:30 UTC, confirmed at 23:00; expiry is end of June 3.
+        bars[7].update({"low": 0.5, "close": 0.8})  # no reclaim before expiry
+        bars[56].update({"low": 0.4, "close": 1.2})  # reclaim on June 4 is expired
         atrs = [2.0] * len(bars)
         profiles = {datetime(2026, 6, 3, tzinfo=timezone.utc).date():
                     {"VAL": 1.0, "POC": 5.0, "VAH": 9.0}}
