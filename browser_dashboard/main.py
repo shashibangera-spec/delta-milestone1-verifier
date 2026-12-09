@@ -1635,6 +1635,7 @@ def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=N
         "call_strikes_expected": expected_strikes,
         "put_strikes_received": put_coverage,
         "put_strikes_expected": expected_strikes,
+        "coverage_basis": "distinct OI-valid strikes observed in the selected front-expiry ATM ±18 window",
         "oi_valid_contracts": oi_valid_contracts,
         "iv_valid_contracts": sum(len(values) for values in iv_by_side.values()),
         "greek_valid_contracts": greek_valid_contracts,
@@ -2256,10 +2257,10 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="sub">Delta India live chain snapshots · descriptive OI context only; not directional or execution signals</div></div><span class="pill">READ-ONLY</span></div>
  <div class="sub" id="options-oi-status">Loading options chain snapshot…</div>
  <div class="options-kpis" id="options-oi-kpis" aria-label="Front and next expiry options context">
-  <div class="options-kpi"><small>Max Pain</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>Local-window Max Pain (ATM ±18)</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>Local BTC OI PCR</small><strong>N/A</strong></div>
-  <div class="options-kpi"><small>Call GEX Wall</small><strong>N/A</strong></div>
-  <div class="options-kpi"><small>Put GEX Wall</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>Call OI Wall · ATM ±18</small><strong>N/A</strong></div>
+  <div class="options-kpi"><small>Put OI Wall · ATM ±18</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>0-DTE · Front Expiry · 25Δ IV Skew</small><strong>N/A</strong></div>
   <div class="options-kpi"><small>1-DTE · Next Expiry · 25Δ IV Skew</small><strong>N/A</strong></div>
  </div>
@@ -2670,7 +2671,7 @@ async function refreshOptionsOi(){
    status.textContent=data.reason||'Options OI unavailable; no snapshots available.';
    document.getElementById('btc-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);
    document.getElementById('btc-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','N/A',null,null,null,null,null,true);
-    document.getElementById('options-oi-kpis').innerHTML=['Max Pain','Local BTC OI PCR','Call GEX Wall','Put GEX Wall','0-DTE · Front Expiry · 25Δ IV Skew','1-DTE · Next Expiry · 25Δ IV Skew'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
+    document.getElementById('options-oi-kpis').innerHTML=['Local-window Max Pain (ATM ±18)','Local BTC OI PCR','Call OI Wall · ATM ±18','Put OI Wall · ATM ±18','Front Expiry · 25Δ IV Skew','Next Expiry · 25Δ IV Skew'].map(label=>'<div class="options-kpi"><small>'+label+'</small><strong>N/A</strong></div>').join('');
    document.getElementById('options-oi-strike-chart').innerHTML='<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
    return;
   }
@@ -2706,7 +2707,7 @@ async function refreshOptionsOi(){
    (chartBaseline==='~30m'?'~30m baseline':'session_open fallback')+' · paired contracts '+n(data.strike_chart_paired_contracts)+' · '+(data.strike_chart_no_significant_change?'no significant change':'significant changes shown')+' · Dashed yellow line = snapshot CMP');
   const quality=strikeContext.snapshot_quality||{};
   const freshness=quality.freshness_seconds===undefined?'N/A':(quality.freshness_seconds<60?Math.round(quality.freshness_seconds)+'s':Math.round(quality.freshness_seconds/60)+'m');
-  setText('options-oi-quality','Gamma-weighted OI concentration (unsigned; gamma × OI × spot²) · Snapshot '+(quality.completeness||'PARTIAL')+' · freshness '+freshness+' · Call strikes '+n(quality.call_strikes_received)+'/'+n(quality.call_strikes_expected)+' · Put strikes '+n(quality.put_strikes_received)+'/'+n(quality.put_strikes_expected));
+  setText('options-oi-quality','Gamma-weighted OI concentration (unsigned; gamma × OI × spot²) · Snapshot '+(quality.completeness||'PARTIAL')+' · freshness '+freshness+' · Call strikes '+n(quality.call_strikes_received)+'/'+n(quality.call_strikes_expected)+' · Put strikes '+n(quality.put_strikes_received)+'/'+n(quality.put_strikes_expected)+' · expected = observed window strike set');
   status.textContent='Latest snapshot '+(times.current?new Date(times.current).toISOString().replace('T',' ').slice(0,19)+' UTC':'unavailable')+
    ' · ~30m '+(times['30m']?'available':'unavailable')+' · ~1h '+(times['1h']?'available':'unavailable')+
    ' · Session Open '+(times.session_open?'available':'unavailable')+' · Spot '+fmt(data.spot_price);
