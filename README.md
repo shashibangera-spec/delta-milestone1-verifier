@@ -87,3 +87,7 @@ defaulting to 8080.
 ## Historical (inactive) Neon → Supabase backup proposal
 
 This is retained as historical project context only. It is not an active or approved workflow. Do not configure SUPABASE_DB_URL, connect to Supabase, or execute this proposal. The current project guardrail is Supabase 100% untouched.
+
+## AIE Phase 1C — offline forward-outcome evaluator
+
+The isolated `outcome_evaluator.py` module evaluates BTCUSD report outcomes over 2, 8, and 24 finalized 30-minute candles. It anchors strictly to the original report `candle_close`, excludes the anchor candle, and uses only the report's frozen developing VAH/VAL. It calculates forward close return, maximum upside/downside excursion, and future close counts above/within/below that frozen value area. Missing or invalid data remains `PENDING` for a one-hour grace period after the horizon; at the deadline it becomes `INSUFFICIENT_DATA`. This phase is a pure offline evaluator with unittest coverage only: it does not read databases, write `auction_intelligence.outcomes`, alter reports, or run in the scheduled observer workflow.
