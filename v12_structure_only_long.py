@@ -149,5 +149,5 @@ def main():
  lines=["# V12 Structure-Only Long — BTCUSD 30m",f"Input bars: {len(bs)}; UTC {bs[0]['time'].isoformat()} through {bs[-1]['time'].isoformat()}; complete TPO days {len(ps)}","Read-only source branch; SHADOW_ONLY; real capital $0. EMA slope is recorded for visual/audit context but does not gate V12 entries.","","| Case | Trades | Win rate | Net PF | Net PnL USD |","|---|---:|---:|---:|---:|"]
  for k,v in cases.items():
   m=v["metrics"];lines.append(f"| {k} | {m['total_trades']} | {m['win_rate_pct']:.2f}% | {fmt(m['profit_factor_net'])} | {m['net_pnl_usd']:+,.2f} |")
- (OUT/"report.md").write_text("\\n".join(lines)+"\\n");print("\\n".join(lines))
+ (OUT/"report.md").write_text("\n".join(lines)+"\n");print("\\n".join(lines))
 if __name__=="__main__":main()
