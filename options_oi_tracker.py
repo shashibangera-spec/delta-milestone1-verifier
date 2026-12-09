@@ -37,7 +37,12 @@ def _number(value: Any, field: str, *, required: bool = False) -> float | None:
         if required:
             raise ValueError(f"Missing numeric field {field}")
         return None
-    result = float(value)
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        if required:
+            raise ValueError(f"Invalid numeric field {field}")
+        return None
     if not math.isfinite(result):
         if required:
             raise ValueError(f"Non-finite numeric field {field}")
