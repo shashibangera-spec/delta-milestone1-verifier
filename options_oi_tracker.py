@@ -39,7 +39,9 @@ def _number(value: Any, field: str, *, required: bool = False) -> float | None:
         return None
     result = float(value)
     if not math.isfinite(result):
-        raise ValueError(f"Non-finite numeric field {field}")
+        if required:
+            raise ValueError(f"Non-finite numeric field {field}")
+        return None
     return result
 
 
@@ -53,14 +55,21 @@ def normalize_ticker(row: dict[str, Any]) -> dict[str, Any]:
     if product_id <= 0:
         raise ValueError("product_id must be positive")
     quotes, greeks = row.get("quotes") or {}, row.get("greeks") or {}
+    oi_btc = _number(row.get("oi"), "oi", required=True)
+    mark_iv = _number(quotes.get("mark_iv"), "quotes.mark_iv")
+    delta = _number(greeks.get("delta"), "greeks.delta")
+    gamma = _number(greeks.get("gamma"), "greeks.gamma")
     return {
         "product_id": product_id, "symbol": row["symbol"], **parsed,
-        "oi_btc": _number(row.get("oi"), "oi", required=True),
+        "oi_btc": oi_btc,
+        "oi_valid": oi_btc >= 0,
         "oi_usd": _number(row.get("oi_value_usd"), "oi_value_usd"),
         "oi_change_6h_usd": _number(row.get("oi_change_usd_6h"), "oi_change_usd_6h"),
-        "mark_iv": _number(quotes.get("mark_iv"), "quotes.mark_iv"),
-        "delta": _number(greeks.get("delta"), "greeks.delta"),
-        "gamma": _number(greeks.get("gamma"), "greeks.gamma"),
+        "mark_iv": mark_iv,
+        "iv_valid": mark_iv is not None and mark_iv >= 0,
+        "delta": delta,
+        "gamma": gamma,
+        "greek_valid": delta is not None and gamma is not None and gamma >= 0,
         "volume_btc": _number(row.get("volume"), "volume"),
         "last_price": _number((quotes.get("last_price") if quotes.get("last_price") is not None else (row.get("last_price") if row.get("last_price") is not None else row.get("close"))), "last_price/close"),
     }
@@ -76,7 +85,17 @@ def select_chain_rows(rows: list[dict[str, Any]], spot_price: float,
     if not math.isfinite(float(spot_price)) or float(spot_price) <= 0:
         raise ValueError("spot_price must be finite and positive")
     snapshot_ts = snapshot_ts.astimezone(timezone.utc)
-    normalized = [normalize_ticker(row) for row in rows]
+    normalized = []
+    for raw in rows:
+        try:
+            normalized.append(normalize_ticker(raw))
+        except ValueError as exc:
+            # An unusable OI observation excludes only that contract. Missing or
+            # non-finite IV/Greeks are represented as None by normalize_ticker
+            # and must not remove otherwise valid OI from the selected chain.
+            if "oi" in str(exc).lower():
+                continue
+            raise
     expiries = sorted({r["expiry_ts"] for r in normalized if r["expiry_ts"] > snapshot_ts})[:2]
     selected = []
     for expiry_ts in expiries:
