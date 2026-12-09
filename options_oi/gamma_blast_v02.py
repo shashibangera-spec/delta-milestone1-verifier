@@ -23,6 +23,15 @@ def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
+def partial_exit_qty(qty: float, current_r: float, already_partial_qty: float) -> float:
+    """Return half the original position once at 4R, otherwise zero."""
+    if not all(math.isfinite(float(v)) for v in (qty, current_r, already_partial_qty)):
+        return 0.0
+    if qty <= 0 or already_partial_qty > 0 or current_r < PARTIAL_R:
+        return 0.0
+    return qty * 0.5
+
+
 def rolling_profile(candles: list[dict[str, Any]]) -> tuple[float, float, float] | None:
     """V1.7-compatible TPO profile: $50 rows and 70% VA."""
     if len(candles) != 16:
@@ -127,8 +136,9 @@ def evaluate_v02(conn, snapshot_ts: datetime, spot: float, current_chain: list[d
 
             # Canonical management: realize half the original quantity at +4R;
             # retain the other half for the +10R target or scheduled time exit.
-            if partial_qty <= 0 and mark_r_full >= PARTIAL_R:
-                partial_qty = qty * 0.5
+            piece_qty = partial_exit_qty(qty, mark_r_full, partial_qty)
+            if piece_qty > 0:
+                partial_qty = piece_qty
                 partial_exit_price = mark
                 partial_exit_ts = snapshot_ts
                 realized_r += (mark - entry) * partial_qty / RISK_USD
