@@ -155,3 +155,9 @@
 - Keep existing BTC immutable baseline and approved source-branch guards, XAUT isolation, and the canonical guarded Playbook v2.0 runner.
 - Make the browser dashboard Docker command bind to runtime `PORT`, defaulting to 8080.
 - Add offline tests for one-cycle success/failure and runtime Docker port configuration. No database, Neon schema, Supabase, Railway, thresholds, or real-capital behavior changed.
+
+## AIE Phase 1C — isolated offline outcome evaluator
+- Add a pure BTCUSD forward-outcome evaluator for 2/8/24 finalized 30-minute bars, anchored to the original report close and frozen report value area.
+- Measure forward return, maximum upside/downside excursion, and future close counts above/within/below frozen VAH/VAL; exact VAH/VAL closes classify as within.
+- Keep incomplete/invalid horizons pending for a one-hour grace period, then mark insufficient data; late-arriving data can resolve on retry.
+- Add offline unittest coverage and a pull-request-only CI test step. No scheduled workflow behavior, ledger persistence, schema, Neon data, Supabase, or production integration is changed.
