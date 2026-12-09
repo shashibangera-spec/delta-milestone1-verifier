@@ -1516,6 +1516,15 @@ def nifty_options_overview(_username: str = Depends(require_dashboard_auth)):
     except Exception as exc:
         raise HTTPException(status_code=503,detail=f"NIFTY options unavailable: {type(exc).__name__}") from exc
 
+def _expiry_dte_days(expiry_ts, snapshot_ts):
+    """Return fractional days to the exact UTC settlement instant; expired means None."""
+    expiry = _as_utc_datetime(expiry_ts)
+    snapshot = _as_utc_datetime(snapshot_ts)
+    if expiry is None or snapshot is None or expiry <= snapshot:
+        return None
+    return (expiry - snapshot).total_seconds() / 86400.0
+
+
 def _build_options_strike_context(rows, spot_price, snapshot_ts, baseline_rows=None, now=None):
     """Build read-only front-expiry options metrics from the existing chain snapshot."""
     import math
@@ -1890,7 +1899,8 @@ def load_options_oi_context():
     strike_context = _build_options_strike_context(
         current, current[0]["spot_price"], current[0]["snapshot_ts"], grouped["30m"]
     )
-    active_expiries = sorted({row["expiry_ts"] for row in current if row.get("expiry_ts") is not None})
+    active_expiries = sorted({row["expiry_ts"] for row in current
+                              if _expiry_dte_days(row.get("expiry_ts"), current[0]["snapshot_ts"]) is not None})
     expiry_metrics = []
     for expiry_rank, expiry_ts in enumerate(active_expiries[:2], start=1):
         expiry_rows = [row for row in current if row.get("expiry_ts") == expiry_ts]
@@ -1900,7 +1910,7 @@ def load_options_oi_context():
         expiry_metrics.append({"expiry_rank": expiry_rank, "expiry_ts": expiry_ts,
                                "expiry_date": expiry_rows[0].get("expiry_date") if expiry_rows else None,
                                "snapshot_ts": current[0]["snapshot_ts"],
-                               "dte_days": max(0.0, (expiry_ts - current[0]["snapshot_ts"]).total_seconds() / 86400.0),
+                               "dte_days": _expiry_dte_days(expiry_ts, current[0]["snapshot_ts"]),
                                **expiry_context})
     oi_change_context = _build_significant_strike_oi_changes(
         current, {"30m": grouped["30m"], "session_open": grouped["session_open"]}
@@ -1919,7 +1929,7 @@ def load_options_oi_context():
             "expiry_ts": next_expiry_ts,
             "expiry_date": next_expiry_rows[0].get("expiry_date") if next_expiry_rows else None,
             "snapshot_ts": current[0]["snapshot_ts"],
-            "dte_days": max(0.0, (next_expiry_ts - current[0]["snapshot_ts"]).total_seconds() / 86400.0),
+            "dte_days": _expiry_dte_days(next_expiry_ts, current[0]["snapshot_ts"]),
             **next_expiry_context,
         }
     return _json({"status": "READY", **model, "snapshot_times": timestamps,
@@ -2347,13 +2357,13 @@ function renderConfluence(market,overview,options){
  let next=expiries[1]||(market==='nifty'?options.next_expiry:null);
  const wallLines=(label,walls)=>'<div class="wall-line"><b>'+label+'</b> '+((walls||[]).length?(walls||[]).map((w,i)=>'#'+(i+1)+' '+n(w.strike_price)+' · ΔOI '+(w.change_in_oi_30m>0?'+':'')+n(w.change_in_oi_30m)+' · '+escHtml(w.status||'UNAVAILABLE')).join(' · '):'N/A')+'</div>';
  const skew=row=>{const value=row?(row.rr25??row.iv_skew):null;return value===null||value===undefined?'N/A':(Number(value)>0?'+':'')+n(value)+' vol pts';};
- const expiryLabel=(row,rank)=>{if(!row||!row.expiry_ts||!row.snapshot_ts)return 'Rank '+rank;const expiryMs=Date.parse(row.expiry_ts),snapshotMs=Date.parse(row.snapshot_ts);if(!Number.isFinite(expiryMs)||!Number.isFinite(snapshotMs))return 'Rank '+rank;const dte=Math.max(0,(expiryMs-snapshotMs)/86400000);const expiryText=new Date(expiryMs).toISOString().replace('T',' ').slice(0,16)+' UTC';return (rank===1?'Front':'Next')+' · '+dte.toFixed(2)+' DTE · expires '+expiryText;};
+ const expiryLabel=(row,rank)=>{if(market!=='btc'){const raw=row&&(row.expiry_date||row.expiry_ts);if(!raw)return 'Rank '+rank;const day=String(raw).slice(0,10),today=new Date().toISOString().slice(0,10);const days=Math.round((Date.parse(day+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000);return days===0?'0-DTE':days===1?'1-DTE':'Rank '+rank+' · '+days+'d';}if(!row||!row.expiry_ts||!row.snapshot_ts)return 'Rank '+rank;const expiryMs=Date.parse(row.expiry_ts),snapshotMs=Date.parse(row.snapshot_ts);if(!Number.isFinite(expiryMs)||!Number.isFinite(snapshotMs))return 'Rank '+rank;const dte=Math.max(0,(expiryMs-snapshotMs)/86400000);const expiryText=new Date(expiryMs).toISOString().replace('T',' ').slice(0,16)+' UTC';return (rank===1?'Front':'Next')+' · '+dte.toFixed(2)+' DTE · expires '+expiryText;};
  const maxPain=front?(front.max_pain??front.max_pain_price):null;
  const maxLabel=front?(front.max_pain_label||'Expiry Reference / OI-Derived Estimate'):'Expiry Reference / OI-Derived Estimate';
  put('options','<div class="primary">'+expiryLabel(front,1)+' 25Δ RR25: '+skew(front)+' · '+expiryLabel(next,2)+': '+skew(next)+'</div>'+
-  wallLines('Call OI walls · ATM ±18 (37-strike) · '+expiryLabel(front,1),front&&front.call_gex_walls)+
-  wallLines('Put OI walls · ATM ±18 (37-strike) · '+expiryLabel(front,1),front&&front.put_gex_walls)+
-  '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>Gamma-weighted OI concentration is unsigned (gamma × OI × spot²); it is not signed dealer GEX. Wall ΔOI is the recent change. HOLDING means OI did not fall; REDUCING means it fell.'+
+  wallLines((market==='btc'?'Call OI walls · ATM ±18 (37-strike)':'Call GEX walls')+' · '+expiryLabel(front,1),front&&front.call_gex_walls)+
+  wallLines((market==='btc'?'Put OI walls · ATM ±18 (37-strike)':'Put GEX walls')+' · '+expiryLabel(front,1),front&&front.put_gex_walls)+
+  '<div class="secondary">Max Pain '+n(maxPain)+' · '+escHtml(maxLabel)+'<br>'+(market==='btc'?'Gamma-weighted OI concentration is unsigned (gamma × OI × spot²); it is not signed dealer GEX. ':'Gamma × OI estimates option concentration. ')+'Wall ΔOI is the recent change. HOLDING means OI did not fall; REDUCING means it fell.'+
   (market==='nifty'?'<br>Synthetic forward '+n(front&&front.synthetic_forward)+' · '+escHtml(front&&front.greeks_method||'Black-76 unavailable')+' · matched pairs '+n(front&&front.synthetic_forward_pair_count):'')+'</div>',front?'AVAILABLE':'UNAVAILABLE',front?'cyan':'neutral');
 }
 function selectMarket(market){
