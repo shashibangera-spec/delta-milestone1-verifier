@@ -1936,6 +1936,7 @@ const context = {
   fetch: async () => ({ok:true,json:async()=>payload}),
   document: {getElementById: id => elements.get(id) || null},
   latestBtcOptions: null,
+  latestBtcOverview: null,
   renderResearchPreview: () => {},
   renderConfluence: () => {},
   expirySummaryHtml: (...args) => '<summary>'+String(args[0])+'</summary>',
