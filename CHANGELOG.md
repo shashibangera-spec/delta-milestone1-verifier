@@ -168,3 +168,5 @@
 - Add deterministic provenance payload construction around the unchanged Phase 1C evaluator, preserving the original report fingerprint and frozen value-area levels.
 - Add an isolated outcome persistence adapter with immutable RESOLVED rows and recoverable INSUFFICIENT_DATA transitions; exercise it only against disposable PostgreSQL in pull-request CI.
 - Add a pull-request-only test workflow with a disposable PostgreSQL service. No Neon connections or writes, migrations, scheduled observer behavior, Supabase operations, or Playbook v2.1 integration are introduced.
+
+- Pin Phase 1D source reads to the approved source endpoint allowlist and require the dedicated ledger reader's expected host, database, and role; support both psycopg tuple and mapping row factories.
