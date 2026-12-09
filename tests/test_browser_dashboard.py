@@ -1875,3 +1875,83 @@ def test_research_preview_expiry_labels_use_fractional_dte_from_snapshot_timesta
     assert result["expiries"][0]["expiry_label"] == "Front · 0.45 DTE"
     assert result["expiries"][1]["dte_days"] == pytest.approx(1.45)
     assert result["expiries"][1]["expiry_label"] == "Next · 1.45 DTE"
+
+
+
+def test_refresh_options_oi_executes_full_render_path_without_reference_errors():
+    """Execute the actual embedded refreshOptionsOi function with a representative API payload."""
+    import json
+    import re
+    import subprocess
+    from browser_dashboard.main import HTML
+
+    match = re.search(r"async function refreshOptionsOi\(\)\s*\{", HTML)
+    assert match, "refreshOptionsOi must remain present in the embedded dashboard script"
+    opening = HTML.find("{", match.start())
+    depth = 0
+    closing = None
+    for index in range(opening, len(HTML)):
+        if HTML[index] == "{":
+            depth += 1
+        elif HTML[index] == "}":
+            depth -= 1
+            if depth == 0:
+                closing = index + 1
+                break
+    assert closing is not None
+    function_source = HTML[match.start():closing]
+
+    payload = {
+        "status": "READY",
+        "snapshot_times": {"current": "2026-12-09T00:30:00Z", "30m": None, "1h": None, "session_open": None},
+        "expiries": [{"expiry_date": "2026-12-09", "pcr": {"call_oi_btc": 2, "put_oi_btc": 3, "put_call_ratio": 1.5}}],
+        "spot_price": 90000,
+        "strike_context": {
+            "max_pain": 89500, "local_pcr": 1.1, "call_gex_wall": 91000, "put_gex_wall": 88000,
+            "snapshot_quality": {
+                "freshness_seconds": 45, "completeness": "READY",
+                "call_strikes_received": 18, "call_strikes_expected": 18,
+                "put_strikes_received": 17, "put_strikes_expected": 18,
+            },
+        },
+        "expiry_metrics": [
+            {"expiry_rank": 1, "expiry_ts": "2026-12-09T12:00:00Z", "snapshot_ts": "2026-12-09T00:30:00Z", "iv_skew": -2.5},
+            {"expiry_rank": 2, "expiry_ts": "2026-12-10T12:00:00Z", "snapshot_ts": "2026-12-09T00:30:00Z", "iv_skew": 1.25},
+        ],
+        "next_expiry_skew": {"iv_skew": 1.25},
+        "strike_chart_svg": "<svg></svg>",
+        "strike_chart_paired_contracts": 35,
+        "strike_chart_baseline": "~30m",
+        "strike_chart_no_significant_change": False,
+    }
+    harness = r"""
+const payload = __PAYLOAD__;
+const elements = new Map();
+for (const id of [
+  'options-oi-status','btc-front-expiry-summary','btc-next-expiry-summary',
+  'options-oi-kpis','options-oi-strike-chart','options-oi-chart-subtitle','options-oi-quality'
+]) elements.set(id, {innerHTML:'',textContent:'',hidden:false});
+const context = {
+  fetch: async () => ({ok:true,json:async()=>payload}),
+  document: {getElementById: id => elements.get(id) || null},
+  latestBtcOptions: null,
+  renderResearchPreview: () => {},
+  renderConfluence: () => {},
+  expirySummaryHtml: (...args) => '<summary>'+String(args[0])+'</summary>',
+  observeOiChart: () => {},
+  fmt: value => value == null ? '—' : String(value),
+  setText: (id,value) => { const el=elements.get(id); if(el) el.textContent=value; },
+  Date, Number, Math, String, Object, Array, Promise, Error,
+};
+(async()=>{
+  const fn = new Function('return ('+__FUNCTION__+')')();
+  await fn.call(context);
+  const status=elements.get('options-oi-status').textContent;
+  if(status.includes('unavailable:')) throw new Error(status);
+  if(!elements.get('options-oi-quality').textContent.includes('Call strikes 18/18')) throw new Error('snapshot quality did not render');
+  if(!elements.get('options-oi-chart-subtitle').textContent.includes('paired contracts 35')) throw new Error('chart subtitle did not render');
+  if(!elements.get('options-oi-kpis').innerHTML.includes('25Δ IV Skew')) throw new Error('expiry KPI cards did not render');
+})().catch(error=>{process.stderr.write(error.stack||String(error));process.exit(1);});
+""".replace("__PAYLOAD__", json.dumps(payload)).replace("__FUNCTION__", json.dumps(function_source))
+    result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr or result.stdout
