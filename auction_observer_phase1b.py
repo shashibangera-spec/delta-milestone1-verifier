@@ -11,7 +11,7 @@ Environment:
 Optional production comparison:
   V17_PROD_TARGET_READONLY_DATABASE_URL
 Required ledger writer:
-  AIE_LEDGER_DATABASE_URL  (aie_report_writer on the dedicated branch; TLS verify-full)
+  AIE_LEDGER_DATABASE_URL  (aie_report_writer on the dedicated branch; TLS encryption required)
 Dashboard reader (configure on the FastAPI service only):
   AIE_LEDGER_READONLY_DATABASE_URL  (aie_dashboard_reader)
 
@@ -540,6 +540,37 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
     }
 
     with ledger_connection(os.environ["AIE_LEDGER_DATABASE_URL"]) as conn:
+        identity = conn.execute("""
+            SELECT
+                current_user,
+                session_user,
+                current_database(),
+                current_schema(),
+                current_setting('application_name') AS application_name,
+                has_schema_privilege(
+                    current_user,
+                    'auction_intelligence',
+                    'USAGE'
+                ) AS can_use_schema,
+                has_table_privilege(
+                    current_user,
+                    'auction_intelligence.reports',
+                    'INSERT'
+                ) AS can_insert_reports,
+                has_table_privilege(
+                    current_user,
+                    'auction_intelligence.disagreements',
+                    'INSERT'
+                ) AS can_insert_disagreements,
+                has_table_privilege(
+                    current_user,
+                    'auction_intelligence.disagreements',
+                    'SELECT'
+                ) AS can_select_disagreements
+        """).fetchone()
+
+        print(f"AIE_LEDGER_CONNECTION_DIAGNOSTIC: {identity}")
+
         with conn.transaction():
             inserted = conn.execute(
                 """
