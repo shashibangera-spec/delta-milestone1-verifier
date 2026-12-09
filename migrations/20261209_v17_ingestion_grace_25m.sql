@@ -136,5 +136,4 @@ BEGIN
   'unpaired_interval_count',v_unmatched,'is_valid',cardinality(v_reasons)=0,'reasons',to_jsonb(v_reasons),
   'interpretation','PRICE_AND_OI_INPUT_INTEGRITY_ONLY_NOT_A_DIRECTIONAL_SIGNAL','persisted',false);
 END;
-$function$
-
+$function$;
