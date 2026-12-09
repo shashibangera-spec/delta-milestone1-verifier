@@ -699,7 +699,7 @@ def test_significant_strike_oi_badges_use_30m_and_ignore_minor_changes():
             }
 
 
-def test_significant_strike_oi_badges_fall_back_to_session_open_when_30m_has_no_1_btc_move():
+def test_significant_strike_oi_retains_valid_30m_baseline_when_changes_are_below_threshold():
     from browser_dashboard.main import _build_significant_strike_oi_changes
 
     rows, _ = _sample_front_expiry_option_rows()
@@ -713,9 +713,11 @@ def test_significant_strike_oi_badges_fall_back_to_session_open_when_30m_has_no_
         rows, {"30m": baseline_30m, "session_open": baseline_session}
     )
 
-    assert result["baseline"] == "session_open"
-    assert len(result["changes"]) == 1
-    assert result["changes"][0]["change_btc"] == pytest.approx(20.0)
+    assert result["baseline"] == "~30m"
+    assert result["baseline_interval"] == "~30m"
+    assert result["paired_contract_count"] == len(rows)
+    assert result["changes"] == []
+    assert result["no_significant_change"] is True
 
 
 def test_open_interest_chart_places_only_significant_change_pills_at_bar_tips():
@@ -1430,7 +1432,9 @@ def test_btc_top_two_gex_walls_include_30m_oi_change_status():
     assert len(context["put_gex_walls"]) == 2
     assert all(row["status"] == "HOLDING" for row in context["call_gex_walls"])
     assert all(row["status"] == "HOLDING" for row in context["put_gex_walls"])
-    assert context["max_pain_label"] == "Expiry Reference / OI-Derived Estimate"
+    assert context["max_pain_label"] == "Local-window Max Pain (ATM ±18)"
+    assert context["window_scope"] == "ATM ±18 (37-strike)"
+    assert context["snapshot_quality"]["completeness"] == "READY"
 
 
 def test_all_market_tabs_have_four_bar_close_confluence_cards_and_v2_shadow_panel():
@@ -1499,8 +1503,11 @@ def test_btc_front_and_next_expiry_25_delta_skew_is_calculated_independently():
 def test_options_oi_strip_renders_front_and_next_expiry_skew_side_by_side():
     from browser_dashboard.main import HTML
 
-    assert "0-DTE · Front Expiry · 25Δ IV Skew" in HTML
-    assert "1-DTE · Next Expiry · 25Δ IV Skew" in HTML
+    assert "expiryMs-snapshotMs" in HTML
+    assert "expires '+expiryText" in HTML
+    assert "dte.toFixed(2)+' DTE" in HTML
+    assert "ATM ±18 (37-strike)" in HTML
+    assert "Gamma-weighted OI concentration" in HTML
     assert "expiryMetrics.find(row=>row.expiry_rank===1)" in HTML
     assert "expiryMetrics.find(row=>row.expiry_rank===2)" in HTML
     assert "formatExpirySkew(frontExpirySkew)" in HTML
@@ -1762,3 +1769,77 @@ def test_research_preview_ui_is_wired_to_all_three_existing_options_payloads():
     assert "RSOD_COVERAGE" in HTML
     assert "ITM Put (K > F)" in HTML
     assert "ITM Call (K < F)" in HTML
+
+
+def test_btc_expiry_dte_rolls_at_exact_12_utc_settlement_boundary():
+    from browser_dashboard.main import _expiry_dte_days, _build_options_strike_context
+
+    expiry = datetime(2026, 11, 29, 12, 0, tzinfo=timezone.utc)
+    before = datetime(2026, 11, 29, 11, 59, 59, tzinfo=timezone.utc)
+    after = datetime(2026, 11, 29, 12, 0, 1, tzinfo=timezone.utc)
+    assert _expiry_dte_days(expiry, before) == pytest.approx(1 / 86400)
+    assert _expiry_dte_days(expiry, after) is None
+
+    rows, _ = _sample_front_expiry_option_rows()
+    assert _build_options_strike_context(rows, 100000, before)["status"] == "READY"
+    assert _build_options_strike_context(rows, 100000, after)["status"] == "UNAVAILABLE"
+
+
+def test_btc_oi_eligibility_is_independent_of_missing_iv_and_greeks():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    for row in rows:
+        row["mark_iv"] = None
+        row["gamma"] = None
+        row["delta"] = None
+    context = _build_options_strike_context(
+        rows, 100000, snapshot, now=snapshot + timedelta(minutes=5)
+    )
+    assert context["status"] == "READY"
+    assert context["local_pcr"] == pytest.approx(75 / 70)
+    quality = context["snapshot_quality"]
+    assert quality["oi_valid_contracts"] == 6
+    assert quality["iv_valid_contracts"] == 0
+    assert quality["gamma_valid_contracts"] == 0
+    assert quality["greek_valid_contracts"] == 0
+    assert quality["freshness_seconds"] == pytest.approx(300)
+    assert quality["completeness"] == "READY"
+
+
+def test_btc_snapshot_quality_reports_partial_call_put_strike_coverage():
+    from browser_dashboard.main import _build_options_strike_context
+
+    rows, snapshot = _sample_front_expiry_option_rows()
+    calls_only = [row for row in rows if row["contract_type"] == "call_options"]
+    context = _build_options_strike_context(calls_only, 100000, snapshot)
+    quality = context["snapshot_quality"]
+    assert quality["call_strikes_received"] == 3
+    assert quality["call_strikes_expected"] == 3
+    assert quality["put_strikes_received"] == 0
+    assert quality["put_strikes_expected"] == 3
+    assert quality["completeness"] == "PARTIAL"
+
+
+def test_btc_30m_baseline_falls_back_only_when_no_contracts_can_be_paired():
+    from browser_dashboard.main import _build_significant_strike_oi_changes
+
+    rows, _ = _sample_front_expiry_option_rows()
+    session = [dict(row, oi_btc=row["oi_btc"] - 2) for row in rows]
+    result = _build_significant_strike_oi_changes(
+        rows, {"30m": [], "session_open": session}
+    )
+    assert result["baseline"] == "session_open"
+    assert result["paired_contract_count"] == len(rows)
+    assert result["no_significant_change"] is False
+    assert len(result["changes"]) == 6
+
+
+def test_btc_options_ui_exposes_local_window_scope_and_snapshot_quality():
+    from browser_dashboard.main import HTML
+
+    assert "Local-window Max Pain (ATM ±18)" in HTML
+    assert "Call OI Wall · ATM ±18" in HTML
+    assert "Put OI Wall · ATM ±18" in HTML
+    assert 'id="options-oi-quality"' in HTML
+    assert "Call strikes '+n(quality.call_strikes_received)+'/'+n(quality.call_strikes_expected)" in HTML
