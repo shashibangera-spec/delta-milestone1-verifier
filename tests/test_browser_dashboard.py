@@ -1925,6 +1925,7 @@ def test_refresh_options_oi_executes_full_render_path_without_reference_errors()
         "strike_chart_no_significant_change": False,
     }
     harness = r"""
+const vm = require('node:vm');
 const payload = __PAYLOAD__;
 const elements = new Map();
 for (const id of [
@@ -1944,8 +1945,7 @@ const context = {
   Date, Number, Math, String, Object, Array, Promise, Error,
 };
 (async()=>{
-  const fn = new Function('return ('+__FUNCTION__+')')();
-  await fn.call(context);
+  await vm.runInNewContext('('+__FUNCTION__+')()', context);
   const status=elements.get('options-oi-status').textContent;
   if(status.includes('unavailable:')) throw new Error(status);
   if(!elements.get('options-oi-quality').textContent.includes('Call strikes 18/18')) throw new Error('snapshot quality did not render');
