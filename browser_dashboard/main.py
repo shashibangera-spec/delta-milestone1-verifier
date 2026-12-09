@@ -2020,6 +2020,33 @@ def options_gamma_shadow_overview(_username: str = Depends(require_dashboard_aut
             "notice": "SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS"})
 
 
+@app.get("/api/options-gamma-shadow-v02")
+def options_gamma_shadow_v02_overview(_username: str = Depends(require_dashboard_auth)):
+    """Read-only V0.2 shadow ledger from the approved source Neon branch."""
+    try:
+        return _cached_json("options_gamma_shadow_v02", load_gamma_blast_v02_shadow_context)
+    except Exception as exc:
+        return JSONResponse({"status": "UNAVAILABLE",
+            "reason": f"Gamma Blast V0.2 ledger unavailable: {type(exc).__name__}",
+            "trade_count": 0, "recent": [],
+            "notice": "SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS"})
+
+
+def load_gamma_blast_v02_shadow_context():
+    """Expose V0.2 ledger rows without importing or invoking either evaluator."""
+    with _connect("SOURCE_DATABASE_URL", EXPECTED_SOURCE_HOST) as conn:
+        rows = conn.execute("""SELECT entry_ts AS timestamp, status, decision_reason,
+            strike_price AS strike, entry_price AS entry_premium, realized_r
+            FROM options_oi.gamma_blast_v2_shadow_trades
+            ORDER BY entry_ts DESC LIMIT 50""").fetchall()
+    return _json({
+        "status": "READY",
+        "trade_count": len(rows),
+        "recent": rows,
+        "notice": "V0.2 · SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS",
+    })
+
+
 @app.get("/", response_class=HTMLResponse)
 def index(_username: str = Depends(require_dashboard_auth)):
     return HTML
@@ -2298,6 +2325,18 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <article class="confluence-card"><h3>3 · Futures OI Flow</h3><div id="btc-confluence-oi">Waiting for aligned OI…</div></article>
   <article class="confluence-card"><h3>4 · Options Regime</h3><div id="btc-confluence-options">Waiting for expiry snapshots…</div></article>
  </div>
+</section>
+
+<section class="panel section" id="gamma-blast-v02-shadow-card">
+ <div class="ladder-heading"><div><h2>OPTIONS GAMMA BLAST · SHADOW V0.2</h2>
+ <div class="sub">BTCUSD · SOURCE BRANCH LEDGER · READ-ONLY · SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS</div></div><span class="pill">READ-ONLY</span></div>
+ <div class="options-kpis" id="gamma-blast-v02-kpis">
+  <div class="options-kpi"><small>V0.2 Evaluations</small><strong>—</strong></div>
+ </div>
+ <div class="sub" id="gamma-blast-v02-status">Loading V0.2 shadow ledger…</div>
+ <h3>RECENT V0.2 EVALUATIONS</h3>
+ <div class="scroll"><table><thead><tr><th>Timestamp (UTC)</th><th>Status</th><th>Decision Reason</th><th>Strike</th><th>Entry Premium</th><th>Realized R</th></tr></thead>
+ <tbody id="gamma-blast-v02-recent"><tr><td colspan="6">Loading V0.2 shadow ledger…</td></tr></tbody></table></div>
 </section>
 
 <details class="archive-drawer section" id="frozen-archive-drawer"><summary>FROZEN ARCHIVE PANELS · GAMMA BLAST & PLAYBOOK V1.4</summary>
@@ -2786,9 +2825,32 @@ async function refreshGammaBlast(){
   ).join('')||'<tr><td colspan="10">No shadow trades logged yet</td></tr>';
  }catch(e){status.textContent='Gamma Blast shadow ledger unavailable: '+e.message+' · SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS';}
 }
+async function refreshGammaBlastV02(){
+ const status=document.getElementById('gamma-blast-v02-status');
+ try{
+  const response=await fetch('/api/options-gamma-shadow-v02',{cache:'no-store'});
+  if(!response.ok) throw new Error('API '+response.status);
+  const data=await response.json();
+  const rows=data.recent||[];
+  const num=v=>v===null||v===undefined?'—':Number(v).toFixed(2);
+  document.getElementById('gamma-blast-v02-kpis').innerHTML=
+   '<div class="options-kpi"><small>V0.2 Evaluations</small><strong>'+Number(data.trade_count||0)+'</strong></div>';
+  document.getElementById('gamma-blast-v02-recent').innerHTML=rows.map(t=>
+   '<tr><td>'+fmtGammaEntryTime(t.timestamp)+'</td><td>'+escHtml(t.status||'—')+'</td>'+
+   '<td>'+escHtml(t.decision_reason||'—')+'</td><td>'+num(t.strike)+'</td>'+
+   '<td>'+num(t.entry_premium)+'</td><td>'+num(t.realized_r)+'R</td></tr>'
+  ).join('')||'<tr><td colspan="6">No V0.2 evaluations logged yet</td></tr>';
+  status.textContent=(data.notice||'V0.2 · SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS')+
+   ' · '+(data.status==='READY'?'Latest 50 rows by evaluation timestamp':'Ledger unavailable');
+ }catch(e){
+  status.textContent='Gamma Blast V0.2 unavailable: '+e.message+' · SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS';
+  document.getElementById('gamma-blast-v02-recent').innerHTML=
+   '<tr><td colspan="6">V0.2 ledger unavailable</td></tr>';
+ }
+}
 async function refresh(){
  const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);refreshOptionsOi();refreshGammaBlast();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
+ const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);refreshOptionsOi();refreshGammaBlast();refreshGammaBlastV02();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
  renderValueLadder('btc',d.value_ladder);
  setText('asof','UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19));
  const px=l.price||{};setText('price',fmt(px.close_value));
