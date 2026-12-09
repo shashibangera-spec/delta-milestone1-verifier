@@ -5,6 +5,10 @@
 Read-only observation and research services for BTC auction structure and the
 separately isolated NIFTY 50 SPOT auction/options context.
 
+## Dashboard hosting
+
+The FastAPI browser dashboard in `browser_dashboard/` is hosted on **Render** and auto-deploys from the repository's `main` branch. The former Railway dashboard service is legacy and stopped; it is not an active deployment target. Dashboard changes merged to `main` are deployed by Render. The dashboard reads Neon research data and shadow ledgers; it does not run collectors or write to the database.
+
 ## NIFTY 50 SPOT options context
 
 The NIFTY suite samples the nearest two NSE expiries and up to 21 ATM-centred
