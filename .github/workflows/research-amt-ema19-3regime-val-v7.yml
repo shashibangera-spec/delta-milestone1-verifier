@@ -22,8 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      V17_SOURCE_READONLY_DATABASE_URL: \${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
-      V17_PROD_TARGET_READONLY_DATABASE_URL: \${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
+      V17_SOURCE_READONLY_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+      V17_PROD_TARGET_READONLY_DATABASE_URL: ${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
       PYTHONUNBUFFERED: '1'
       BACKTEST_OUTPUT_DIR: backtest-output
     steps:
@@ -67,7 +67,7 @@ jobs:
       - name: Upload V7 report and trade ledgers
         uses: actions/upload-artifact@v4
         with:
-          name: btcusd-ema19-v7-preentry-fee-gate-\${{ github.run_id }}
+          name: btcusd-ema19-v7-preentry-fee-gate-${{ github.run_id }}
           path: backtest-output/
           if-no-files-found: error
           retention-days: 30
