@@ -40,7 +40,7 @@ RESOLUTION = "30m"
 TIMESTAMP_CONVENTION = "OPEN"
 OI_UNITS = "BTC"
 CANDLE_INTERVAL = timedelta(minutes=30)
-POST_CLOSE_INGESTION_GRACE = timedelta(minutes=10)
+POST_CLOSE_INGESTION_GRACE = timedelta(minutes=25)
 IST = ZoneInfo("Asia/Kolkata")
 ALLOWED_HOSTS = BRANCH_HOSTS.get(BRANCH_ID, set())
 
