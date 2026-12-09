@@ -44,7 +44,9 @@ class V7FeeGateTests(unittest.TestCase):
             r=simulate(bars,profiles,emas,atrs,1.5,None)
         self.assertEqual(r["diagnostics"]["accepted_entries"],1)
         self.assertEqual(r["diagnostics"]["fee_choked_candidates"],0)
-        self.assertEqual(r["open_trade_at_end"]["entry"],100.)
+        self.assertEqual(len(r["trades"]),1)
+        self.assertEqual(r["trades"][0]["entry"],100.)
+        self.assertEqual(r["trades"][0]["exit_reason"],"TARGET")
 
     def test_metrics_empty_and_nonempty(self):
         self.assertEqual(stats([])["total_trades"],0)
