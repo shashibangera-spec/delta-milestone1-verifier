@@ -1506,6 +1506,8 @@ def test_options_oi_strip_renders_front_and_next_expiry_skew_side_by_side():
     assert "expiryMs-snapshotMs" in HTML
     assert "expires '+expiryText" in HTML
     assert "dte.toFixed(2)+' DTE" in HTML
+    assert "const btcExpiryLabel=(row,rank)=>" in HTML
+    assert "kpiValue(btcExpiryLabel(frontExpirySkew,1)" in HTML
     assert "ATM ±18 (37-strike)" in HTML
     assert "Gamma-weighted OI concentration" in HTML
     assert "expiryMetrics.find(row=>row.expiry_rank===1)" in HTML
