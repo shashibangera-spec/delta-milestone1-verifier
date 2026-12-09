@@ -43,9 +43,9 @@ def simulate(bars,profiles,emas,atrs,target_r):
         br_reg,br_slope=regime(i,bars,emas,atrs,THRESHOLD) # regime candle t-1
         if comp_reg=="YELLOW": diagnostics["yellow_compression_bars"]+=1
         side=None
-        if comp_reg=="YELLOW" and compression["close"]<=levels["VAH"] and breakout["close"]>levels["VAH"] and br_reg=="GREEN" and br_slope>=THRESHOLD:
+        if comp_reg=="YELLOW" and abs(comp_slope)<THRESHOLD and compression["close"]<=levels["VAH"] and breakout["close"]>levels["VAH"] and br_reg=="GREEN" and br_slope>=THRESHOLD:
             side="LONG"
-        elif comp_reg=="YELLOW" and compression["close"]>=levels["VAL"] and breakout["close"]<levels["VAL"] and br_reg=="RED" and br_slope<=-THRESHOLD:
+        elif comp_reg=="YELLOW" and abs(comp_slope)<THRESHOLD and compression["close"]>=levels["VAL"] and breakout["close"]<levels["VAL"] and br_reg=="RED" and br_slope<=-THRESHOLD:
             side="SHORT"
         if not side: continue
         diagnostics["candidate_signals"]+=1;diagnostics["long_signals" if side=="LONG" else "short_signals"]+=1
