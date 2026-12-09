@@ -125,15 +125,14 @@ def test_cutoff_must_equal_exact_session_end():
     with pytest.raises(ValueError, match="must equal"):
         validate_envelope(payload, datetime(2026, 11, 24, 0, 0, tzinfo=timezone.utc))
 
-def test_closed_48_candle_envelope_accepts_post_close_ingestion_within_grace():
+def test_closed_48_candle_envelope_accepts_16_minute_post_close_ingestion():
     payload = _payload()
     cutoff = datetime(2026, 11, 23, 0, 0, tzinfo=timezone.utc)
-    # Last candle is 23:30–00:00 UTC: its OPEN timestamp is 23:30,
-    # and its close is exactly the session cutoff. REST retrieval follows close.
+    # The final 23:30–00:00 UTC candle is retrieved at 00:16:36.924 UTC.
+    # Keep the original retrieval timestamp; it is within the 25-minute grace.
+    retrieved_at = cutoff + timedelta(minutes=16, seconds=36, milliseconds=924)
     for records in (payload["price_records"], payload["oi_records"]):
-        records[-1]["ingested_at"] = (
-            cutoff + timedelta(seconds=38, milliseconds=497)
-        ).isoformat()
+        records[-1]["ingested_at"] = retrieved_at.isoformat()
     session_date, validated_cutoff, price, oi, _, _ = validate_envelope(
         payload, datetime(2026, 11, 24, 0, 0, tzinfo=timezone.utc)
     )
@@ -147,11 +146,12 @@ def test_closed_48_candle_envelope_accepts_post_close_ingestion_within_grace():
     ) == cutoff
 
 
-def test_post_close_ingestion_after_ten_minute_grace_is_rejected():
+@pytest.mark.parametrize("series_key", ["price_records", "oi_records"])
+def test_post_close_ingestion_after_25_minute_grace_is_rejected(series_key):
     payload = _payload()
     cutoff = datetime(2026, 11, 23, 0, 0, tzinfo=timezone.utc)
-    payload["price_records"][-1]["ingested_at"] = (
-        cutoff + timedelta(minutes=10, milliseconds=1)
+    payload[series_key][-1]["ingested_at"] = (
+        cutoff + timedelta(minutes=25, milliseconds=1)
     ).isoformat()
     with pytest.raises(ValueError, match="post-close grace window"):
         validate_envelope(payload, datetime(2026, 11, 24, 0, 0, tzinfo=timezone.utc))
