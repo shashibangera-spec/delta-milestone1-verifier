@@ -96,6 +96,7 @@ def _ipv4_secure_dsn(dsn: str, application_name: str) -> str:
     return make_conninfo(
         dsn,
         sslmode="verify-full",
+        sslrootcert="system",
         hostaddr=ipv4,
         connect_timeout=10,
         application_name=application_name,
