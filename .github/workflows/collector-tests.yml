@@ -22,15 +22,13 @@ on:
       - "Dockerfile"
       - ".github/workflows/collector-tests.yml"
   push:
-    branches: [audit/btc-options-existing-logic]
+    branches: [fix/immutable-neon-historical-baseline]
     paths:
-      - ".github/workflows/collector-tests.yml"
-      - "browser_dashboard/**"
-      - "options_oi_tracker.py"
       - "continuous_collector.py"
       - "oi_metrics.py"
       - "tests/**"
       - "requirements.txt"
+      - ".github/workflows/collector-tests.yml"
 
 permissions:
   contents: read
