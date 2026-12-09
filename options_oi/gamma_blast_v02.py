@@ -117,20 +117,40 @@ def evaluate_v02(conn, snapshot_ts: datetime, spot: float, current_chain: list[d
             mark = None
         if mark is not None:
             entry, qty = float(trade["entry_price"]), float(trade["qty"])
-            current_r = (mark - entry) * qty / RISK_USD
-            peak = max(float(trade["peak_r"] or 0), current_r)
+            remaining = float(trade["remaining_qty"] if trade.get("remaining_qty") is not None else qty)
+            partial_qty = float(trade.get("partial_qty") or 0)
+            realized_r = float(trade.get("realized_r") or 0)
+            mark_r_full = (mark - entry) * qty / RISK_USD
             status, exit_reason = "OPEN", None
-            if current_r >= FINAL_R:
-                status, exit_reason = "CLOSED", "TARGET_10R"
-            elif snapshot_ts >= datetime.combine(trade["expiry_date"], datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=11, minutes=32):
-                status, exit_reason = "CLOSED", "PRE_SETTLEMENT_11_32_UTC"
+            partial_exit_price = trade.get("partial_exit_price")
+            partial_exit_ts = trade.get("partial_exit_ts")
+
+            # Canonical management: realize half the original quantity at +4R;
+            # retain the other half for the +10R target or scheduled time exit.
+            if partial_qty <= 0 and mark_r_full >= PARTIAL_R:
+                partial_qty = qty * 0.5
+                partial_exit_price = mark
+                partial_exit_ts = snapshot_ts
+                realized_r += (mark - entry) * partial_qty / RISK_USD
+                remaining = max(0.0, qty - partial_qty)
+
+            total_mark_r = realized_r + (mark - entry) * remaining / RISK_USD
+            peak = max(float(trade["peak_r"] or 0), total_mark_r)
+            forced_ts = datetime.combine(trade["expiry_date"], datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=11, minutes=32)
+            if mark_r_full >= FINAL_R or snapshot_ts >= forced_ts:
+                status, exit_reason = "CLOSED", "TARGET_10R" if mark_r_full >= FINAL_R else "PRE_SETTLEMENT_11_32_UTC"
+                realized_r += (mark - entry) * remaining / RISK_USD
+                remaining = 0.0
+                total_mark_r = realized_r
             conn.execute("""UPDATE options_oi.gamma_blast_v2_shadow_trades
                 SET last_mark_price=%s,last_mark_ts=%s,current_r=%s,peak_r=%s,status=%s,
+                    remaining_qty=%s,partial_qty=%s,partial_exit_price=%s,partial_exit_ts=%s,realized_r=%s,
                     exit_ts=CASE WHEN %s='CLOSED' THEN %s ELSE exit_ts END,
                     exit_price=CASE WHEN %s='CLOSED' THEN %s ELSE exit_price END,
                     exit_reason=CASE WHEN %s='CLOSED' THEN %s ELSE exit_reason END,updated_at=now()
                 WHERE id=%s AND status='OPEN'""",
-                (mark, snapshot_ts, current_r, peak, status, status, snapshot_ts,
+                (mark, snapshot_ts, total_mark_r, peak, status, remaining, partial_qty,
+                 partial_exit_price, partial_exit_ts, realized_r, status, snapshot_ts,
                  status, mark, status, exit_reason, trade["id"]))
         conn.commit()
         return {"action": "MARKED", "trade_id": str(trade["id"])}
