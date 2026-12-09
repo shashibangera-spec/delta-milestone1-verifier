@@ -15,7 +15,7 @@ class V7FeeGateTests(unittest.TestCase):
         return bars,profiles,[99.,100.,101.,102.],[10.]*4
 
     def test_gate_thresholds_and_reference_fee(self):
-        self.assertEqual([2.5*9.44,3.0*9.44,4.0*9.44],[23.6,28.32,37.76])
+        self.assertEqual([round(2.5*9.44,2),round(3.0*9.44,2),round(4.0*9.44,2)],[23.60,28.32,37.76])
 
     def test_position_size_and_expected_target_gross_boundary(self):
         self.assertAlmostEqual(position_size(50000.),.2)
