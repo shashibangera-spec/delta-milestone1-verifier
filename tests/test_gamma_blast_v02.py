@@ -50,3 +50,21 @@ def test_v02_source_enforces_snapshot_asof_lock_and_separate_ledger():
     assert "snapshot_ts <= %s" in source
     assert "gamma_blast_v2_shadow_trades" in source
     assert "0.001" not in source
+
+
+def test_v02_partial_exit_closes_half_original_qty_at_4r_once():
+    from options_oi.gamma_blast_v02 import partial_exit_qty
+
+    assert partial_exit_qty(2.0, 3.99, 0.0) == 0.0
+    assert partial_exit_qty(2.0, 4.0, 0.0) == 1.0
+    assert partial_exit_qty(2.0, 10.0, 1.0) == 0.0
+    assert partial_exit_qty(2.0, 4.0, 0.5) == 0.0
+
+
+def test_v02_open_trade_evaluator_persists_partial_exit_and_realized_r():
+    from pathlib import Path
+    source = (Path(__file__).parents[1] / "options_oi/gamma_blast_v02.py").read_text()
+    assert "partial_exit_qty(qty, mark_r_full, partial_qty)" in source
+    assert "remaining = max(0.0, qty - partial_qty)" in source
+    assert "partial_exit_price=%s,partial_exit_ts=%s,realized_r=%s" in source
+    assert "PARTIAL_R = 4.0" in source
