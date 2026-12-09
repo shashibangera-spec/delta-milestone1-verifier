@@ -2705,13 +2705,17 @@ async function refreshOptionsOi(){
    kpiValue('Put OI Wall · ATM ±18',usd(strikeContext.put_gex_wall))+
    kpiValue(btcExpiryLabel(frontExpirySkew,1)+' · 25Δ IV Skew',formatExpirySkew(frontExpirySkew))+
    kpiValue(btcExpiryLabel(nextExpirySkew,2)+' · 25Δ IV Skew',formatExpirySkew(nextExpirySkew));
-  document.getElementById('options-oi-strike-chart').innerHTML=data.strike_chart_svg||
+  // Keep the SVG heading and its adjacent footer pinned to the same API count.
+  const pairedContracts=n(data.strike_chart_paired_contracts);
+  const strikeChartSvg=data.strike_chart_svg||
    '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
+  document.getElementById('options-oi-strike-chart').innerHTML=
+   strikeChartSvg.replace(/· PAIRED \d+/, '· PAIRED '+pairedContracts);
   observeOiChart(document.getElementById('options-oi-strike-chart'));
   const chartBaseline=data.strike_chart_baseline||'session_open';
   setText('options-oi-chart-subtitle',
    'Front expiry · Call OI (green) / Put OI (red) · ATM ±18 (37-strike) · Badges show |Δ OI| ≥1.0 BTC vs '+
-   (chartBaseline==='~30m'?'~30m baseline':'session_open fallback')+' · paired contracts '+n(data.strike_chart_paired_contracts)+' · '+(data.strike_chart_no_significant_change?'no significant change':'significant changes shown')+' · Dashed yellow line = snapshot CMP');
+   (chartBaseline==='~30m'?'~30m baseline':'session_open fallback')+' · paired contracts '+pairedContracts+' · '+(data.strike_chart_no_significant_change?'no significant change':'significant changes shown')+' · Dashed yellow line = snapshot CMP');
   const quality=strikeContext.snapshot_quality||{};
   const freshness=quality.freshness_seconds===undefined?'N/A':(quality.freshness_seconds<60?Math.round(quality.freshness_seconds)+'s':Math.round(quality.freshness_seconds/60)+'m');
   setText('options-oi-quality','Gamma-weighted OI concentration (unsigned; gamma × OI × spot²) · Snapshot '+(quality.completeness||'PARTIAL')+' · freshness '+freshness+' · Call strikes '+n(quality.call_strikes_received)+'/'+n(quality.call_strikes_expected)+' · Put strikes '+n(quality.put_strikes_received)+'/'+n(quality.put_strikes_expected)+' · expected = observed window strike set');

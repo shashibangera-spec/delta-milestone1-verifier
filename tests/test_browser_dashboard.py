@@ -1919,7 +1919,7 @@ def test_refresh_options_oi_executes_full_render_path_without_reference_errors()
             {"expiry_rank": 2, "expiry_ts": "2026-12-10T12:00:00Z", "snapshot_ts": "2026-12-09T00:30:00Z", "iv_skew": 1.25},
         ],
         "next_expiry_skew": {"iv_skew": 1.25},
-        "strike_chart_svg": "<svg></svg>",
+        "strike_chart_svg": "<svg><text>· PAIRED 73 · NO SIGNIFICANT CHANGE</text></svg>",
         "strike_chart_paired_contracts": 35,
         "strike_chart_baseline": "~30m",
         "strike_chart_no_significant_change": False,
@@ -1952,6 +1952,9 @@ const context = {
   if(status.includes('unavailable:')) throw new Error(status);
   if(!elements.get('options-oi-quality').textContent.includes('Call strikes 18/18')) throw new Error('snapshot quality did not render');
   if(!elements.get('options-oi-chart-subtitle').textContent.includes('paired contracts 35')) throw new Error('chart subtitle did not render');
+  const renderedChart=elements.get('options-oi-strike-chart').innerHTML;
+  if(!renderedChart.includes('· PAIRED 35')) throw new Error('SVG paired count was not normalized to API count');
+  if(renderedChart.includes('· PAIRED 73')) throw new Error('stale SVG paired count remained visible');
   if(!elements.get('options-oi-kpis').innerHTML.includes('25Δ IV Skew')) throw new Error('expiry KPI cards did not render');
 })().catch(error=>{process.stderr.write(error.stack||String(error));process.exit(1);});
 """.replace("__PAYLOAD__", json.dumps(payload)).replace("__FUNCTION__", json.dumps(function_source))
