@@ -110,7 +110,14 @@ class AIEPhase1DAdapterTests(unittest.TestCase):
         read_source_window(source, ANCHOR, ANCHOR + timedelta(days=1))
         self.assertEqual(source.calls[0][0], "SET TRANSACTION READ ONLY")
         ledger = FakeConnection()
-        read_report_horizon_candidates(ledger)
+        ledger.info = SimpleNamespace(
+            host="aie-ledger.example.invalid", dbname="amt_research",
+            user="aie_dashboard_reader",
+        )
+        read_report_horizon_candidates(
+            ledger, expected_host="aie-ledger.example.invalid",
+            expected_role="aie_dashboard_reader",
+        )
         self.assertEqual(ledger.calls[0][0], "SET TRANSACTION READ ONLY")
 
 

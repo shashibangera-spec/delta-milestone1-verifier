@@ -15,6 +15,7 @@ from typing import Any, Iterable, Mapping
 from outcome_evaluator import BAR_INTERVAL, DEFAULT_GRACE_BARS, DEFAULT_HORIZONS, OUTCOME_NAME, evaluate_horizon
 
 SOURCE_BRANCH_ID = "br-lingering-grass-ao07mgrx"
+LEDGER_BRANCH_ID = "br-dark-forest-aol90jwa"
 SOURCE_ALLOWED_HOSTS = frozenset({
     "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech",
     "ep-sparkling-queen-aoqgp0mw-pooler.c-2.ap-southeast-1.aws.neon.tech",
@@ -171,8 +172,13 @@ def read_source_window(conn: Any, anchor_close: datetime, as_of: datetime) -> li
     return [dict(row) for row in rows]
 
 
-def read_report_horizon_candidates(conn: Any) -> list[dict[str, Any]]:
-    """Read BTCUSD reports with missing or unresolved 2/8/24-bar outcomes."""
+def read_report_horizon_candidates(
+    conn: Any, *, expected_host: str, expected_role: str
+) -> list[dict[str, Any]]:
+    """Read candidates only from the caller-pinned dedicated AIE ledger endpoint."""
+    if not expected_host or not expected_role:
+        raise ValueError("LEDGER_ENDPOINT_AND_READONLY_ROLE_REQUIRED")
+    _assert_connection_identity(conn, allowed_hosts={expected_host}, expected_role=expected_role)
     conn.execute("SET TRANSACTION READ ONLY")
     return [dict(row) for row in conn.execute(REPORT_CANDIDATES_SQL).fetchall()]
 
