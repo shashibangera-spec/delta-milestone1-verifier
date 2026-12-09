@@ -23,11 +23,11 @@ class RulesV6(unittest.TestCase):
    ts,opened,d=simulate(self.bars(),profiles,[1]*4,[10]*4,1.5)
   self.assertEqual(d["long_signals"],1);self.assertEqual(d["short_signals"],0)
   self.assertEqual(opened["entry"],112.);self.assertEqual(opened["side"],"LONG")
-  self.assertEqual(opened["stop"],103.);self.assertEqual(opened["target"],125.5)
+  self.assertEqual(opened["stop"],min(self.bars()[1]["low"],110.)-0.5*10.);self.assertEqual(opened["target"],125.5)
   self.assertEqual(opened["profile_date"],"2026-01-01")
  def test_breakout_short_formula(self):
-  b=self.bars();b[0]["close"]=92.;b[1]["close"]=89.;b[1]["high"]=91.;b[2]["open"]=88.;b[2]["low"]=85.;b[2]["high"]=89.
-  emas=[91.,90.,89.,88.] # breakout close 89 is below EMA19 90; compression close 92 is above VAL
+  b=self.bars();b[0]["close"]=92.;b[1]["close"]=88.;b[1]["high"]=91.;b[2]["open"]=88.;b[2]["low"]=85.;b[2]["high"]=89.
+  emas=[91.,90.,89.,88.] # t-2 compression close 92 >= VAL; t-1 breakout close 88 < EMA19 90 and normSlope is RED <= -0.12
   profiles={b[2]["time"].date()-__import__("datetime").timedelta(days=1):{"VAL":90.,"POC":100.,"VAH":110.}}
   def fake_regime(i,*args,**kwargs):
    return ("YELLOW",-.01) if i==1 else ("RED",-.15)
