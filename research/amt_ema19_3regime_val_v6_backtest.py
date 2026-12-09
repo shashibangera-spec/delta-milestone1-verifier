@@ -1,6 +1,6 @@
 """V6 BTCUSD coiled-spring balance breakout historical backtest; read-only Neon source."""
 import json, math, os
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from research.amt_ema19_3regime_val_backtest import (
     fetch_data, normalize, indicators, regime, stats, position_size,
@@ -66,6 +66,8 @@ def simulate(bars,profiles,emas,atrs,target_r):
 
 def main():
     raw,profile_rows=fetch_data();bars,profiles=normalize(raw,profile_rows)
+    # Apples-to-apples window: exact same 200 complete profiles used by V1–V5.
+    profiles={d:p for d,p in profiles.items() if date(2026,5,21)<=d<=date(2026,12,7)}
     if len(bars)<9686: raise RuntimeError(f"Expected >=9,686 30m bars; found {len(bars)}")
     if len(profiles)!=200: raise RuntimeError(f"Expected 200 complete true V1.7 BTCUSD profiles; found {len(profiles)}")
     gaps=sum(y["time"]-x["time"]!=timedelta(minutes=30) for x,y in zip(bars,bars[1:]))
