@@ -41,11 +41,11 @@ class ChainedCycleTests(unittest.TestCase):
                 valid,
             )
         wrong_host = "postgresql://aie_dashboard_reader:secret@ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech/amt_research"
-        with unittest.mock.patch.dict(os.environ, {"TEST_AIE_DSN": wrong_host}):
+        with patch.dict(os.environ, {"TEST_AIE_DSN": wrong_host}):
             with self.assertRaisesRegex(RuntimeError, "HOST_NOT_ALLOWLISTED"):
                 _required_dsn("TEST_AIE_DSN", "aie_dashboard_reader", AIE_LEDGER_ALLOWED_HOSTS)
         wrong_role = "postgresql://postgres:secret@ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech/amt_research"
-        with unittest.mock.patch.dict(os.environ, {"TEST_AIE_DSN": wrong_role}):
+        with patch.dict(os.environ, {"TEST_AIE_DSN": wrong_role}):
             with self.assertRaisesRegex(RuntimeError, "ROLE_MISMATCH"):
                 _required_dsn("TEST_AIE_DSN", "aie_dashboard_reader", AIE_LEDGER_ALLOWED_HOSTS)
 
