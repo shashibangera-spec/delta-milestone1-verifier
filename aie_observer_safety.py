@@ -163,3 +163,7 @@ def stable_candle_fingerprint_rows(rows):
             if key not in {"retrieved_at", "price_retrieved_at", "oi_retrieved_at"}
         })
     return stable
+
+
+def auction_ready_for_state(sequence: dict, price_ohlc_quality: str) -> bool:
+    return bool(sequence.get("sequence_complete")) and price_ohlc_quality == "PASS"
