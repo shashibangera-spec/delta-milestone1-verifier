@@ -196,3 +196,11 @@
 - Add a manual-only AIE migration target with a split pending/active EXPIRED constraint, frozen-plan/terminal-state BEFORE UPDATE guard, append-only event BEFORE UPDATE OR DELETE guard, and request idempotency table.
 - Add U001–U050 offline tests and I001–I035 disposable PostgreSQL tests; run existing AIE observer, Phase 1D, and dashboard regression suites in pull-request CI.
 - CI does not connect to Neon or apply migrations. No live AIE/source/production Neon branch, secret, Supabase object, Draft PR #110, or deployment is changed. Phase D remains separately gated.
+
+
+## AIE Shadow Trade Manager integration PR
+
+- Connect approved Mentor reviews to durable idempotent shadow-trade admission, with a retry path when review persistence succeeds but admission fails.
+- Add BTCUSD shadow-trade dashboard panel with lifecycle counts, frozen entry-plan controls, system/human entry flows, manual close, and event history.
+- Add identity-validated standalone worker CLI and optional final step in the scheduled single-cycle workflow; the step skips when the dedicated AIE writer secret is absent.
+- Add a manual AIE request-cache endpoint constraint migration for `/admit`; CI validates it on disposable PostgreSQL only. No live schema change or deployment is performed by this PR.
