@@ -8,7 +8,7 @@ and the separately isolated NIFTY 50 SPOT auction/options context.
 ## Current platform topology (authoritative)
 
 - **₹0/month target:** GitHub Actions + Neon + Render free service; no paid LLM API and no additional always-on service. Free-tier availability/limits are provider-controlled, so this is a design target rather than a guarantee.
-- **GitHub Actions:** runs the bounded single-cycle source collector and the chained Auction Intelligence observer/Phase 1D evaluation. The existing Playbook shadow workflow remains separate. Offline CI tests do not dispatch production collection or apply migrations.
+- **GitHub Actions:** runs the bounded single-cycle source collector and the chained Auction Intelligence observer/Phase 1D evaluation. An external cron/scheduler triggers the collection workflow through `workflow_dispatch`. The existing Playbook shadow workflow remains separate. Offline CI tests do not dispatch production collection or apply migrations.
 - **Neon:** the only active database platform. Source branch `br-lingering-grass-ao07mgrx` owns raw BTCUSD/XAUTUSD 30m candles, research profiles, and all `options_oi.*`; production branch `br-snowy-water-aog0ilqw` owns BTCUSD-only V1.7 persisted profiles, BTCUSD/XAUTUSD Playbook shadow state/trades, and NIFTY 50 SPOT data; AIE branch `br-dark-forest-aol90jwa` owns AIE reports/outcomes/disagreements.
 - **Render:** hosts only the read-only FastAPI dashboard at https://market-amt-dashboard.onrender.com, auto-deployed from `main` using `browser_dashboard/Dockerfile`. Render does not run the collector.
 - **Backup:** daily Neon-only GitHub Actions artifacts, retained for 30 days. This is not permanent archival.
