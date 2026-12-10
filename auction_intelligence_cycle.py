@@ -56,11 +56,10 @@ def evaluate_pending_outcomes(now_utc=None) -> dict:
 
     read_host = urlparse(ledger_read_dsn).hostname
     write_host = urlparse(ledger_write_dsn).hostname
-    if read_host.removesuffix("-pooler") != write_host.removesuffix("-pooler"):
+    if read_host.replace("-pooler.", ".") != write_host.replace("-pooler.", "."):
         raise RuntimeError("AIE_LEDGER_READ_WRITE_ENDPOINT_MISMATCH")
 
-    with psycopg.connect(source_dsn, sslmode="require", connect_timeout=20) as source_conn:
-        with psycopg.connect(ledger_read_dsn, sslmode="require", connect_timeout=20) as ledger_reader:
+    with psycopg.connect(ledger_read_dsn, sslmode="require", connect_timeout=20) as ledger_reader:
             candidates = read_report_horizon_candidates(
                 ledger_reader, expected_host=read_host,
                 expected_role=AIE_LEDGER_READONLY_ROLE,
@@ -79,9 +78,11 @@ def evaluate_pending_outcomes(now_utc=None) -> dict:
                     "input_fingerprint": seed["input_fingerprint"],
                     "evidence": seed["evidence"],
                 }
-                future = read_source_window(
-                    source_conn, seed["candle_close"], now
-                )
+                # Each call starts its own READ ONLY transaction.
+                with psycopg.connect(source_dsn, sslmode="require", connect_timeout=20) as report_source:
+                    future = read_source_window(
+                        report_source, seed["candle_close"], now
+                    )
                 for candidate in (row for row in candidates if row["report_id"] == report_id):
                     record = build_outcome_record(
                         report, future,
@@ -97,7 +98,7 @@ def evaluate_pending_outcomes(now_utc=None) -> dict:
         info = writer.info
         if info.dbname != "amt_research" or info.user != AIE_LEDGER_WRITER_ROLE:
             raise RuntimeError("AIE_LEDGER_WRITER_CONNECTION_IDENTITY_MISMATCH")
-        if info.host.removesuffix("-pooler") != read_host.removesuffix("-pooler"):
+        if info.host.replace("-pooler.", ".") != read_host.replace("-pooler.", "."):
             raise RuntimeError("AIE_LEDGER_WRITER_CONNECTION_HOST_MISMATCH")
         persisted = persist_outcomes(writer, records)
 
