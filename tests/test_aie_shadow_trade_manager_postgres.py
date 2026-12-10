@@ -347,7 +347,15 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
              "client":("test",12345)},
             receive,
         )
-        response=asyncio.run(route.endpoint(request,username="ci-reviewer"))
+        from unittest.mock import patch
+        captured=[]
+        with patch("aie_shadow_trade_api._log_admission_failure",
+                   side_effect=lambda stage,exc: captured.append((stage,exc))):
+            response=asyncio.run(route.endpoint(request,username="ci-reviewer"))
+        if response.status_code != 200:
+            detail=(f"{captured[0][0]}:{type(captured[0][1]).__name__}:"
+                    f"{captured[0][1]}" if captured else response.body.decode())
+            self.fail("SELECT-only admission failed: "+detail)
         self.assertEqual(response.status_code,200,response.body.decode())
         payload=json.loads(response.body)
         self.assertEqual(payload["status"],"APPROVED_NEEDS_ENTRY_PLAN")
