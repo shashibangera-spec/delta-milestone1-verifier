@@ -169,6 +169,40 @@ def _connect_aie_human_review_writer():
         raise
 
 
+def _connect_aie_shadow_trade_writer():
+    """Open only the dedicated AIE shadow-trade writer; never source/production."""
+    url=os.environ.get("AIE_SHADOW_TRADE_DATABASE_URL","")
+    parsed=urlparse(url)
+    accepted={EXPECTED_AIE_HOST,EXPECTED_AIE_HOST.replace("-pooler.c-",".c-")}
+    if parsed.scheme not in ("postgres","postgresql") or parsed.hostname not in accepted:
+        raise RuntimeError("AIE_SHADOW_TRADE_DATABASE_URL must use the dedicated AIE ledger branch host")
+    if parsed.path.lstrip("/")!="amt_research" or parsed.username!="aie_shadow_trade_login":
+        raise RuntimeError("AIE_SHADOW_TRADE_DATABASE_URL database or role mismatch")
+    results=socket.getaddrinfo(parsed.hostname,parsed.port or 5432,socket.AF_INET,socket.SOCK_STREAM)
+    if not results:
+        raise RuntimeError("AIE Neon endpoint did not resolve to IPv4")
+    conn=psycopg.connect(url,hostaddr=results[0][4][0],sslmode="require",row_factory=dict_row)
+    try:
+        identity=conn.execute("SELECT current_database() db,current_user usr,session_user su").fetchone()
+        readonly=conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"]
+        if (identity["db"],identity["usr"],identity["su"])!=("amt_research","aie_shadow_trade_login","aie_shadow_trade_login"):
+            raise RuntimeError("AIE_SHADOW_TRADE_WRITER_IDENTITY_MISMATCH")
+        if str(readonly).lower() not in ("off","false","0"):
+            raise RuntimeError("AIE_SHADOW_TRADE_WRITER_READ_ONLY")
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+
+from aie_shadow_trade_api import build_shadow_trade_router
+app.include_router(build_shadow_trade_router(
+    connect_writer=_connect_aie_shadow_trade_writer,
+    auth_dependency=require_dashboard_auth,
+    csrf_validator=_validate_aie_csrf,
+))
+
+
 def _json(value):
     if isinstance(value, Decimal):
         return float(value)
