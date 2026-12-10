@@ -50,18 +50,19 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         self.conn.execute("INSERT INTO auction_intelligence.human_reviews(review_id,scenario_card_id,reviewer,decision,reviewed_at) VALUES(%s,%s,'tester','APPROVE_TRACK_SHADOW',now())",(review,card))
         plan=None if entry_mode is None else {"direction":"LONG","entry_mode":entry_mode,"invalidation_price":"95","target_price":"110"}
         frozen=None if entry_mode is None else datetime.now(timezone.utc)
+        risk_present = entry_mode is not None and expiry_reason != "PENDING_ENTRY_4_ELIGIBLE_BARS"
         self.conn.execute("""INSERT INTO auction_intelligence.shadow_trades
           (trade_id,scenario_card_id,review_id,episode_key,symbol,direction,state,entry_mode,
            entry_plan,invalidation_price,target_price,risk_distance,reward_distance,risk_reward,
            plan_frozen_at,approved_at,next_eligible_bar_open,entry_price,entry_at,
            expiry_reason,pending_bars_elapsed,active_bars_elapsed)
           VALUES(%s,%s,%s,%s,'BTCUSD','LONG',%s,%s,%s::jsonb,95,110,
-           CASE WHEN %s IS NULL THEN NULL ELSE 5 END,
-           CASE WHEN %s IS NULL THEN NULL ELSE 10 END,
-           CASE WHEN %s IS NULL THEN NULL ELSE 2 END,%s,now(),now(),%s,%s,%s,%s,%s)""",
+           CASE WHEN %s THEN 5 ELSE NULL END,
+           CASE WHEN %s THEN 10 ELSE NULL END,
+           CASE WHEN %s THEN 2 ELSE NULL END,%s,now(),now(),%s,%s,%s,%s,%s)""",
           (trade,card,review,episode,state,entry_mode,
            __import__("json").dumps(plan) if plan else None,
-           entry_mode,entry_mode,entry_mode,frozen,entry_price,entry_at,expiry_reason,pending_bars,active_bars))
+           risk_present,risk_present,risk_present,frozen,entry_price,entry_at,expiry_reason,pending_bars,active_bars))
         return trade
 
     def test_I001_migration_creates_trade_registry(self):
