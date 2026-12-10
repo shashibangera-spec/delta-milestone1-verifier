@@ -24,20 +24,36 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         conn.execute("""CREATE TABLE auction_intelligence.human_reviews(
           review_id UUID PRIMARY KEY, scenario_card_id UUID NOT NULL REFERENCES auction_intelligence.scenario_cards,
           reviewer TEXT NOT NULL, decision TEXT NOT NULL, reviewed_at TIMESTAMPTZ NOT NULL)""")
+        conn.execute("""CREATE TABLE auction_intelligence.reports(
+          report_id BIGINT PRIMARY KEY, symbol TEXT NOT NULL, candle_open TIMESTAMPTZ NOT NULL,
+          evidence JSONB NOT NULL DEFAULT '{}'::jsonb)""")
         migration=Path("migrations/20261211_aie_shadow_trade_manager.sql").read_text()
         conn.execute(migration)
+        conn.execute(Path("migrations/20261211_aie_shadow_trade_admission_idempotency.sql").read_text())
+        conn.execute("DROP ROLE IF EXISTS aie_shadow_trade_select_only")
+        conn.execute("CREATE ROLE aie_shadow_trade_select_only NOLOGIN")
+        conn.execute("GRANT USAGE ON SCHEMA auction_intelligence TO aie_shadow_trade_select_only")
+        conn.execute("""GRANT SELECT ON auction_intelligence.human_reviews,
+          auction_intelligence.scenario_cards,auction_intelligence.reports
+          TO aie_shadow_trade_select_only""")
+        conn.execute("""GRANT SELECT,INSERT,UPDATE ON auction_intelligence.shadow_trades,
+          auction_intelligence.shadow_trade_requests TO aie_shadow_trade_select_only""")
+        conn.execute("GRANT INSERT ON auction_intelligence.shadow_trade_events TO aie_shadow_trade_select_only")
+        conn.execute("""GRANT USAGE,SELECT ON SEQUENCE auction_intelligence.shadow_trade_events_event_id_seq
+          TO aie_shadow_trade_select_only""")
         conn.close()
 
     @classmethod
     def tearDownClass(cls):
         conn=cls.psycopg.connect(cls.dsn,autocommit=True)
         conn.execute("DROP SCHEMA IF EXISTS auction_intelligence CASCADE")
+        conn.execute("DROP ROLE IF EXISTS aie_shadow_trade_select_only")
         conn.close()
 
     def setUp(self):
         from psycopg.rows import dict_row
         self.conn=self.psycopg.connect(self.dsn,row_factory=dict_row,autocommit=True)
-        self.conn.execute("TRUNCATE auction_intelligence.shadow_trade_requests,auction_intelligence.shadow_trade_events,auction_intelligence.shadow_trades,auction_intelligence.human_reviews,auction_intelligence.scenario_cards CASCADE")
+        self.conn.execute("TRUNCATE auction_intelligence.shadow_trade_requests,auction_intelligence.shadow_trade_events,auction_intelligence.shadow_trades,auction_intelligence.human_reviews,auction_intelligence.scenario_cards,auction_intelligence.reports CASCADE")
 
     def tearDown(self):
         self.conn.close()
@@ -263,6 +279,85 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
             "SELECT endpoint FROM auction_intelligence.shadow_trade_requests WHERE endpoint='/admit' AND idempotency_key='admit-key'"
         ).fetchone()
         self.assertEqual(row["endpoint"],"/admit")
+
+
+    def test_I037_admission_succeeds_with_select_only_historical_review_grants(self):
+        import asyncio
+        import json
+        from fastapi import FastAPI
+        from starlette.requests import Request
+        from aie_shadow_trade_api import build_shadow_trade_router
+
+        card=uuid.uuid4()
+        review=uuid.uuid4()
+        report=uuid.uuid4().int % (2**63-1)
+        episode=stable_hash("select-only-admission-episode")
+        self.conn.execute(
+            """INSERT INTO auction_intelligence.reports(report_id,symbol,candle_open,evidence)
+               VALUES(%s,'BTCUSD',%s,%s::jsonb)""",
+            (report,datetime(2026,12,11,tzinfo=timezone.utc),
+             json.dumps({"auction":{"current":{"location_episode":{"bar_count":3}}}})),
+        )
+        self.conn.execute(
+            """INSERT INTO auction_intelligence.scenario_cards
+               (scenario_card_id,report_id,scenario_key,card_payload,episode_key)
+               VALUES(%s,%s,'EDGE_FADE',%s::jsonb,%s)""",
+            (card,report,json.dumps({"direction":"LONG"}),episode),
+        )
+        self.conn.execute(
+            """INSERT INTO auction_intelligence.human_reviews
+               (review_id,scenario_card_id,reviewer,decision,reviewed_at)
+               VALUES(%s,%s,'tester','APPROVE_TRACK_SHADOW',%s)""",
+            (review,card,datetime(2026,12,11,tzinfo=timezone.utc)),
+        )
+
+        privilege=self.conn.execute(
+            """SELECT has_table_privilege('aie_shadow_trade_select_only',
+                   'auction_intelligence.human_reviews','UPDATE') AS review_update,
+                      has_table_privilege('aie_shadow_trade_select_only',
+                   'auction_intelligence.scenario_cards','UPDATE') AS card_update,
+                      has_table_privilege('aie_shadow_trade_select_only',
+                   'auction_intelligence.reports','UPDATE') AS report_update"""
+        ).fetchone()
+        self.assertFalse(privilege["review_update"])
+        self.assertFalse(privilege["card_update"])
+        self.assertFalse(privilege["report_update"])
+
+        def connect_writer():
+            connection=self.psycopg.connect(self.dsn,row_factory=self.dict_row)
+            connection.execute("SET ROLE aie_shadow_trade_select_only")
+            return connection
+
+        router=build_shadow_trade_router(
+            connect_writer=connect_writer,
+            connect_reader=lambda: self.psycopg.connect(self.dsn,row_factory=self.dict_row),
+            auth_dependency=lambda: "ci-reviewer",
+            csrf_validator=lambda request,username: None,
+        )
+        route=next(r for r in router.routes
+                   if r.path=="/api/auction-intelligence/shadow-trades/admit")
+        body=json.dumps({"review_id":str(review)}).encode()
+        async def receive():
+            return {"type":"http.request","body":body,"more_body":False}
+        request=Request(
+            {"type":"http","method":"POST",
+             "path":"/api/auction-intelligence/shadow-trades/admit",
+             "headers":[(b"idempotency-key",b"select-only-admission-test")],
+             "query_string":b"","scheme":"http","server":("test",80),
+             "client":("test",12345)},
+            receive,
+        )
+        response=asyncio.run(route.endpoint(request,username="ci-reviewer"))
+        self.assertEqual(response.status_code,200,response.body.decode())
+        payload=json.loads(response.body)
+        self.assertEqual(payload["status"],"APPROVED_NEEDS_ENTRY_PLAN")
+        self.assertEqual(payload["review_id"],str(review))
+        persisted=self.conn.execute(
+            "SELECT review_id,state FROM auction_intelligence.shadow_trades WHERE review_id=%s",
+            (review,),
+        ).fetchone()
+        self.assertEqual(str(persisted["review_id"]),str(review))
+        self.assertEqual(persisted["state"],"APPROVED_NEEDS_ENTRY_PLAN")
 
 
 if __name__=="__main__":
