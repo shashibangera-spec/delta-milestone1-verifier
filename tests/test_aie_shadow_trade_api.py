@@ -1,7 +1,7 @@
 import unittest
 from fastapi import FastAPI
 
-from aie_shadow_trade_api import build_shadow_trade_router
+from aie_shadow_trade_api import (build_shadow_trade_router, AIEShadowTradeConnectionError, _log_admission_failure)
 
 
 class AIEShadowTradeAPIRouteContractTests(unittest.TestCase):
@@ -65,6 +65,32 @@ class AIEShadowTradeAPIRouteContractTests(unittest.TestCase):
         self.assertIn('endpoint="/admit"',source)
         self.assertIn('request.headers.get("Idempotency-Key", "")',source)
         self.assertIn('execute_persistent_idempotency(',source)
+
+
+class AIEShadowTradeSafeDiagnosticsTests(unittest.TestCase):
+    def test_api08_logs_stage_and_exception_class_without_exception_message(self):
+        secret_like_text = "postgresql://reviewer:do-not-log@private-host/amt_research"
+        stages = ("URL_VALIDATION", "DNS_IPV4", "TLS_OR_AUTH",
+                  "IDENTITY_CHECK", "SQL_EXECUTION")
+        for stage in stages:
+            with self.subTest(stage=stage):
+                error = AIEShadowTradeConnectionError(stage, ValueError(secret_like_text))
+                with self.assertLogs("aie_shadow_trade_api", level="ERROR") as captured:
+                    _log_admission_failure(error.stage, error)
+                output = "\\n".join(captured.output)
+                self.assertIn("stage=" + stage, output)
+                self.assertIn("exception_class=ValueError", output)
+                self.assertNotIn(secret_like_text, output)
+                self.assertNotIn("do-not-log", output)
+
+    def test_api09_generic_sql_failure_logs_only_exception_class(self):
+        secret_like_text = "password=must-not-appear"
+        with self.assertLogs("aie_shadow_trade_api", level="ERROR") as captured:
+            _log_admission_failure("SQL_EXECUTION", RuntimeError(secret_like_text))
+        output = "\\n".join(captured.output)
+        self.assertIn("stage=SQL_EXECUTION", output)
+        self.assertIn("exception_class=RuntimeError", output)
+        self.assertNotIn(secret_like_text, output)
 
 
 if __name__=="__main__":
