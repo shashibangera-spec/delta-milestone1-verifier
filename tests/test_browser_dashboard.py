@@ -2030,7 +2030,7 @@ def test_aie_dashboard_reader_rejects_production_branch_host(monkeypatch):
         _validated_aie_database_url()
 
 
-def test_aie_reader_resolves_ipv4_and_connects_with_verified_hostname(monkeypatch):
+def test_aie_reader_resolves_ipv4_and_uses_existing_neon_tls_policy(monkeypatch):
     import socket
     from browser_dashboard import main as dashboard
 
@@ -2083,7 +2083,7 @@ def test_aie_reader_resolves_ipv4_and_connects_with_verified_hostname(monkeypatc
     ]
     assert connect_calls["url"] == url
     assert connect_calls["kwargs"]["hostaddr"] == "192.0.2.42"
-    assert connect_calls["kwargs"]["sslmode"] == "verify-full"
-    assert connect_calls["kwargs"]["sslrootcert"] == "system"
+    assert connect_calls["kwargs"]["sslmode"] == "require"
+    assert "sslrootcert" not in connect_calls["kwargs"]
     assert connect_calls["kwargs"]["row_factory"] is dashboard.dict_row
     assert "SET TRANSACTION READ ONLY" in connect_calls["queries"]
