@@ -396,6 +396,7 @@ def build_narrative(session: dict, data_quality: dict, provisional: list[dict]) 
         or data_quality.get("invalid_volume_rows", 0)
         or data_quality.get("duplicate_candle_timestamps", 0)
         or not data_quality.get("auction_sequence", {}).get("sequence_complete", True)
+        or data_quality.get("auction_sequence", {}).get("price_ohlc_quality", "PASS") != "PASS"
     ):
         parts.append(
             "Data-quality warning: OI alignment, OHLC validity, or candle continuity requires review."
