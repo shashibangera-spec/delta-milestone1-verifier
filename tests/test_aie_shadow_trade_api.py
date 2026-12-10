@@ -34,6 +34,7 @@ class AIEShadowTradeAPIRouteContractTests(unittest.TestCase):
         found={(r.path,tuple(sorted(r.methods or []))) for r in self.router.routes}
         expected={
           ("/api/auction-intelligence/shadow-trades",("GET",)),
+          ("/api/auction-intelligence/shadow-trades/pending-reviews",("GET",)),
           ("/api/auction-intelligence/shadow-trades/{trade_id}",("GET",)),
           ("/api/auction-intelligence/shadow-trades/{trade_id}/events",("GET",))}
         self.assertTrue(expected.issubset(found))
