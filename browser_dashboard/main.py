@@ -3124,28 +3124,44 @@ async function refreshAuctionIntelligence(){
     '</dl><div class="scenario-provenance"><b>Timestamped Evidence Provenance</b>'+provenance+'</div>'+
     '<div class="scenario-provenance">'+escHtml(item.qualification||'Conditional research only.')+'</div>'+reviewControls+'</article>';
   }).join('')||'<div class="mentor-scenario-card">No scenario payload recorded.</div>';
-  document.querySelectorAll('.scenario-review-button').forEach(button=>{
-   button.addEventListener('click',async()=>{
-    const cardId=button.dataset.reviewCard,decision=button.dataset.reviewDecision;
-    if(!cardId||button.disabled)return;
-    const controls=button.closest('.scenario-review-controls');
-    const message=controls.querySelector('.scenario-review-message');
-    controls.querySelectorAll('button').forEach(b=>b.disabled=true);
-    message.textContent='Submitting authenticated review…';
-    const idempotencyKey=crypto.randomUUID();
-    try{
-     const response=await fetch('/api/auction-intelligence/scenarios/'+encodeURIComponent(cardId)+'/review',{
-      method:'POST',headers:{'Content-Type':'application/json','X-AIE-CSRF-Token':window.AIE_CSRF_TOKEN,'Idempotency-Key':idempotencyKey},
-      body:JSON.stringify({decision:decision,idempotency_key:idempotencyKey})
-     });
-     const result=await response.json();
-     if(!response.ok)throw new Error(result.detail||'Review request failed');
-     message.textContent='Recorded '+result.decision+' by '+result.reviewer+' · '+stamp(result.reviewed_at)+' · '+(result.duplicate?'idempotent replay':'saved');
-    }catch(error){
-     message.textContent='Review not recorded: '+error.message;
-     controls.querySelectorAll('button').forEach(b=>b.disabled=false);
-    }
-   });
+  // Delegate from the stable document root so clicks survive repeated innerHTML
+  // refreshes of the scenario cards. Buttons themselves are recreated every poll.
+  document.addEventListener('click',async event=>{
+   const button=event.target&&event.target.closest?event.target.closest('.scenario-review-button'):null;
+   if(!button||button.disabled)return;
+   const cardId=button.dataset.reviewCard,decision=button.dataset.reviewDecision;
+   if(!cardId||!['APPROVE_TRACK_SHADOW','REJECT'].includes(decision))return;
+   event.preventDefault();
+   const controls=button.closest('.scenario-review-controls');
+   if(!controls)return;
+   const message=controls.querySelector('.scenario-review-message');
+   const buttons=Array.from(controls.querySelectorAll('button'));
+   const labels=buttons.map(b=>b.textContent);
+   buttons.forEach(b=>b.disabled=true);
+   button.textContent='Saving...';
+   message.textContent='Submitting authenticated review…';
+   const csrfToken=window.AIE_CSRF_TOKEN;
+   const idempotencyKey=(window.crypto&&typeof window.crypto.randomUUID==='function')
+    ?window.crypto.randomUUID()
+    :'aie-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
+   try{
+    if(!csrfToken)throw new Error('CSRF token unavailable; reload the dashboard and retry.');
+    const response=await fetch('/api/auction-intelligence/scenarios/'+encodeURIComponent(cardId)+'/review',{
+     method:'POST',
+     headers:{'Content-Type':'application/json','X-AIE-CSRF-Token':csrfToken,'Idempotency-Key':idempotencyKey},
+     credentials:'same-origin',
+     body:JSON.stringify({decision:decision,idempotency_key:idempotencyKey})
+    });
+    let result={};
+    try{result=await response.json();}catch(_parseError){}
+    if(!response.ok)throw new Error(result.detail||('Review request failed (HTTP '+response.status+')'));
+    message.textContent='Recorded '+result.decision+' by '+result.reviewer+' · '+stamp(result.reviewed_at)+' · '+(result.duplicate?'idempotent replay':'saved');
+    button.textContent=decision==='REJECT'?'Rejected':'Saved';
+   }catch(error){
+    message.textContent='Review not recorded: '+(error&&error.message?error.message:String(error));
+    buttons.forEach((b,i)=>{b.disabled=false;b.textContent=labels[i];});
+    if(typeof window.alert==='function')window.alert(message.textContent);
+   }
   });
   document.getElementById('aie-evidence').textContent=
    'Live staleness · '+live.status+' ('+liveAge+') · Stored-at-generation freshness · '+(dq.freshness||'UNKNOWN')+
