@@ -3183,6 +3183,16 @@ async function refreshAuctionIntelligence(){
   // Delegate from the stable document root so clicks survive repeated innerHTML
   // refreshes of the scenario cards. Buttons themselves are recreated every poll.
   document.addEventListener('click',async event=>{
+   const retry=event.target&&event.target.closest?event.target.closest('.scenario-admit-retry'):null;
+   if(retry&&!retry.disabled){
+    event.preventDefault();retry.disabled=true;const controls=retry.closest('.scenario-review-controls');
+    const message=controls&&controls.querySelector('.scenario-review-message');
+    try{const admitted=await shadowTradePost('/api/auction-intelligence/shadow-trades/admit',{review_id:retry.dataset.reviewId},retry.dataset.idempotencyKey);
+     if(message)message.textContent='Review recorded · trade admitted '+admitted.status+' · '+admitted.trade_id;
+     retry.textContent='Admitted';await refreshShadowTradeManager();
+    }catch(error){if(message)message.textContent='Review recorded — trade admission pending · '+error.message;retry.disabled=false;retry.textContent='Retry admission';}
+    return;
+   }
    const button=event.target&&event.target.closest?event.target.closest('.scenario-review-button'):null;
    if(!button||button.disabled)return;
    const cardId=button.dataset.reviewCard,decision=button.dataset.reviewDecision;
@@ -3211,8 +3221,22 @@ async function refreshAuctionIntelligence(){
     let result={};
     try{result=await response.json();}catch(_parseError){}
     if(!response.ok)throw new Error(result.detail||('Review request failed (HTTP '+response.status+')'));
-    message.textContent='Recorded '+result.decision+' by '+result.reviewer+' · '+stamp(result.reviewed_at)+' · '+(result.duplicate?'idempotent replay':'saved');
-    button.textContent=decision==='REJECT'?'Rejected':'Saved';
+    if(decision==='APPROVE_TRACK_SHADOW'){
+     const admissionKey=shadowTradeRequestKey();
+     try{
+      const admitted=await shadowTradePost('/api/auction-intelligence/shadow-trades/admit',{review_id:result.review_id},admissionKey);
+      message.textContent='Review recorded · trade admitted '+admitted.status+' · '+admitted.trade_id;
+      button.textContent='Approved · Tracking';await refreshShadowTradeManager();
+     }catch(admissionError){
+      message.textContent='Review recorded — trade admission pending · '+admissionError.message;
+      const retry=document.createElement('button');retry.type='button';retry.className='scenario-review-button scenario-admit-retry';
+      retry.textContent='Retry admission';retry.dataset.reviewId=result.review_id;retry.dataset.idempotencyKey=admissionKey;
+      controls.appendChild(retry);button.textContent='Review saved';
+     }
+    }else{
+     message.textContent='Recorded '+result.decision+' by '+result.reviewer+' · '+stamp(result.reviewed_at)+' · '+(result.duplicate?'idempotent replay':'saved');
+     button.textContent='Rejected';
+    }
    }catch(error){
     message.textContent='Review not recorded: '+(error&&error.message?error.message:String(error));
     buttons.forEach((b,i)=>{b.disabled=false;b.textContent=labels[i];});
