@@ -23,7 +23,7 @@ class LiveFreshnessTests(unittest.TestCase):
         close = now - timedelta(minutes=45, seconds=1)
         result = _aie_live_freshness(close, now)
         self.assertEqual(result["status"], "STALE")
-        self.assertEqual(result["age_minutes"], 45.0)
+        self.assertEqual(result["age_minutes"], 45.02)
 
     def test_future_close_and_missing_close_are_not_current(self):
         now = datetime(2026, 12, 10, 10, 0, tzinfo=timezone.utc)
