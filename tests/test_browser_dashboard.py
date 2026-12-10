@@ -1935,7 +1935,9 @@ def test_refresh_options_oi_executes_full_render_path_without_reference_errors()
                 closing = index + 1
                 break
     assert closing is not None
-    function_source = HTML[match.start():closing]
+    helper_start = HTML.index("function compactBtcOiStrikeChart(")
+    helper_end = HTML.index("\\nasync function refreshOptionsOi()", helper_start)
+    function_source = HTML[helper_start:helper_end] + "\\n" + HTML[match.start():closing]
 
     payload = {
         "status": "READY",
