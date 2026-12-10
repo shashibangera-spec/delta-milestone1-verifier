@@ -1,6 +1,20 @@
 # Neon database layout — Delta BTC research
 
-> **Current operating boundary:** $0 real capital; shadow-only/no order routing. Supabase is 100% untouched. Do not connect, query, migrate, or write to Supabase. Draft PR #110 must remain open and unmerged. Any legacy Supabase migration/backup text below is historical reference only, not authorization to execute it.
+> **Current operating boundary:** ₹0/month target; $0 real capital; shadow-only/no order routing. Neon is the only active database platform. Supabase is 100% untouched: do not connect, query, migrate, back up, or write to it. Draft PR #110 must remain open and unmerged. Any Supabase references below are historical context only and are not authorization to execute them.
+
+## Current branch ownership (authoritative)
+
+Neon project: `amt_research` (`old-surf-34279165`).
+
+| Branch | Authoritative data | Rules |
+|---|---|---|
+| `br-lingering-grass-ao07mgrx` — source | Raw paired BTCUSD/XAUTUSD 30m PRICE/OI in `research.delta_candles`; research profiles in `research.amt_auction_daily`; all BTC/XAUT/NIFTY options snapshots and Gamma Blast shadow objects in `options_oi.*`; NIFTY collection telemetry | Always query this branch for raw BTCUSD/XAUTUSD candles and every `options_oi.*` table. |
+| `br-snowy-water-aog0ilqw` — production | `amt_engine.daily_profiles` for BTCUSD only; Playbook shadow state/trades/events for BTCUSD and XAUTUSD; NIFTY 50 SPOT data | Do not assume a persisted V1.7 XAUTUSD profile exists here. |
+| `br-dark-forest-aol90jwa` — AIE ledger | `auction_intelligence` reports, outcomes, and disagreements/evaluation records | Ledger only. Inherited objects from the fork point do not make this branch an alternate market-data source. |
+
+The dashboard is hosted on Render and reads Neon using read-only access. GitHub Actions orchestrates bounded collection and AIE jobs. Production migrations are manual and separate from CI. The Neon-only artifact backup is retained for 30 days in GitHub Actions; it is not a permanent archive. No fourth Neon branch or separate database is part of the active architecture.
+
+---
 
 ## Existing immutable research objects
 The existing `research.delta_candles`, `research.delta_candles_provisional`,
@@ -117,7 +131,10 @@ Apply migrations/20261205_nifty_collection_telemetry.sql manually to amt_researc
 
 Synthetic Greeks use Black-76 with an indicative zero-carry parity forward F = K + CE_LTP - PE_LTP, requiring at least three matched CE/PE strikes and rejecting parity estimates more than 5% from spot. The median forward, MAD, matched-pair count, discount factor 1.0, time-to-expiry, signed delta, positive gamma and method label are stored per row. This is a synthetic estimate, not a quoted NSE futures forward. NIFTY 25Δ RR is interpolated only when both call and put delta sets bracket 0.25.
 
-## Supabase rolling backup
+## Historical only — retired Neon-to-Supabase backup design (DO NOT EXECUTE)
+
+This section documents an abandoned design and is retained solely for historical context. The workflow is not active. Do not create/use `SUPABASE_DB_URL`, connect to Supabase, apply the referenced migration, or perform any Supabase operation. Supabase remains 100% untouched. The current backup is a Neon-only GitHub Actions artifact workflow with 30-day retention; it does not write to a database destination.
+
 
 Apply migrations/20261205_supabase_neon_backup.sql to the btc-live-db Supabase project. It creates a private neon_backup schema with records and backup_runs only; no public V1.0 table is modified. The daily 00:15 UTC workflow reads the last 48 hours from the collector and Playbook branches using branch-pinned amt_dashboard_ro URLs, then upserts full source-row JSON into the private schema using source branch/table and primary-key identity. It removes mirror rows older than 48 hours after a successful copy, keeping the backup bounded. Required GitHub secret: SUPABASE_DB_URL (direct Postgres connection to the postgres database of project kjbspazuvqrflysgihor).
 
