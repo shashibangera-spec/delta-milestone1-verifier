@@ -2,8 +2,6 @@ name: Scheduled single-cycle source collector
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "16,46 * * * *"
 
 permissions:
   contents: read
@@ -91,3 +89,11 @@ jobs:
 
       - name: Run one bounded collection cycle
         run: python continuous_collector.py --once
+
+      - name: Run Auction Intelligence observer and Phase 1D outcomes
+        env:
+          V17_SOURCE_READONLY_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+          V17_PROD_TARGET_READONLY_DATABASE_URL: ${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
+          AIE_LEDGER_READONLY_DATABASE_URL: ${{ secrets.AIE_LEDGER_READONLY_DATABASE_URL }}
+          AIE_LEDGER_DATABASE_URL: ${{ secrets.AIE_LEDGER_DATABASE_URL }}
+        run: python auction_intelligence_cycle.py
