@@ -374,7 +374,7 @@ def load_auction_intelligence_latest():
         try:
             with conn.transaction():
                 scenario_card_records = conn.execute("""
-                    SELECT sc.scenario_card_id,sc.scenario_key,hr.decision,hr.reviewer,hr.reviewed_at
+                    SELECT sc.scenario_card_id,sc.scenario_key,hr.review_id,hr.decision,hr.reviewer,hr.reviewed_at
                     FROM auction_intelligence.scenario_cards sc
                     LEFT JOIN auction_intelligence.human_reviews hr USING(scenario_card_id)
                     WHERE sc.report_id=%s ORDER BY sc.scenario_key
@@ -3169,9 +3169,12 @@ async function refreshAuctionIntelligence(){
    const active=['CONDITIONAL','ACTIVE_DEFAULT'].includes(item.status);
    const cardId=review.scenario_card_id||'';
    const reviewed=review.decision?('Reviewed '+review.decision+' by '+review.reviewer+' · '+stamp(review.reviewed_at)):'';
+   const persistedAdmissionRetry=review.decision==='APPROVE_TRACK_SHADOW'&&review.review_id?
+    '<button type="button" class="scenario-review-button scenario-admit-retry" data-review-id="'+escHtml(review.review_id)+'" data-idempotency-key="'+shadowTradeRequestKey()+'">Retry / confirm shadow admission</button>':'';
    const reviewControls='<div class="scenario-review-controls">'+
     '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="APPROVE_TRACK_SHADOW" '+(!cardId||!active||review.decision?'disabled':'')+'>Approve / Track in Shadow</button>'+
     '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="REJECT" '+(!cardId||!active||review.decision?'disabled':'')+'>Reject</button>'+
+    persistedAdmissionRetry+
     '<span class="scenario-review-message">'+escHtml(reviewed||(!cardId?'Waiting for approved AIE migration/card persistence.':(!active?'Review controls apply to active conditional/default cards.':'No human review recorded.')) )+'</span></div>';
    return '<article class="mentor-scenario-card"><h4>'+escHtml(item.title||item.id)+'</h4>'+
     '<div class="scenario-status">'+escHtml(item.status||'UNAVAILABLE')+' · '+escHtml(item.direction||'UNRESOLVED')+'</div><dl>'+
