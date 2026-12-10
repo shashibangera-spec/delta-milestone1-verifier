@@ -2657,7 +2657,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <footer>Research-only. No order routing, alerts, or execution. Developing values show persisted candle-by-candle V1.7 snapshots; live price and causal state use the latest available completed source candles. Refreshes every 60 seconds while this browser tab is visible.</footer>
 </div><!-- /btc-view -->
 </main>
-<script>\nwindow.AIE_CSRF_TOKEN=__AIE_CSRF_TOKEN__;
+<script>window.AIE_CSRF_TOKEN=__AIE_CSRF_TOKEN__;
 let activeMarket='btc';
 let latestBtcOverview=null,latestBtcOptions=null;
 let latestXautOverview=null,latestXautOptions=null;

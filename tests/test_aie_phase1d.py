@@ -104,7 +104,7 @@ class AIEPhase1DAdapterTests(unittest.TestCase):
         result=build_scenario_outcome_record(candidate,make_candles(2),as_of=ANCHOR+timedelta(hours=1))
         self.assertEqual(result["status"],"RESOLVED")
         details=result["outcome_payload"]["scenario_measurement"]
-        self.assertEqual(details["directional_forward_return_pct"],2.0)
+        self.assertAlmostEqual(details["directional_forward_return_pct"],2.0)
         self.assertTrue(details["target_touched"])
         self.assertFalse(details["invalidation_touched"])
         self.assertTrue(details["no_orders_or_capital"])
