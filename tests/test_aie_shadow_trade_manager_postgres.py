@@ -37,6 +37,7 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
     def setUp(self):
         self.conn=self.psycopg.connect(self.dsn,row_factory=self.dict_row)
         self.conn.execute("TRUNCATE auction_intelligence.shadow_trade_requests,auction_intelligence.shadow_trade_events,auction_intelligence.shadow_trades,auction_intelligence.human_reviews,auction_intelligence.scenario_cards CASCADE")
+        self.conn.commit()
 
     def tearDown(self):
         self.conn.close()
@@ -88,9 +89,6 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
             self.conn.execute("INSERT INTO auction_intelligence.scenario_cards(scenario_card_id,report_id,scenario_key,card_payload,episode_key) VALUES(%s,1,'EDGE_FADE','{}','bad')",(card,))
 
     def test_I007_trade_registry_restricts_symbol_to_btcusd(self):
-        with self.assertRaises(self.psycopg.Error): self.create_trade()
-        # helper insert is valid; invalid symbol constraint is exercised separately below
-        self.conn.rollback()
         trade=self.create_trade()
         with self.assertRaises(self.psycopg.Error):
             self.conn.execute("UPDATE auction_intelligence.shadow_trades SET symbol='XAUTUSD' WHERE trade_id=%s",(trade,))
@@ -158,11 +156,12 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         trade=self.create_trade()
         self.conn.execute("INSERT INTO auction_intelligence.shadow_trade_events(trade_id,event_key,event_type) VALUES(%s,%s,'CREATED')",(trade,stable_hash("evt")))
         event=self.conn.execute("SELECT event_id FROM auction_intelligence.shadow_trade_events").fetchone()["event_id"]
-        with self.assertRaisesRegex(self.psycopg.Error,"APPEND_ONLY"):
-            self.conn.execute("UPDATE auction_intelligence.shadow_trade_events SET event_type='MUTATED' WHERE event_id=%s",(event,))
-        self.conn.rollback()
-        with self.assertRaisesRegex(self.psycopg.Error,"APPEND_ONLY"):
-            self.conn.execute("DELETE FROM auction_intelligence.shadow_trade_events WHERE event_id=%s",(event,))
+        with self.conn.transaction():
+            with self.assertRaisesRegex(self.psycopg.Error,"APPEND_ONLY"):
+                self.conn.execute("UPDATE auction_intelligence.shadow_trade_events SET event_type='MUTATED' WHERE event_id=%s",(event,))
+        with self.conn.transaction():
+            with self.assertRaisesRegex(self.psycopg.Error,"APPEND_ONLY"):
+                self.conn.execute("DELETE FROM auction_intelligence.shadow_trade_events WHERE event_id=%s",(event,))
 
     def test_I022_terminal_state_is_immutable(self):
         trade=self.create_trade(state="EXPIRED",entry_mode="SYSTEM_SHADOW_ENTRY",expiry_reason="PENDING_ENTRY_4_ELIGIBLE_BARS",pending_bars=4)
