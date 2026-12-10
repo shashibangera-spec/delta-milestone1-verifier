@@ -207,6 +207,7 @@ def build_shadow_trade_router(
                 raise TradeValidationError("ENTRY_AT_MUST_BE_ISO8601") from None
             entry = validate_human_entry(entry_price=payload.get("entry_price"),entry_at=entry_at,
                 approved_at=trade["approved_at"],now=datetime.now(timezone.utc))
+            entry_at = datetime.fromisoformat(entry["entry_at"])
             if entry_at < trade["plan_frozen_at"]:
                 raise TradeValidationError("HUMAN_ENTRY_CANNOT_PRECEDE_ENTRY_PLAN")
             plan=trade["entry_plan"]
