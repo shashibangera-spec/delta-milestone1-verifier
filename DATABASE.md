@@ -1,6 +1,20 @@
 # Neon database layout — Delta BTC research
 
-> **Current operating boundary:** $0 real capital; shadow-only/no order routing. Supabase is 100% untouched. Do not connect, query, migrate, or write to Supabase. Draft PR #110 must remain open and unmerged. Any legacy Supabase migration/backup text below is historical reference only, not authorization to execute it.
+> **Current operating boundary:** ₹0/month target; $0 real capital; shadow-only/no order routing. Neon is the only active database platform. Supabase is 100% untouched: do not connect, query, migrate, back up, or write to it. Draft PR #110 must remain open and unmerged. Any Supabase references below are historical context only and are not authorization to execute them.
+
+## Current branch ownership (authoritative)
+
+Neon project: `amt_research` (`old-surf-34279165`).
+
+| Branch | Authoritative data | Rules |
+|---|---|---|
+| `br-lingering-grass-ao07mgrx` — source | Raw paired BTCUSD/XAUTUSD 30m PRICE/OI in `research.delta_candles`; research profiles in `research.amt_auction_daily`; all BTC/XAUT/NIFTY options snapshots and Gamma Blast shadow objects in `options_oi.*`; NIFTY collection telemetry | Always query this branch for raw BTCUSD/XAUTUSD candles and every `options_oi.*` table. |
+| `br-snowy-water-aog0ilqw` — production | `amt_engine.daily_profiles` for BTCUSD only; Playbook shadow state/trades/events for BTCUSD and XAUTUSD; NIFTY 50 SPOT data | Do not assume a persisted V1.7 XAUTUSD profile exists here. |
+| `br-dark-forest-aol90jwa` — AIE ledger | `auction_intelligence` reports, outcomes, and disagreements/evaluation records | Ledger only. Inherited objects from the fork point do not make this branch an alternate market-data source. |
+
+The dashboard is hosted on Render and reads Neon using read-only access. An external cron/scheduler triggers the bounded collection workflow through GitHub Actions `workflow_dispatch`; GitHub Actions runs the collector and chained AIE jobs. Production migrations are manual and separate from CI. The Neon-only artifact backup is retained for 30 days in GitHub Actions; it is not a permanent archive. No fourth Neon branch or separate database is part of the active architecture.
+
+---
 
 ## Existing immutable research objects
 The existing `research.delta_candles`, `research.delta_candles_provisional`,
@@ -44,7 +58,7 @@ the collector uses the dedicated `NIFTY_OPTIONS_DATABASE_URL` secret.
 
 Expiry settlement is 15:30 IST (10:00 UTC). The collector removes rows where
 `expiry_ts < snapshot_ts - interval '24 hours'` in the save transaction.
-The 24/7 Railway collector schedules the weekday NSE collection slots at
+The bounded GitHub Actions source-collector workflow invokes the existing collector for the weekday NSE collection slots at
 09:16, 09:46, 10:16, 10:46, 11:16, 11:46, 12:16, 12:46, 13:16, 13:46,
 14:16, 14:46, 15:16, and 15:31 IST. The GitHub Actions workflow is retained
 as a manual `workflow_dispatch` fallback and uses the same NSE market-hours guard.
@@ -101,7 +115,7 @@ The XAUT options collector is separate from the BTC options collector and Option
 
 Rollback is manual and requires separate approval. Revoke SELECT and drop only `options_oi.xaut_chain_snapshots`; do not drop the shared `options_oi` schema or any BTC/NIFTY objects.
 
-## SHADOW_V2_0 — isolated multi-asset shadow ledger
+## Playbook V2.1 — isolated multi-asset shadow ledger (persisted strategy key SHADOW_V2_0)
 
 Apply migrations/20261205_playbook_v20_shadow.sql manually to amt_research on Playbook branch br-snowy-water-aog0ilqw. The migration creates only amt_engine_v20.shadow_state, shadow_trades, and shadow_events. V1.4 tables and historical rows are not modified. amt_v17_writer_login receives INSERT/UPDATE access to the v2 shadow objects; amt_dashboard_ro receives SELECT only. Database constraints enforce $0 real capital, SHADOW_ONLY mode, and one open position per asset.
 
@@ -117,22 +131,16 @@ Apply migrations/20261205_nifty_collection_telemetry.sql manually to amt_researc
 
 Synthetic Greeks use Black-76 with an indicative zero-carry parity forward F = K + CE_LTP - PE_LTP, requiring at least three matched CE/PE strikes and rejecting parity estimates more than 5% from spot. The median forward, MAD, matched-pair count, discount factor 1.0, time-to-expiry, signed delta, positive gamma and method label are stored per row. This is a synthetic estimate, not a quoted NSE futures forward. NIFTY 25Δ RR is interpolated only when both call and put delta sets bracket 0.25.
 
-## Supabase rolling backup
+## Historical only — retired Neon-to-Supabase backup design (DO NOT EXECUTE)
 
-Apply migrations/20261205_supabase_neon_backup.sql to the btc-live-db Supabase project. It creates a private neon_backup schema with records and backup_runs only; no public V1.0 table is modified. The daily 00:15 UTC workflow reads the last 48 hours from the collector and Playbook branches using branch-pinned amt_dashboard_ro URLs, then upserts full source-row JSON into the private schema using source branch/table and primary-key identity. It removes mirror rows older than 48 hours after a successful copy, keeping the backup bounded. Required GitHub secret: SUPABASE_DB_URL (direct Postgres connection to the postgres database of project kjbspazuvqrflysgihor).
-
-The manual NIFTY live-smoke workflow requires NIFTY_OPTIONS_DATABASE_URL,
-a source-branch amt_research_owner PostgreSQL URL, plus the existing
-V17_SOURCE_READONLY_DATABASE_URL. It must be dispatched during a weekday
-15:31 or 15:46 IST slot; weekend/off-session runs are intentionally not used
-to create a falsely fresh snapshot.
+This section is retained only as a record of a retired design. It is not an active workflow or migration instruction. Do not create/use `SUPABASE_DB_URL`, connect to Supabase, apply `migrations/20261205_supabase_neon_backup.sql`, or perform any Supabase operation. Supabase remains 100% untouched. The current backup is a Neon-only GitHub Actions artifact workflow with 30-day retention and no database destination.
 
 
 ## PR #120 — approved V2 source endpoint identity
 
 The V2 shadow logger source connection is pinned to source branch `br-lingering-grass-ao07mgrx` and database `amt_research`. Its only accepted source URL hostnames are the explicit direct endpoint `ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech` and pooler endpoint `ep-sparkling-queen-aoqgp0mw-pooler.c-2.ap-southeast-1.aws.neon.tech`. Both retain the existing `amt_dashboard_ro` connected-role/session-role checks and transaction read-only setting. The production writer remains pinned to `br-snowy-water-aog0ilqw`; the target profile read remains separately pinned to that branch and its read-only identity.
 
-Canonical branch placement: source branch contains `research.delta_candles` (PRICE/OI distinguished by `series_type`) and `options_oi.btc_chain_snapshots` / `options_oi.xaut_chain_snapshots`. The production branch contains `amt_engine_v17.session_profiles` and `amt_engine_v20.shadow_state` (plus the V2 event/trade ledgers). Do not assume the source candle relation is mirrored to production.
+Canonical branch placement: source branch contains `research.delta_candles` (PRICE/OI distinguished by `series_type`) and `options_oi.btc_chain_snapshots` / `options_oi.xaut_chain_snapshots`. The production branch contains `amt_engine.daily_profiles` for BTCUSD only and the Playbook V2 shadow state/trade/event ledgers (persisted strategy key `SHADOW_V2_0`). Do not assume the source candle relation is mirrored to production.
 
 No schema, migration, Supabase, or collector data changes are part of the endpoint allowlist fix.
 
@@ -143,6 +151,6 @@ The Phase 1C evaluator is currently a pure offline Python module. It consumes an
 
 ## AIE Phase 1D — read and persistence boundary
 
-The aie_phase1d.py module provides read-only SQL adapters for research.delta_candles on source branch br-lingering-grass-ao07mgrx and auction_intelligence.reports/outcomes on the dedicated AIE ledger branch. Each reader begins with SET TRANSACTION READ ONLY. The source window starts inclusively at the report's original candle_close, is capped at 12 hours (24 subsequent 30-minute bars), and excludes any candle whose interval has not closed by the supplied as_of time.
+The `aie_phase1d.py` workflow adapter reads `research.delta_candles` from source branch `br-lingering-grass-ao07mgrx` and AIE reports/outcomes from the dedicated ledger branch. Each reader begins with `SET TRANSACTION READ ONLY`. The source window starts inclusively at the report's original `candle_close`, is capped at 12 hours (24 subsequent 30-minute bars), and excludes any candle whose interval has not closed by the supplied `as_of` time.
 
-The outcome persistence function is deliberately not connected to any Neon DSN, environment variable, workflow, or application entry point. Its tests create a temporary auction_intelligence.outcomes table in a disposable PostgreSQL service container and exercise the existing unique key (report_id, outcome_name, horizon_bars). No migration or live ledger write is part of Phase 1D. RESOLVED rows are immutable; INSUFFICIENT_DATA may later resolve but cannot be downgraded to PENDING.
+The scheduled Phase 1D workflow persists deterministic horizon results only to `auction_intelligence.outcomes` on the AIE ledger branch. The persistence adapter is tested against disposable PostgreSQL in CI as well as exercised by the approved workflow. RESOLVED rows are immutable; INSUFFICIENT_DATA may later resolve but cannot be downgraded to PENDING. It does not write source candles, Playbook ledgers, or Supabase.

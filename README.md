@@ -2,8 +2,20 @@
 
 > **Current operating boundary:** $0 real capital; shadow-only/no order routing. Supabase is 100% untouched and must not be connected to, queried, migrated, or written. Draft PR #110 must remain open and unmerged. Legacy Supabase-backup descriptions below are historical documentation only, not authorization or an active workflow.
 
-Read-only observation and research services for BTC auction structure and the
-separately isolated NIFTY 50 SPOT auction/options context.
+Read-only observation and research services for BTC auction structure, XAUTUSD,
+and the separately isolated NIFTY 50 SPOT auction/options context.
+
+## Current platform topology (authoritative)
+
+- **₹0/month target:** GitHub Actions + Neon + Render free service; no paid LLM API and no additional always-on service. Free-tier availability/limits are provider-controlled, so this is a design target rather than a guarantee.
+- **GitHub Actions:** runs the bounded single-cycle source collector and the chained Auction Intelligence observer/Phase 1D evaluation. An external cron/scheduler triggers the collection workflow through `workflow_dispatch`. The existing Playbook shadow workflow remains separate. Offline CI tests do not dispatch production collection or apply migrations.
+- **Neon:** the only active database platform. Source branch `br-lingering-grass-ao07mgrx` owns raw BTCUSD/XAUTUSD 30m candles, research profiles, and all `options_oi.*`; production branch `br-snowy-water-aog0ilqw` owns BTCUSD-only V1.7 persisted profiles, BTCUSD/XAUTUSD Playbook shadow state/trades, and NIFTY 50 SPOT data; AIE branch `br-dark-forest-aol90jwa` owns AIE reports/outcomes/disagreements.
+- **Render:** hosts only the read-only FastAPI dashboard at https://market-amt-dashboard.onrender.com, auto-deployed from `main` using `browser_dashboard/Dockerfile`. Render does not run the collector.
+- **Backup:** daily Neon-only GitHub Actions artifacts, retained for 30 days. This is not permanent archival.
+- **Supabase:** 100% untouched. No connection, query, migration, backup, or write. Draft PR #110 remains open and unmerged.
+
+The source/production/AIE branch boundaries are authoritative; do not use the AIE branch as a market-data source. The dashboard and all readers must remain read-only. Price Action + AMT lead interpretation; Futures OI and options remain descriptive context, not standalone directional signals.
+
 
 ## Dashboard hosting
 
@@ -15,8 +27,7 @@ The NIFTY suite samples the nearest two NSE expiries and up to 21 ATM-centred
 strikes per expiry, storing CE/PE observations in
 `options_oi.nifty_chain_snapshots`. Summaries are descriptive only. See
 [DATABASE.md](DATABASE.md) for branch identity, migration, permissions,
-retention, and data boundaries. The Railway worker passes its existing `DATABASE_URL`; manual GitHub Actions
-dispatch uses the `NIFTY_OPTIONS_DATABASE_URL` secret. The collector does not
+retention, and data boundaries. The scheduled GitHub Actions collector invocation uses the approved Neon environment; the NIFTY collector uses its designated `NIFTY_OPTIONS_DATABASE_URL` secret where configured. The collector does not
 write BTC, AMT, or Playbook data. The migration is manual and is never run by CI.
 
 ## Playbook Options-Gamma v0.1 shadow research
@@ -29,10 +40,9 @@ The ledger migration is manual and is never run by CI. See DATABASE.md for
 branch identity, permissions, lifecycle accounting, and fee assumptions.
 
 
-## NIFTY Railway collection and canonical spot
+## NIFTY collection and canonical spot
 
-The 24/7 `continuous_collector.py` worker schedules the existing NSE options
-collector at 09:16, 09:46, 10:16, 10:46, 11:16, 11:46, 12:16, 12:46,
+The bounded GitHub Actions collector invocation runs the existing `continuous_collector.py` one-shot path and schedules the NSE options collector at 09:16, 09:46, 10:16, 10:46, 11:16, 11:46, 12:16, 12:46,
 13:16, 13:46, 14:16, 14:46, 15:16, 15:31, and 15:46 IST on weekdays. The
 GitHub Actions workflow remains available for manual `workflow_dispatch`;
 it no longer runs a competing cron. Existing market-hours validation and
@@ -50,7 +60,7 @@ XAUTUSD is collected as an independent, observation-only market stream alongside
 
 ## Phase 1 promotion — SHADOW_V2_0 (24/7, $0 real capital)
 
-The scheduled Playbook v1.4 logger is archived/manual-only; its source and historical ledger are preserved. The separate SHADOW_V2_0 logger processes completed BTCUSD and XAUTUSD 30-minute closes across Asia, Europe and US sessions. It writes only amt_engine_v20.shadow_state, shadow_trades, and shadow_events on the Playbook production branch. The database enforces one open shadow trade per asset, real_capital_usd = 0, and mode = SHADOW_ONLY. There is no order-routing code or exchange execution credential.
+The scheduled Playbook v1.4 logger is archived/manual-only; its source and historical ledger are preserved. The current Playbook V2.1 asset-calibrated shadow logic processes completed BTCUSD and XAUTUSD 30-minute closes across Asia, Europe and US sessions (the persisted strategy identifier remains `SHADOW_V2_0`). It writes only amt_engine_v20.shadow_state, shadow_trades, and shadow_events on the Playbook production branch. The database enforces one open shadow trade per asset, real_capital_usd = 0, and mode = SHADOW_ONLY. There is no order-routing code or exchange execution credential.
 
 BTC uses canonical V1.7 prior-session profiles and Candidate B+ with a continuous 1-DTE 25Δ skew, expiry-wall handover in the final two hours before 0-DTE settlement, and the post-washout Regime C. XAUT uses 0-DTE primary options and its 48-completed-bar, $1-row, 70% prior-day TPO reconstruction. The XAUT Candidate A logger applies the stated directional Futures OI alignment as an additional gate: contracting OI for LONG and expanding OI for SHORT. Fee R is calculated from entry and exit notionals at the 0.118% round-trip taker rate plus 18% GST. These are shadow observations, not profitability guarantees.
 
@@ -68,7 +78,7 @@ BTCUSD, XAUTUSD and NIFTY 50 Spot each display four descriptive 30-minute conflu
 The collector supports a bounded invocation with `python continuous_collector.py --once`
 or `RUN_ONCE=true`. It performs one BTCUSD PRICE/OI pass, BTC options collection
 when the paired completed candle is ready, independent XAUTUSD candles/options
-collection, the canonical guarded Playbook v2.0 shadow logger when its collection
+collection, the canonical guarded Playbook V2.1 shadow logger when its collection
 prerequisites succeed, and NIFTY 50 SPOT collection only when a scheduled weekday
 IST slot is due. It exits without entering the continuous polling/sleep loop.
 
@@ -93,6 +103,6 @@ This is retained as historical project context only. It is not an active or appr
 The isolated `outcome_evaluator.py` module evaluates BTCUSD report outcomes over 2, 8, and 24 finalized 30-minute candles. It anchors strictly to the original report `candle_close`, excludes the anchor candle, and uses only the report's frozen developing VAH/VAL. It calculates forward close return, maximum upside/downside excursion, and future close counts above/within/below that frozen value area. Missing or invalid data remains `PENDING` for a one-hour grace period after the horizon; at the deadline it becomes `INSUFFICIENT_DATA`. This phase is a pure offline evaluator with unittest coverage only: it does not read databases, write `auction_intelligence.outcomes`, alter reports, or run in the scheduled observer workflow.
 
 
-## AIE Phase 1D — isolated outcome adapters
+## AIE Phase 1D — scheduled outcome evaluation and ledger persistence
 
-Phase 1D adds caller-driven adapters around the pure Phase 1C evaluator. It selects BTCUSD report/horizon pairs that are missing or unresolved, reads only subsequent finalized BTCUSD PRICE 30-minute candles from the dedicated source branch, and prepares deterministic outcome payloads for 2/8/24 bars. The original report fingerprint and frozen developing VAH/VAL are retained as provenance; the report is never updated. Read operations force transaction read-only mode. Persistence is a separately callable adapter with no credential lookup, connection factory, CLI, or scheduler, and is tested only against disposable local PostgreSQL. No Neon write, migration, scheduled workflow behavior, Supabase operation, or Playbook v2.1 integration is included.
+The Phase 1D workflow runs after the Auction Intelligence observer. It reads finalized BTCUSD PRICE 30-minute candles from the source branch and eligible AIE reports from the dedicated ledger branch, evaluates the 2/8/24-bar horizons against the original report close and frozen value-area levels, and persists deterministic outcome records to the AIE ledger branch. Reads use transaction-read-only connections; writes are limited to the AIE outcome ledger and preserve resolved-row immutability. Pending horizons remain pending until sufficient future finalized bars are available. This workflow does not write source candles, Playbook shadow ledgers, or Supabase.
