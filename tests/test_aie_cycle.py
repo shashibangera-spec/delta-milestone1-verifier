@@ -67,6 +67,15 @@ class ChainedCycleTests(unittest.TestCase):
         self.assertNotIn("schedule:", workflow)
         self.assertNotIn("github.event_name == 'schedule'", workflow)
 
+    def test_aie_live_freshness_bypasses_cached_endpoint_and_renders_stale_age(self):
+        from browser_dashboard.main import HTML, auction_intelligence_latest
+        import inspect
+        source = inspect.getsource(auction_intelligence_latest)
+        self.assertIn("JSONResponse(load_auction_intelligence_latest())", source)
+        self.assertNotIn("_cached_json", source)
+        self.assertIn("STALE ('+liveAge+')", HTML)
+        self.assertIn("CURRENT only when report age ≤ ", HTML)
+
 
 if __name__ == "__main__":
     unittest.main()
