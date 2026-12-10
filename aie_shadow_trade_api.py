@@ -159,9 +159,11 @@ def build_shadow_trade_router(
                     plan.invalidation_price, plan.target_price)
                     if plan.entry_reference is not None else None)
             from aie_shadow_trade_manager import next_eligible_bar_open
-            # Both modes share the same four eligible-bar pending-entry window.
-            # Only SYSTEM_SHADOW_ENTRY may establish itself from a candle open.
-            next_open = next_eligible_bar_open(trade["approved_at"])
+            # The first eligible bar must be no earlier than both approval and
+            # completion of the valid plan; a late plan can never backdate entry.
+            plan_submitted_at = datetime.now(timezone.utc)
+            eligible_from = max(trade["approved_at"], plan_submitted_at)
+            next_open = next_eligible_bar_open(eligible_from)
             conn.execute(
                 """UPDATE auction_intelligence.shadow_trades
                    SET state='PENDING_ENTRY',entry_mode=%s,entry_plan=%s::jsonb,
