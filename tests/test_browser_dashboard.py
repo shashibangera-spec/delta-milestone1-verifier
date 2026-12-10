@@ -2351,5 +2351,5 @@ if(!result.includes('viewBox="0 0 1000 750"'))throw new Error('SVG height was no
 if((result.match(/oi-change-text call/g)||[]).length!==21)throw new Error('change badges were not retained for visible rows');
 """
     harness = harness.replace("__HELPER__", json.dumps(helper))
-    const result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False);
+    result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr or result.stdout
