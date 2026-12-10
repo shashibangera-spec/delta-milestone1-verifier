@@ -109,6 +109,21 @@ class AIEPhase1DAdapterTests(unittest.TestCase):
         self.assertFalse(details["invalidation_touched"])
         self.assertTrue(details["no_orders_or_capital"])
 
+    def test_pr5_migration_is_manual_aie_branch_only_with_narrow_grants(self):
+        from pathlib import Path
+        sql=Path("migrations/20261210_aie_human_review_scenarios.sql").read_text()
+        self.assertIn("br-dark-forest-aol90jwa",sql)
+        for table in ("scenario_cards","human_reviews","scenario_outcomes"):
+            self.assertIn("auction_intelligence."+table,sql)
+        self.assertIn("CREATE ROLE aie_human_review_login LOGIN NOINHERIT",sql)
+        self.assertIn("GRANT INSERT (scenario_card_id, reviewer, decision, reviewed_at, idempotency_key, request_fingerprint)",sql)
+        self.assertIn("GRANT SELECT, INSERT, UPDATE ON auction_intelligence.scenario_outcomes TO aie_report_writer",sql)
+        self.assertIn("MANUAL migration",sql)
+        self.assertIn("Never apply in CI",sql)
+        self.assertIn("No password is embedded",sql)
+        self.assertNotIn("br-lingering-grass-ao07mgrx",sql)
+        self.assertNotIn("br-snowy-water-aog0ilqw",sql)
+
     def test_late_human_reviews_are_excluded_from_phase1d_candidate_query(self):
         self.assertIn("hr.reviewed_at < c.candle_close + INTERVAL '30 minutes'",SCENARIO_OUTCOME_CANDIDATES_SQL)
         self.assertIn("'HUMAN_APPROVED_SCENARIO'",SCENARIO_OUTCOME_CANDIDATES_SQL)
