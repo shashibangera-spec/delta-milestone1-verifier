@@ -4,12 +4,13 @@ on:
   pull_request:
     paths:
       - 'auction_observer_phase1b.py'
+      - 'auction_intelligence_cycle.py'
+      - 'aie_phase1d.py'
       - 'outcome_evaluator.py'
-      - 'tests/test_aie_outcome_evaluator.py'
+      - 'browser_dashboard/main.py'
+      - 'tests/test_aie_*.py'
       - '.github/workflows/auction-intelligence-observer.yml'
-  schedule:
-    # GitHub Actions cron is UTC. Runs at :00 and :30; scheduled runs can be delayed.
-    - cron: '0,30 * * * *'
+      - '.github/workflows/scheduled-single-cycle-collector.yml'
   workflow_dispatch:
 
 permissions:
@@ -31,15 +32,17 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install observer dependency
-        run: python -m pip install "psycopg[binary]==3.2.3"
+      - name: Install project dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install -r browser_dashboard/requirements.txt
       - name: Compile observer and outcome evaluator
-        run: python -m py_compile auction_observer_phase1b.py outcome_evaluator.py
+        run: python -m py_compile auction_observer_phase1b.py outcome_evaluator.py aie_phase1d.py auction_intelligence_cycle.py browser_dashboard/main.py
       - name: Run offline Phase 1C evaluator tests
-        run: python -m unittest discover -s tests -p 'test_aie_outcome_evaluator.py' -v
+        run: python -m unittest discover -s tests -p 'test_aie_*.py' -v
 
   observe:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

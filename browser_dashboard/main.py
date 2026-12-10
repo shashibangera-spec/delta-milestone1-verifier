@@ -233,6 +233,21 @@ def _connect_aie_reader():
         raise
 
 
+def _aie_live_freshness(candle_close, now=None):
+    """Compute report age at request time; never trust persisted generation-time freshness."""
+    now_utc = _as_utc_datetime(now or datetime.now(timezone.utc))
+    close_utc = _as_utc_datetime(candle_close)
+    if close_utc is None:
+        return {"status": "UNAVAILABLE", "age_minutes": None, "threshold_minutes": 45}
+    age_minutes = (now_utc - close_utc).total_seconds() / 60.0
+    status = "CURRENT" if 0.0 <= age_minutes <= 45.0 else "STALE"
+    return {
+        "status": status,
+        "age_minutes": round(age_minutes, 2),
+        "threshold_minutes": 45,
+    }
+
+
 def load_auction_intelligence_latest():
     """Fetch the independent observer's latest immutable report and comparisons."""
     with _connect_aie_reader() as conn:
@@ -259,12 +274,18 @@ def load_auction_intelligence_latest():
             WHERE report_id = %s
             ORDER BY reference_engine
         """, (report["report_id"],)).fetchall()
-    return _json({
+    payload = _json({
         "status": "READY",
         "report": report,
         "disagreements": disagreements,
         "notice": "Independent observer · descriptive research only · no trade instructions",
     })
+    # Calculated after the DB read on every HTTP request; this endpoint bypasses the
+    # normal 60-second response cache so the age badge cannot be frozen by caching.
+    payload["report"]["live_freshness"] = _aie_live_freshness(
+        report.get("candle_close")
+    )
+    return payload
 
 
 def _session_rows(rows, session_date):
@@ -2135,7 +2156,7 @@ def load_gamma_blast_v02_shadow_context():
 @app.get("/api/auction-intelligence/latest")
 def auction_intelligence_latest(_username: str = Depends(require_dashboard_auth)):
     try:
-        return _cached_json("auction_intelligence_latest", load_auction_intelligence_latest)
+        return JSONResponse(load_auction_intelligence_latest())
     except Exception as exc:
         logger.exception("Auction Intelligence endpoint failed")
         return JSONResponse({
@@ -2910,8 +2931,12 @@ async function refreshAuctionIntelligence(){
   }
   const stamp=v=>v?new Date(v).toISOString().replace('T',' ').slice(0,19)+' UTC':'—';
   const card=(label,value,detail)=>'<article class="ladder-metric shadow-v2-card"><small>'+escHtml(label)+'</small><strong>'+escHtml(value||'—')+'</strong><div class="detail">'+escHtml(detail||'')+'</div></article>';
+  const live=report.live_freshness||{status:'UNAVAILABLE',age_minutes:null,threshold_minutes:45};
+  const liveAge=live.age_minutes===null?'age unavailable':Number(live.age_minutes).toFixed(2)+' minutes old';
+  const liveLabel=live.status==='STALE'?'STALE ('+liveAge+')':live.status;
   document.getElementById('aie-kpis').innerHTML=
    card('OBSERVER STATE',report.mentor_state,report.observer_version)+
+   card('LIVE FRESHNESS',liveLabel,'CURRENT only when report age ≤ '+live.threshold_minutes+' minutes')+
    card('LAST COMPLETED BAR',stamp(report.candle_close),'Candle open '+stamp(report.candle_open))+
    card('REPORT GENERATED',stamp(report.generated_at),'Source cutoff '+stamp(report.source_cutoff));
   document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
@@ -2920,7 +2945,7 @@ async function refreshAuctionIntelligence(){
   const auction=evidence.auction||{};
   const current=auction.current||{};
   document.getElementById('aie-evidence').textContent=
-   'Data freshness · '+(dq.freshness||'UNKNOWN')+
+   'Live staleness · '+live.status+' ('+liveAge+') · Stored-at-generation freshness · '+(dq.freshness||'UNKNOWN')+
    ' · OI alignment · '+(dq.oi_alignment||'UNKNOWN')+
    ' · Price OHLC · '+(dq.price_ohlc_quality||'UNKNOWN')+
    ' · Sequence · '+(dq.sequence_quality||'UNKNOWN')+
@@ -3075,6 +3100,7 @@ function startRefreshTimer(){
  refreshTimer=setInterval(refreshActiveMarket,REFRESH_INTERVAL_MS);
 }
 if(!document.hidden)refresh().catch(e=>{setText('asof','Data unavailable: '+e.message);});
+if(!document.hidden && activeMarket==='btc')refreshAuctionIntelligence();
 startRefreshTimer();
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){stopRefreshTimer();return;}
