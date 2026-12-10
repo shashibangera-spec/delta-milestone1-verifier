@@ -243,7 +243,7 @@ def _aie_live_freshness(candle_close, now=None):
     status = "CURRENT" if 0.0 <= age_minutes <= 45.0 else "STALE"
     return {
         "status": status,
-        "age_minutes": round(age_minutes, 1),
+        "age_minutes": round(age_minutes, 2),
         "threshold_minutes": 45,
     }
 
