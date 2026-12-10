@@ -30,6 +30,11 @@ class TradeValidationError(ValueError):
 
 
 def aware_utc(value: datetime, field: str = "timestamp") -> datetime:
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            raise TradeValidationError(f"{field.upper()}_MUST_BE_ISO8601") from None
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise TradeValidationError(f"{field.upper()}_MUST_BE_TIMEZONE_AWARE")
     return value.astimezone(timezone.utc)
