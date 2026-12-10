@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'auction_observer_phase1b.py'
+      - 'aie_observer_safety.py'
       - 'auction_intelligence_cycle.py'
       - 'aie_phase1d.py'
       - 'outcome_evaluator.py'
