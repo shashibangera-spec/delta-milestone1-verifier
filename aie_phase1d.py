@@ -7,6 +7,7 @@ covered only by disposable local PostgreSQL tests.
 from __future__ import annotations
 
 import hashlib
+import math
 import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -255,6 +256,145 @@ def build_outcome_record(
         "resolved_through": resolved_through,
         "outcome_payload": payload,
     }
+
+
+
+SCENARIO_OUTCOME_CANDIDATES_SQL = """
+WITH active_cards AS (
+ SELECT sc.scenario_card_id,sc.report_id,sc.scenario_key,sc.card_payload,
+        r.symbol,r.candle_close,r.observer_version,r.input_fingerprint,r.evidence
+ FROM auction_intelligence.scenario_cards sc
+ JOIN auction_intelligence.reports r USING(report_id)
+ WHERE r.symbol='BTCUSD' AND sc.card_payload->>'status' IN ('CONDITIONAL','ACTIVE_DEFAULT')
+), cohorts AS (
+ SELECT c.*,'SYSTEM_SCENARIO'::text cohort,NULL::uuid review_id FROM active_cards c
+ UNION ALL
+ SELECT c.*,'HUMAN_APPROVED_SCENARIO'::text cohort,hr.review_id
+ FROM active_cards c JOIN auction_intelligence.human_reviews hr USING(scenario_card_id)
+ WHERE hr.decision='APPROVE_TRACK_SHADOW'
+   AND hr.reviewed_at < c.candle_close + INTERVAL '30 minutes'
+)
+SELECT c.scenario_card_id,c.report_id,c.scenario_key,c.card_payload,c.symbol,c.candle_close,
+       c.observer_version,c.input_fingerprint,c.evidence,c.cohort,c.review_id,h.horizon_bars,
+       so.scenario_outcome_id,so.status existing_status
+FROM cohorts c CROSS JOIN (VALUES (2),(8),(24)) h(horizon_bars)
+LEFT JOIN auction_intelligence.scenario_outcomes so
+ ON so.scenario_card_id=c.scenario_card_id AND so.cohort=c.cohort AND so.horizon_bars=h.horizon_bars
+WHERE so.scenario_outcome_id IS NULL OR so.status IN ('PENDING','INSUFFICIENT_DATA')
+ORDER BY c.candle_close,c.scenario_card_id,c.cohort,h.horizon_bars
+"""
+
+UPSERT_SCENARIO_OUTCOME_SQL = """
+INSERT INTO auction_intelligence.scenario_outcomes
+ (scenario_card_id,cohort,review_id,horizon_bars,status,evaluated_at,resolved_through,outcome_payload)
+ VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb)
+ ON CONFLICT (scenario_card_id,cohort,horizon_bars)
+ DO UPDATE SET
+ status=CASE WHEN scenario_outcomes.status='RESOLVED' THEN 'RESOLVED'
+   WHEN EXCLUDED.status='RESOLVED' THEN 'RESOLVED'
+   WHEN scenario_outcomes.status='INSUFFICIENT_DATA' THEN 'INSUFFICIENT_DATA'
+   WHEN EXCLUDED.status='INSUFFICIENT_DATA' THEN 'INSUFFICIENT_DATA' ELSE 'PENDING' END,
+ evaluated_at=CASE WHEN scenario_outcomes.status='RESOLVED' THEN scenario_outcomes.evaluated_at
+   WHEN scenario_outcomes.status='INSUFFICIENT_DATA' AND EXCLUDED.status='PENDING' THEN scenario_outcomes.evaluated_at
+   ELSE EXCLUDED.evaluated_at END,
+ resolved_through=CASE WHEN scenario_outcomes.status='RESOLVED' THEN scenario_outcomes.resolved_through
+   WHEN scenario_outcomes.status='INSUFFICIENT_DATA' AND EXCLUDED.status='PENDING' THEN scenario_outcomes.resolved_through
+   ELSE EXCLUDED.resolved_through END,
+ outcome_payload=CASE WHEN scenario_outcomes.status='RESOLVED' THEN scenario_outcomes.outcome_payload
+   WHEN scenario_outcomes.status='INSUFFICIENT_DATA' AND EXCLUDED.status='PENDING' THEN scenario_outcomes.outcome_payload
+   ELSE EXCLUDED.outcome_payload END
+ WHERE scenario_outcomes.status<>'RESOLVED'
+   AND NOT (scenario_outcomes.status='INSUFFICIENT_DATA' AND EXCLUDED.status='PENDING')
+ RETURNING scenario_outcome_id,scenario_card_id,cohort,review_id,horizon_bars,status,evaluated_at,resolved_through,created_at
+"""
+
+SELECT_EXISTING_SCENARIO_OUTCOME_SQL = """
+SELECT scenario_outcome_id,scenario_card_id,cohort,review_id,horizon_bars,status,evaluated_at,resolved_through,created_at
+FROM auction_intelligence.scenario_outcomes WHERE scenario_card_id=%s AND cohort=%s AND horizon_bars=%s
+"""
+
+
+def _scenario_numeric(value):
+    if value is None or isinstance(value,bool): return None
+    try: number=float(value)
+    except (TypeError,ValueError,OverflowError): return None
+    return number if math.isfinite(number) else None
+
+
+def build_scenario_outcome_record(candidate: Mapping[str,Any], future_candles: Iterable[Mapping[str,Any]], *, as_of: datetime) -> dict[str,Any]:
+    """Measure forward price path separately for system and on-time approved-card cohorts."""
+    horizon=candidate.get("horizon_bars")
+    if isinstance(horizon,bool) or horizon not in DEFAULT_HORIZONS: raise ValueError("UNSUPPORTED_HORIZON_BARS")
+    cohort=candidate.get("cohort"); review_id=candidate.get("review_id")
+    if cohort not in {"SYSTEM_SCENARIO","HUMAN_APPROVED_SCENARIO"}: raise ValueError("UNSUPPORTED_SCENARIO_COHORT")
+    if (cohort=="SYSTEM_SCENARIO" and review_id is not None) or (cohort=="HUMAN_APPROVED_SCENARIO" and review_id is None):
+        raise ValueError("SCENARIO_COHORT_REVIEW_ID_MISMATCH")
+    future=list(future_candles); evidence=candidate.get("evidence") or {}
+    current=((evidence.get("auction") or {}).get("current") or {}); profile=current.get("developing_profile") or {}
+    report={"report_id":candidate["report_id"],"symbol":candidate["symbol"],"candle_close":candidate["candle_close"],
+      "observer_version":candidate.get("observer_version"),"input_fingerprint":candidate.get("input_fingerprint"),
+      "evidence":{"auction":{"current":current}}}
+    measurement=evaluate_horizon(report,future,horizon_bars=horizon,as_of=as_of,grace_bars=DEFAULT_GRACE_BARS)
+    card=candidate.get("card_payload") or {}; grading=card.get("grading") or {}
+    direction=grading.get("direction"); sign=1.0 if direction=="LONG" else -1.0 if direction=="SHORT" else None
+    target=_scenario_numeric(grading.get("target_price")); invalidation=_scenario_numeric(grading.get("invalidation_price")); mode=grading.get("invalidation_mode")
+    details={"scenario_key":candidate.get("scenario_key"),"cohort":cohort,"review_id":str(review_id) if review_id else None,
+      "direction":direction or "NONE","entry_reference_price":_scenario_numeric(grading.get("entry_reference_price")),
+      "invalidation_price":invalidation,"target_price":target,"invalidation_mode":mode,
+      "measurement_only":True,"no_orders_or_capital":True}
+    target_touched=invalidation_touched=directional_return=None
+    if measurement.get("status")=="RESOLVED":
+      anchor=_aware_utc(candidate["candle_close"],"candidate.candle_close"); end=anchor+BAR_INTERVAL*horizon
+      path=[row for row in future if anchor<=_aware_utc(row["candle_time"],"candle_time")<end and row.get("finalized") is True]
+      if target is not None and direction in {"LONG","SHORT"}:
+        key="high" if direction=="LONG" else "low"
+        target_touched=any(((_scenario_numeric(row.get(key)) is not None) and
+          (_scenario_numeric(row.get(key))>=target if direction=="LONG" else _scenario_numeric(row.get(key))<=target)) for row in path)
+      if invalidation is not None and direction in {"LONG","SHORT"}:
+        if mode=="CLOSE_CROSS":
+          invalidation_touched=any((_scenario_numeric(row.get("close")) is not None and
+            (_scenario_numeric(row.get("close"))<invalidation if direction=="LONG" else _scenario_numeric(row.get("close"))>invalidation)) for row in path)
+        else:
+          key="low" if direction=="LONG" else "high"
+          invalidation_touched=any((_scenario_numeric(row.get(key)) is not None and
+            (_scenario_numeric(row.get(key))<=invalidation if direction=="LONG" else _scenario_numeric(row.get(key))>=invalidation)) for row in path)
+      if sign is not None and measurement.get("forward_return_pct") is not None:
+        directional_return=measurement["forward_return_pct"]*sign
+    details.update({"target_touched":target_touched,"invalidation_touched":invalidation_touched,
+      "directional_forward_return_pct":directional_return})
+    resolved=datetime.fromisoformat(measurement["resolved_through"]) if measurement.get("resolved_through") else None
+    payload={"evaluator":"AIE_PHASE1D_SCENARIO_OUTCOMES_0.1",
+      "scenario_card":{"scenario_card_id":str(candidate["scenario_card_id"]),"report_id":candidate["report_id"],
+       "scenario_key":candidate.get("scenario_key"),"card_status":card.get("status"),"qualification":card.get("qualification"),
+       "candle_close":_aware_utc(candidate["candle_close"],"candidate.candle_close").isoformat(),
+       "input_fingerprint":candidate.get("input_fingerprint"),"profile_method":profile.get("method")},
+      "source":{"branch_id":SOURCE_BRANCH_ID,"table":SOURCE_TABLE,"symbol":SOURCE_SYMBOL,"series_type":"PRICE","resolution":SOURCE_RESOLUTION,
+       "candle_input_fingerprint":candle_input_fingerprint([row for row in future
+        if _aware_utc(row["candle_time"],"candle_time")<_aware_utc(candidate["candle_close"],"candidate.candle_close")+BAR_INTERVAL*horizon])},
+      "measurement":measurement,"scenario_measurement":details}
+    return {"scenario_card_id":candidate["scenario_card_id"],"cohort":cohort,"review_id":review_id,"horizon_bars":horizon,
+      "status":measurement["status"],"evaluated_at":_aware_utc(as_of,"as_of"),"resolved_through":resolved,"outcome_payload":payload}
+
+
+def persist_scenario_outcomes(conn: Any, records: Iterable[Mapping[str,Any]]) -> list[dict[str,Any]]:
+    """Idempotently persist scenario outcomes on the caller-pinned AIE writer."""
+    results=[]
+    with conn.transaction():
+      for record in records:
+        cohort=record.get("cohort"); horizon=record.get("horizon_bars")
+        if cohort not in {"SYSTEM_SCENARIO","HUMAN_APPROVED_SCENARIO"}: raise ValueError("UNSUPPORTED_SCENARIO_COHORT")
+        if record.get("status") not in {"PENDING","RESOLVED","INSUFFICIENT_DATA"}: raise ValueError("INVALID_SCENARIO_OUTCOME_STATUS")
+        if isinstance(horizon,bool) or horizon not in DEFAULT_HORIZONS: raise ValueError("UNSUPPORTED_HORIZON_BARS")
+        if (cohort=="SYSTEM_SCENARIO" and record.get("review_id") is not None) or (cohort=="HUMAN_APPROVED_SCENARIO" and record.get("review_id") is None):
+          raise ValueError("SCENARIO_COHORT_REVIEW_ID_MISMATCH")
+        payload=json.dumps(_json_safe(record["outcome_payload"]),sort_keys=True,separators=(",",":"),allow_nan=False)
+        params=(record["scenario_card_id"],cohort,record.get("review_id"),horizon,record["status"],record.get("evaluated_at"),record.get("resolved_through"),payload)
+        cursor=conn.execute(UPSERT_SCENARIO_OUTCOME_SQL,params); row=cursor.fetchone()
+        if row is None:
+          cursor=conn.execute(SELECT_EXISTING_SCENARIO_OUTCOME_SQL,(record["scenario_card_id"],cohort,horizon)); row=cursor.fetchone()
+        if row is None: raise RuntimeError("SCENARIO_OUTCOME_UPSERT_DID_NOT_RETURN_OR_FIND_ROW")
+        results.append(_row_as_dict(cursor,row))
+    return results
 
 
 def persist_outcomes(conn: Any, records: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
