@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import time
+import logging
 import secrets
 import threading
 from datetime import date, datetime, timedelta, timezone
@@ -29,6 +30,8 @@ EXPECTED_ROLE = "amt_dashboard_ro"
 
 EXPECTED_AIE_HOST = "ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech"
 EXPECTED_AIE_ROLE = "aie_dashboard_reader"
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(title="BTC V1.7 / Shadow Playbook V2.0 Observation Dashboard")
 security = HTTPBasic()
@@ -2122,6 +2125,7 @@ def auction_intelligence_latest(_username: str = Depends(require_dashboard_auth)
     try:
         return _cached_json("auction_intelligence_latest", load_auction_intelligence_latest)
     except Exception as exc:
+        logger.exception("Auction Intelligence endpoint failed")
         return JSONResponse({
             "status": "UNAVAILABLE",
             "report": None,
