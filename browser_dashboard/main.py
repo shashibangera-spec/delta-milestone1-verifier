@@ -198,6 +198,7 @@ def _connect_aie_shadow_trade_writer():
 from aie_shadow_trade_api import build_shadow_trade_router
 app.include_router(build_shadow_trade_router(
     connect_writer=_connect_aie_shadow_trade_writer,
+    connect_reader=_connect_aie_reader,
     auth_dependency=require_dashboard_auth,
     csrf_validator=_validate_aie_csrf,
 ))
