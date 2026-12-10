@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import time
 import logging
+import socket
 import secrets
 import threading
 from datetime import date, datetime, timedelta, timezone
@@ -205,7 +206,18 @@ def _validated_aie_database_url():
 
 def _connect_aie_reader():
     url = _validated_aie_database_url()
-    conn = psycopg.connect(url, sslmode="verify-full", row_factory=dict_row)
+    parsed = urlparse(url)
+    hostname = parsed.hostname
+    port = parsed.port or 5432
+    ipv4_results = socket.getaddrinfo(
+        hostname, port, socket.AF_INET, socket.SOCK_STREAM
+    )
+    if not ipv4_results:
+        raise RuntimeError("AIE Neon endpoint did not resolve to an IPv4 address")
+    ipv4_addr = ipv4_results[0][4][0]
+    conn = psycopg.connect(
+        url, hostaddr=ipv4_addr, sslmode="verify-full", row_factory=dict_row
+    )
     try:
         with conn.cursor() as cur:
             cur.execute("SET TRANSACTION READ ONLY")
