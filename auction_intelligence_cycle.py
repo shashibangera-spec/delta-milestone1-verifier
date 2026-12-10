@@ -19,7 +19,10 @@ from aie_phase1d import (
     SOURCE_READONLY_ROLE,
     build_outcome_record,
     persist_outcomes,
+    persist_scenario_outcomes,
+    build_scenario_outcome_record,
     read_report_horizon_candidates,
+    read_scenario_outcome_candidates,
     read_source_window,
 )
 
@@ -119,7 +122,44 @@ def evaluate_pending_outcomes(now_utc=None) -> dict:
     }
 
 
-def run_cycle(observer_runner=None, outcome_runner=None) -> dict:
+
+def evaluate_pending_scenario_outcomes(now_utc=None) -> dict:
+    """Grade system and on-time human-approved scenario cohorts at 2/8/24 bars."""
+    now=now_utc or datetime.now(timezone.utc)
+    source_dsn=_required_dsn("V17_SOURCE_READONLY_DATABASE_URL",SOURCE_READONLY_ROLE,SOURCE_ALLOWED_HOSTS)
+    ledger_read_dsn=_required_dsn("AIE_LEDGER_READONLY_DATABASE_URL",AIE_LEDGER_READONLY_ROLE,AIE_LEDGER_ALLOWED_HOSTS)
+    ledger_write_dsn=_required_dsn("AIE_LEDGER_DATABASE_URL",AIE_LEDGER_WRITER_ROLE,AIE_LEDGER_ALLOWED_HOSTS)
+    read_host=urlparse(ledger_read_dsn).hostname; write_host=urlparse(ledger_write_dsn).hostname
+    if read_host.replace("-pooler.",".") != write_host.replace("-pooler.","."):
+        raise RuntimeError("AIE_LEDGER_READ_WRITE_ENDPOINT_MISMATCH")
+    with psycopg.connect(ledger_read_dsn,sslmode="require",connect_timeout=20) as reader:
+        candidates=read_scenario_outcome_candidates(reader,expected_host=read_host,expected_role=AIE_LEDGER_READONLY_ROLE)
+    if not candidates:return {"candidate_cards":0,"evaluated_horizons":0,"persisted":0,"late_reviews_excluded_by_query":True}
+    futures_by_close={}
+    records=[]
+    for candidate in candidates:
+        close=candidate["candle_close"]
+        if close not in futures_by_close:
+            with psycopg.connect(source_dsn,sslmode="require",connect_timeout=20) as source:
+                futures_by_close[close]=read_source_window(source,close,now)
+        records.append(build_scenario_outcome_record(candidate,futures_by_close[close],as_of=now))
+    with psycopg.connect(ledger_write_dsn,sslmode="require",connect_timeout=20) as writer:
+        info=writer.info
+        if info.dbname!="amt_research" or info.user!=AIE_LEDGER_WRITER_ROLE:
+            raise RuntimeError("AIE_LEDGER_WRITER_CONNECTION_IDENTITY_MISMATCH")
+        if info.host.replace("-pooler.",".") != read_host.replace("-pooler.","."):
+            raise RuntimeError("AIE_LEDGER_WRITER_CONNECTION_HOST_MISMATCH")
+        persisted=persist_scenario_outcomes(writer,records)
+    return {"candidate_cards":len({str(row["scenario_card_id"]) for row in candidates}),
+      "evaluated_horizons":len(records),"persisted":len(persisted),
+      "cohorts":{"SYSTEM_SCENARIO":sum(row["cohort"]=="SYSTEM_SCENARIO" for row in records),
+        "HUMAN_APPROVED_SCENARIO":sum(row["cohort"]=="HUMAN_APPROVED_SCENARIO" for row in records)},
+      "statuses":{status:sum(record["status"]==status for record in records)
+        for status in ("RESOLVED","PENDING","INSUFFICIENT_DATA")},
+      "late_reviews_excluded_by_query":True}
+
+
+def run_cycle(observer_runner=None, outcome_runner=None, scenario_outcome_runner=None) -> dict:
     """Run observer first; fail closed and never evaluate if observer fails."""
     observer = observer_runner or (
         lambda: subprocess.run(
@@ -128,9 +168,13 @@ def run_cycle(observer_runner=None, outcome_runner=None) -> dict:
         )
     )
     outcomes = outcome_runner or evaluate_pending_outcomes
+    scenarios = scenario_outcome_runner or (evaluate_pending_scenario_outcomes if outcome_runner is None else None)
     observer_result = observer()
     outcome_result = outcomes()
-    return {"observer": observer_result, "outcomes": outcome_result}
+    result={"observer": observer_result, "outcomes": outcome_result}
+    if scenarios is not None:
+        result["scenario_outcomes"]=scenarios()
+    return result
 
 
 def main() -> None:
