@@ -3079,7 +3079,7 @@ function fmtGammaEntryTime(value){
 let latestAieTimingReport=null;
 function buildAieBarTiming(report,nowValue){
  const reportCloseMs=Date.parse(report&&report.candle_close);
- const nowMs=nowValue instanceof Date?nowValue.getTime():Date.parse(nowValue);
+ const nowMs=nowValue&&typeof nowValue.getTime==='function'?nowValue.getTime():Date.parse(nowValue);
  if(!Number.isFinite(reportCloseMs)||!Number.isFinite(nowMs))return null;
  const intervalMs=30*60*1000;
  const latestClosedBoundaryMs=Math.floor(nowMs/intervalMs)*intervalMs;
@@ -3123,7 +3123,7 @@ async function refreshAuctionIntelligence(){
    latestAieTimingReport=null;
    document.getElementById('aie-kpis').innerHTML='<div class="shadow-v2-card">No report written yet</div>';
    document.getElementById('aie-processing-status').textContent='Waiting for the first report; candle timing and workflow target are not yet anchored.';
-    document.getElementById('aie-narrative').textContent=data.notice||'Waiting for first report.';
+   document.getElementById('aie-narrative').textContent=data.notice||'Waiting for first report.';
    document.getElementById('aie-disagreements').innerHTML='<tr><td colspan="6">No comparison records yet</td></tr>';
    status.textContent='Ledger status · '+(data.status||'WAITING');
    return;
