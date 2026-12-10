@@ -4,9 +4,10 @@ from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 
 from aie_phase1d import (
-    OUTCOME_NAME, SOURCE_WINDOW_SQL, build_outcome_record,
-    candle_input_fingerprint, persist_outcomes, read_report_horizon_candidates,
-    read_source_window,
+    OUTCOME_NAME, SOURCE_WINDOW_SQL, SCENARIO_OUTCOME_CANDIDATES_SQL,
+    build_outcome_record, build_scenario_outcome_record,
+    candle_input_fingerprint, persist_outcomes, persist_scenario_outcomes,
+    read_report_horizon_candidates, read_source_window,
 )
 
 UTC = timezone.utc
@@ -88,6 +89,39 @@ class AIEPhase1DAdapterTests(unittest.TestCase):
             self.assertEqual(result["status"], "RESOLVED")
             self.assertEqual(result["horizon_bars"], horizon)
 
+    def test_scenario_outcome_separates_directional_path_measurement(self):
+        candidate = {
+            "scenario_card_id": "12345678-1234-5678-1234-123456789012",
+            "report_id": 4, "scenario_key": "EDGE_FADE", "symbol": "BTCUSD",
+            "candle_close": ANCHOR, "observer_version": "AIE_PHASE1B_0.2",
+            "input_fingerprint": "fixed-fingerprint", "cohort": "SYSTEM_SCENARIO",
+            "review_id": None, "horizon_bars": 2,
+            "evidence": make_report()["evidence"],
+            "card_payload": {"status":"CONDITIONAL","qualification":"prototype only",
+                "grading":{"direction":"LONG","entry_reference_price":100.0,
+                    "invalidation_price":98.0,"target_price":102.0,"invalidation_mode":"WICK"}},
+        }
+        result=build_scenario_outcome_record(candidate,make_candles(2),as_of=ANCHOR+timedelta(hours=1))
+        self.assertEqual(result["status"],"RESOLVED")
+        details=result["outcome_payload"]["scenario_measurement"]
+        self.assertEqual(details["directional_forward_return_pct"],2.0)
+        self.assertTrue(details["target_touched"])
+        self.assertFalse(details["invalidation_touched"])
+        self.assertTrue(details["no_orders_or_capital"])
+
+    def test_late_human_reviews_are_excluded_from_phase1d_candidate_query(self):
+        self.assertIn("hr.reviewed_at < c.candle_close + INTERVAL '30 minutes'",SCENARIO_OUTCOME_CANDIDATES_SQL)
+        self.assertIn("'HUMAN_APPROVED_SCENARIO'",SCENARIO_OUTCOME_CANDIDATES_SQL)
+        self.assertIn("(2),(8),(24)",SCENARIO_OUTCOME_CANDIDATES_SQL)
+
+    def test_human_cohort_requires_review_id(self):
+        candidate={"scenario_card_id":"12345678-1234-5678-1234-123456789012",
+          "report_id":4,"scenario_key":"EDGE_FADE","symbol":"BTCUSD","candle_close":ANCHOR,
+          "horizon_bars":2,"cohort":"HUMAN_APPROVED_SCENARIO","review_id":None,
+          "evidence":make_report()["evidence"],"card_payload":{}}
+        with self.assertRaisesRegex(ValueError,"SCENARIO_COHORT_REVIEW_ID_MISMATCH"):
+            build_scenario_outcome_record(candidate,make_candles(2),as_of=ANCHOR+timedelta(hours=1))
+
     def test_unsupported_horizon_rejected(self):
         with self.assertRaisesRegex(ValueError, "UNSUPPORTED_HORIZON"):
             build_outcome_record(make_report(), make_candles(), horizon_bars=3, as_of=ANCHOR)
@@ -131,6 +165,22 @@ class AIEPhase1DPostgresPersistenceTests(unittest.TestCase):
         cls.conn.execute("DROP SCHEMA IF EXISTS auction_intelligence CASCADE")
         cls.conn.execute("CREATE SCHEMA auction_intelligence")
         cls.conn.execute("""
+            CREATE TABLE auction_intelligence.scenario_outcomes (
+                scenario_outcome_id BIGSERIAL PRIMARY KEY,
+                scenario_card_id TEXT NOT NULL,
+                cohort TEXT NOT NULL,
+                review_id TEXT,
+                horizon_bars INTEGER NOT NULL CHECK (horizon_bars IN (2,8,24)),
+                status TEXT NOT NULL CHECK (status IN ('PENDING','RESOLVED','INSUFFICIENT_DATA')),
+                evaluated_at TIMESTAMPTZ,
+                resolved_through TIMESTAMPTZ,
+                outcome_payload JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                UNIQUE (scenario_card_id,cohort,horizon_bars),
+                CHECK ((cohort='SYSTEM_SCENARIO' AND review_id IS NULL) OR
+                       (cohort='HUMAN_APPROVED_SCENARIO' AND review_id IS NOT NULL)),
+                CHECK (status<>'RESOLVED' OR (evaluated_at IS NOT NULL AND resolved_through IS NOT NULL))
+            )
             CREATE TABLE auction_intelligence.outcomes (
                 outcome_id BIGSERIAL PRIMARY KEY,
                 report_id BIGINT NOT NULL,
@@ -156,12 +206,24 @@ class AIEPhase1DPostgresPersistenceTests(unittest.TestCase):
     def setUp(self):
         self.conn = self.psycopg.connect(os.environ["TEST_DATABASE_URL"])
         self.conn.execute("TRUNCATE auction_intelligence.outcomes RESTART IDENTITY")
+        self.conn.execute("TRUNCATE auction_intelligence.scenario_outcomes RESTART IDENTITY")
 
     def tearDown(self):
         self.conn.close()
 
     def insert(self, item):
         return persist_outcomes(self.conn, [item])[0]
+
+    def test_scenario_outcome_persistence_is_idempotent(self):
+        import uuid
+        card_id=str(uuid.uuid4())
+        item={"scenario_card_id":card_id,"cohort":"SYSTEM_SCENARIO","review_id":None,
+          "horizon_bars":2,"status":"RESOLVED","evaluated_at":ANCHOR+timedelta(hours=1),
+          "resolved_through":ANCHOR+timedelta(hours=1),"outcome_payload":{"measurement_only":True}}
+        first=persist_scenario_outcomes(self.conn,[item])[0]
+        again=persist_scenario_outcomes(self.conn,[item])[0]
+        self.assertEqual(first["scenario_outcome_id"],again["scenario_outcome_id"])
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM auction_intelligence.scenario_outcomes").fetchone()[0],1)
 
     def test_insert_creates_one_row_per_report_horizon(self):
         rows = persist_outcomes(self.conn, [record(horizon=h) for h in (2, 8, 24)])
