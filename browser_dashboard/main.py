@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import os
+import json
+import hmac
+import hashlib
 import time
 import logging
 import socket
@@ -13,7 +16,7 @@ from decimal import Decimal
 from urllib.parse import urlparse
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.responses import HTMLResponse, JSONResponse
 from psycopg.rows import dict_row
@@ -105,6 +108,54 @@ def require_dashboard_auth(credentials: HTTPBasicCredentials = Depends(security)
             headers={"WWW-Authenticate": "Basic"},
         )
     return credentials.username
+
+
+def _make_aie_csrf_token(username: str) -> str:
+    nonce=secrets.token_urlsafe(24)
+    secret=os.environ.get("DASHBOARD_PASSWORD","")
+    if not secret: raise HTTPException(status_code=503,detail="Dashboard authentication is not configured")
+    signature=hmac.new(secret.encode(),f"{username}:{nonce}".encode(),digestmod="sha256").hexdigest()
+    return nonce+"."+signature
+
+
+def _validate_aie_csrf(request: Request, username: str) -> None:
+    cookie=request.cookies.get("aie_csrf","")
+    header=request.headers.get("X-AIE-CSRF-Token","")
+    if not cookie or not header or not secrets.compare_digest(cookie,header):
+        raise HTTPException(status_code=403,detail="CSRF_TOKEN_MISSING_OR_MISMATCH")
+    try: nonce,signature=cookie.split(".",1)
+    except ValueError: raise HTTPException(status_code=403,detail="CSRF_TOKEN_INVALID")
+    secret=os.environ.get("DASHBOARD_PASSWORD","")
+    expected=hmac.new(secret.encode(),f"{username}:{nonce}".encode(),digestmod="sha256").hexdigest()
+    if not secret or not secrets.compare_digest(signature,expected):
+        raise HTTPException(status_code=403,detail="CSRF_TOKEN_INVALID")
+
+
+def _validated_aie_human_review_database_url() -> str:
+    url=os.environ.get("AIE_HUMAN_REVIEW_DATABASE_URL","")
+    parsed=urlparse(url)
+    accepted={EXPECTED_AIE_HOST,EXPECTED_AIE_HOST.replace("-pooler.c-",".c-")}
+    if parsed.scheme not in ("postgres","postgresql") or parsed.hostname not in accepted:
+        raise RuntimeError("AIE_HUMAN_REVIEW_DATABASE_URL must use the dedicated AIE ledger branch host")
+    if parsed.path.lstrip("/")!=EXPECTED_DATABASE or parsed.username!="aie_human_review_login":
+        raise RuntimeError("AIE_HUMAN_REVIEW_DATABASE_URL database or role mismatch")
+    return url
+
+
+def _connect_aie_human_review_writer():
+    url=_validated_aie_human_review_database_url()
+    conn=psycopg.connect(url,sslmode="require",row_factory=dict_row)
+    try:
+        identity=conn.execute("SELECT current_database() db,current_user usr,session_user su").fetchone()
+        mode=conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"]
+        if (identity["db"],identity["usr"],identity["su"])!=("amt_research","aie_human_review_login","aie_human_review_login"):
+            raise RuntimeError("AIE_HUMAN_REVIEW_WRITER_IDENTITY_MISMATCH")
+        if str(mode).lower() not in ("off","false","0"):
+            raise RuntimeError("AIE_HUMAN_REVIEW_WRITER_READ_ONLY")
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 
 def _json(value):
@@ -274,6 +325,17 @@ def load_auction_intelligence_latest():
             WHERE report_id = %s
             ORDER BY reference_engine
         """, (report["report_id"],)).fetchall()
+        try:
+            with conn.transaction():
+                scenario_card_records = conn.execute("""
+                    SELECT sc.scenario_card_id,sc.scenario_key,hr.decision,hr.reviewer,hr.reviewed_at
+                    FROM auction_intelligence.scenario_cards sc
+                    LEFT JOIN auction_intelligence.human_reviews hr USING(scenario_card_id)
+                    WHERE sc.report_id=%s ORDER BY sc.scenario_key
+                """,(report["report_id"],)).fetchall()
+        except psycopg.errors.UndefinedTable:
+            # PR5's migration is manual and may not yet be approved/applied.
+            scenario_card_records=[]
     payload = _json({
         "status": "READY",
         "report": report,
@@ -285,6 +347,7 @@ def load_auction_intelligence_latest():
     payload["report"]["live_freshness"] = _aie_live_freshness(
         report.get("candle_close")
     )
+    payload["report"]["scenario_card_records"] = _json(scenario_card_records)
     return payload
 
 
@@ -2169,7 +2232,71 @@ def auction_intelligence_latest(_username: str = Depends(require_dashboard_auth)
 
 @app.get("/", response_class=HTMLResponse)
 def index(_username: str = Depends(require_dashboard_auth)):
-    return HTML
+    token=_make_aie_csrf_token(_username)
+    response=HTMLResponse(HTML.replace("__AIE_CSRF_TOKEN__",json.dumps(token)))
+    response.set_cookie("aie_csrf",token,secure=True,httponly=True,samesite="strict",max_age=1800,path="/")
+    return response
+
+
+
+@app.post("/api/auction-intelligence/scenarios/{scenario_card_id}/review")
+async def review_auction_scenario(scenario_card_id: UUID, request: Request,
+                                 _username: str = Depends(require_dashboard_auth)):
+    _validate_aie_csrf(request,_username)
+    try: body=await request.json()
+    except Exception: raise HTTPException(status_code=400,detail="INVALID_JSON_BODY")
+    decision=body.get("decision") if isinstance(body,dict) else None
+    if decision not in {"APPROVE_TRACK_SHADOW","REJECT"}:
+        raise HTTPException(status_code=422,detail="INVALID_REVIEW_DECISION")
+    try:
+        body_key=UUID(str(body.get("idempotency_key")))
+        header_key=UUID(str(request.headers.get("Idempotency-Key","")))
+    except (ValueError,TypeError,AttributeError):
+        raise HTTPException(status_code=400,detail="IDEMPOTENCY_KEY_REQUIRED_AS_UUID")
+    if body_key!=header_key: raise HTTPException(status_code=400,detail="IDEMPOTENCY_KEY_HEADER_BODY_MISMATCH")
+    reviewer=_username
+    fingerprint=hashlib.sha256(json.dumps({"scenario_card_id":str(scenario_card_id),"reviewer":reviewer,"decision":decision},
+        sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+    # Eligibility is read through the existing AIE read-only role.
+    with _connect_aie_reader() as reader:
+        card=reader.execute("SELECT card_payload FROM auction_intelligence.scenario_cards WHERE scenario_card_id=%s",
+            (scenario_card_id,)).fetchone()
+    if not card: raise HTTPException(status_code=404,detail="SCENARIO_CARD_NOT_FOUND")
+    card_payload=card["card_payload"] or {}
+    if card_payload.get("status") not in {"CONDITIONAL","ACTIVE_DEFAULT"}:
+        raise HTTPException(status_code=409,detail="SCENARIO_CARD_NOT_ACTIVE_FOR_REVIEW")
+
+    try:
+        with _connect_aie_human_review_writer() as writer:
+            with writer.transaction():
+                row=writer.execute("""
+                  INSERT INTO auction_intelligence.human_reviews
+                    (scenario_card_id,reviewer,decision,reviewed_at,idempotency_key,request_fingerprint)
+                  VALUES (%s,%s,%s,clock_timestamp(),%s,%s)
+                  ON CONFLICT (idempotency_key) DO NOTHING
+                  RETURNING review_id,scenario_card_id,reviewer,decision,reviewed_at,idempotency_key,request_fingerprint
+                """,(scenario_card_id,reviewer,decision,body_key,fingerprint)).fetchone()
+                duplicate=False
+                if row is None:
+                    row=writer.execute("""
+                      SELECT review_id,scenario_card_id,reviewer,decision,reviewed_at,idempotency_key,request_fingerprint
+                      FROM auction_intelligence.human_reviews WHERE idempotency_key=%s
+                    """,(body_key,)).fetchone()
+                    if row is None: raise HTTPException(status_code=409,detail="IDEMPOTENCY_KEY_CONFLICT")
+                    if row["request_fingerprint"]!=fingerprint:
+                        raise HTTPException(status_code=409,detail="IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+                    duplicate=True
+    except HTTPException:
+        raise
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(status_code=409,detail="SCENARIO_CARD_ALREADY_REVIEWED") from exc
+    except Exception as exc:
+        logger.exception("AIE human review persistence unavailable")
+        raise HTTPException(status_code=503,detail="AIE human review writer unavailable or not provisioned") from exc
+    return JSONResponse(_json({"status":"RECORDED","review_id":row["review_id"],
+      "scenario_card_id":row["scenario_card_id"],"reviewer":row["reviewer"],"decision":row["decision"],
+      "reviewed_at":row["reviewed_at"],"duplicate":duplicate}))
 
 
 @app.get("/health")
@@ -2279,7 +2406,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  .confluence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.confluence-card{min-width:0;padding:13px;border:1px solid var(--line);border-radius:10px;background:#0e1723}.confluence-card h3{margin:0 0 8px;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.confluence-card .primary{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700}.confluence-card .secondary{margin-top:7px;color:var(--muted);font-size:11px;line-height:1.55;overflow-wrap:anywhere}.status-pill{display:inline-flex;align-items:center;flex-shrink:0;border:1px solid currentColor;border-radius:999px;padding:2px 8px;font-size:9px;line-height:1.5;letter-spacing:.06em;font-weight:800}.status-pill.green{color:var(--green);background:#123d30}.status-pill.red{color:var(--red);background:#48252c}.status-pill.amber{color:var(--amber);background:#3a2d13}.status-pill.cyan{color:var(--cyan);background:#123541}.status-pill.neutral{color:var(--muted);background:#172232}@media(max-width:650px){.confluence-grid{grid-template-columns:1fr}.confluence-card{padding:10px}}
 .archive-drawer{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:0 14px}.archive-drawer>summary{cursor:pointer;list-style:none;padding:14px 2px;color:var(--muted);font-size:12px;font-weight:750;letter-spacing:.07em}.archive-drawer>summary::-webkit-details-marker{display:none}.archive-drawer>summary:before{content:"＋";display:inline-block;margin-right:9px;color:var(--cyan)}.archive-drawer[open]>summary:before{content:"−"}.archive-drawer>section{margin-top:8px;margin-bottom:14px}.archive-drawer>section:last-of-type{margin-bottom:16px}.shadow-v2-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.shadow-v2-header h2{margin:0 0 3px}.shadow-v2-badge{white-space:nowrap;flex-shrink:0}.shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.shadow-v2-card{min-width:0}.shadow-v2-card strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}.shadow-v2-card .detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere}@media(max-width:767px){.shadow-v2-header{gap:6px}.shadow-v2-header h2{font-size:11px}.shadow-v2-header .sub{font-size:10px}.shadow-v2-badge{font-size:9px;padding:4px 6px}.shadow-v2-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.shadow-v2-card{padding:7px 6px}.shadow-v2-card small{font-size:9px;line-height:1.25}.shadow-v2-card strong{font-size:clamp(10px,2.8vw,14px)}.shadow-v2-card .detail{font-size:9px;line-height:1.3}}@media(max-width:390px){.shadow-v2-card{padding:6px 4px}.shadow-v2-card strong{font-size:10px}.shadow-v2-card .detail{font-size:8px}}
 
- .mentor-scenario-section{margin-top:14px}.mentor-scenario-section>h3{margin:0 0 9px;color:var(--cyan);font-size:11px;letter-spacing:.07em}.mentor-scenario-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.mentor-scenario-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-scenario-card h4{margin:0 0 7px;font-size:12px}.mentor-scenario-card .scenario-status{font-size:9px;font-weight:800;letter-spacing:.06em;color:var(--cyan)}.mentor-scenario-card dl{display:grid;grid-template-columns:1fr;gap:7px;margin:9px 0}.mentor-scenario-card dt{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}.mentor-scenario-card dd{margin:2px 0 0;font-size:11px;line-height:1.4;overflow-wrap:anywhere}.mentor-scenario-card .scenario-provenance{border-top:1px solid var(--line);padding-top:7px;color:var(--muted);font-size:10px;line-height:1.45}.mentor-scenario-card .scenario-provenance div{margin:4px 0}@media(max-width:900px){.mentor-scenario-grid{grid-template-columns:1fr}}
+ .mentor-scenario-section{margin-top:14px}.mentor-scenario-section>h3{margin:0 0 9px;color:var(--cyan);font-size:11px;letter-spacing:.07em}.mentor-scenario-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.mentor-scenario-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-scenario-card h4{margin:0 0 7px;font-size:12px}.mentor-scenario-card .scenario-status{font-size:9px;font-weight:800;letter-spacing:.06em;color:var(--cyan)}.mentor-scenario-card dl{display:grid;grid-template-columns:1fr;gap:7px;margin:9px 0}.mentor-scenario-card dt{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}.mentor-scenario-card dd{margin:2px 0 0;font-size:11px;line-height:1.4;overflow-wrap:anywhere}.mentor-scenario-card .scenario-provenance{border-top:1px solid var(--line);padding-top:7px;color:var(--muted);font-size:10px;line-height:1.45}.mentor-scenario-card .scenario-provenance div{margin:4px 0}.scenario-review-controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}.scenario-review-button{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:#172635;color:var(--text);font-size:10px;font-weight:700;cursor:pointer}.scenario-review-button:disabled{opacity:.42;cursor:not-allowed}.scenario-review-message{flex-basis:100%;font-size:10px;line-height:1.4;color:var(--muted)}@media(max-width:900px){.mentor-scenario-grid{grid-template-columns:1fr}}
  .mentor-hero{border-color:#3b566a;background:linear-gradient(145deg,#142536,#101a27 72%)}.mentor-hero>h2{color:var(--cyan)}.mentor-evidence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.mentor-evidence-item{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-evidence-item h3{margin:0 0 7px;color:var(--muted);font-size:11px;letter-spacing:.06em}.market-group{padding:16px}.market-group>.context-chart-grid{margin-top:0}@media(max-width:650px){.mentor-evidence-grid{grid-template-columns:1fr}.market-group{padding:10px}}
 .research-preview{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#0b1420}.research-preview h3{font-size:12px;letter-spacing:.06em;color:var(--cyan);margin:0 0 8px}.research-preview .preview-expiry{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}.research-preview dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.research-preview dl div{min-width:0}.research-preview dt{font-size:10px;color:var(--muted)}.research-preview dd{margin:2px 0 0;font:12px ui-monospace,monospace;overflow-wrap:anywhere}.research-preview .preview-note{font-size:11px;color:var(--muted)}.research-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}.research-kpi{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#111e2d}.research-kpi small{display:block;color:var(--muted);font-size:10px;font-weight:750;letter-spacing:.045em}.research-kpi strong{display:block;margin:7px 0 5px;font:700 clamp(17px,2vw,25px) ui-monospace,monospace;overflow-wrap:anywhere}.research-kpi span{display:block;color:var(--muted);font-size:11px;line-height:1.45;overflow-wrap:anywhere}.research-kpi .research-zone-badge{display:inline-block;width:max-content;margin-top:4px;padding:4px 7px;border-radius:99px;background:#263b36;color:#a7e2c4;font-weight:750}.research-kpi.ceiling .research-zone-badge{background:#40332a;color:#ffd0a5}.research-audit{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.research-audit>summary{cursor:pointer;list-style:none;color:var(--muted);font-size:11px;font-weight:750;letter-spacing:.04em;padding:6px 0}.research-audit>summary::-webkit-details-marker{display:none}.research-audit>summary:before{content:"＋";color:var(--cyan);margin-right:8px}.research-audit[open]>summary:before{content:"−"}.research-audit dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:9px 0}.research-audit dl div{min-width:0}.research-audit dt{font-size:10px;color:var(--muted)}.research-audit dd{margin:3px 0 0;font:11px ui-monospace,monospace;overflow-wrap:anywhere}.research-audit dd div{margin:3px 0}@media(max-width:900px){.research-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:767px){.research-preview dl,.research-audit dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head>
@@ -2530,7 +2657,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <footer>Research-only. No order routing, alerts, or execution. Developing values show persisted candle-by-candle V1.7 snapshots; live price and causal state use the latest available completed source candles. Refreshes every 60 seconds while this browser tab is visible.</footer>
 </div><!-- /btc-view -->
 </main>
-<script>
+<script>window.AIE_CSRF_TOKEN=__AIE_CSRF_TOKEN__;
 let activeMarket='btc';
 let latestBtcOverview=null,latestBtcOptions=null;
 let latestXautOverview=null,latestXautOptions=null;
@@ -2976,18 +3103,50 @@ async function refreshAuctionIntelligence(){
   const current=auction.current||{};
   const scenarioCards=current.conditional_scenarios||[];
   const provenanceOrder=['Price / AMT','Futures OI','Options OI Walls'];
+  const persistedScenarioCards=report.scenario_card_records||[];
   const scenarioField=(label,value)=>'<div><dt>'+escHtml(label)+'</dt><dd>'+escHtml(value||'Unavailable')+'</dd></div>';
   document.getElementById('aie-scenarios').innerHTML=scenarioCards.map(item=>{
    const provenance=(item.evidence_provenance||[]).slice().sort((a,b)=>provenanceOrder.indexOf(a.layer)-provenanceOrder.indexOf(b.layer)).map(layer=>
     '<div><b>'+escHtml(layer.layer)+'</b> · '+escHtml(layer.status||'UNAVAILABLE')+' · '+escHtml(stamp(layer.timestamp))+'<br>'+escHtml(layer.detail||'')
    ).join('');
+   const review=persistedScenarioCards.find(row=>row.scenario_key===item.id)||{};
+   const active=['CONDITIONAL','ACTIVE_DEFAULT'].includes(item.status);
+   const cardId=review.scenario_card_id||'';
+   const reviewed=review.decision?('Reviewed '+review.decision+' by '+review.reviewer+' · '+stamp(review.reviewed_at)):'';
+   const reviewControls='<div class="scenario-review-controls">'+
+    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="APPROVE_TRACK_SHADOW" '+(!cardId||!active||review.decision?'disabled':'')+'>Approve / Track in Shadow</button>'+
+    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="REJECT" '+(!cardId||!active||review.decision?'disabled':'')+'>Reject</button>'+
+    '<span class="scenario-review-message">'+escHtml(reviewed||(!cardId?'Waiting for approved AIE migration/card persistence.':(!active?'Review controls apply to active conditional/default cards.':'No human review recorded.')) )+'</span></div>';
    return '<article class="mentor-scenario-card"><h4>'+escHtml(item.title||item.id)+'</h4>'+
     '<div class="scenario-status">'+escHtml(item.status||'UNAVAILABLE')+' · '+escHtml(item.direction||'UNRESOLVED')+'</div><dl>'+
     scenarioField('Trigger',item.trigger)+scenarioField('Entry Reference',item.entry_reference)+
     scenarioField('Hard Stop / Invalidation',item.hard_stop_invalidation)+scenarioField('Target',item.target)+
     '</dl><div class="scenario-provenance"><b>Timestamped Evidence Provenance</b>'+provenance+'</div>'+
-    '<div class="scenario-provenance">'+escHtml(item.qualification||'Conditional research only.')+'</div></article>';
+    '<div class="scenario-provenance">'+escHtml(item.qualification||'Conditional research only.')+'</div>'+reviewControls+'</article>';
   }).join('')||'<div class="mentor-scenario-card">No scenario payload recorded.</div>';
+  document.querySelectorAll('.scenario-review-button').forEach(button=>{
+   button.addEventListener('click',async()=>{
+    const cardId=button.dataset.reviewCard,decision=button.dataset.reviewDecision;
+    if(!cardId||button.disabled)return;
+    const controls=button.closest('.scenario-review-controls');
+    const message=controls.querySelector('.scenario-review-message');
+    controls.querySelectorAll('button').forEach(b=>b.disabled=true);
+    message.textContent='Submitting authenticated review…';
+    const idempotencyKey=crypto.randomUUID();
+    try{
+     const response=await fetch('/api/auction-intelligence/scenarios/'+encodeURIComponent(cardId)+'/review',{
+      method:'POST',headers:{'Content-Type':'application/json','X-AIE-CSRF-Token':window.AIE_CSRF_TOKEN,'Idempotency-Key':idempotencyKey},
+      body:JSON.stringify({decision:decision,idempotency_key:idempotencyKey})
+     });
+     const result=await response.json();
+     if(!response.ok)throw new Error(result.detail||'Review request failed');
+     message.textContent='Recorded '+result.decision+' by '+result.reviewer+' · '+stamp(result.reviewed_at)+' · '+(result.duplicate?'idempotent replay':'saved');
+    }catch(error){
+     message.textContent='Review not recorded: '+error.message;
+     controls.querySelectorAll('button').forEach(b=>b.disabled=false);
+    }
+   });
+  });
   document.getElementById('aie-evidence').textContent=
    'Live staleness · '+live.status+' ('+liveAge+') · Stored-at-generation freshness · '+(dq.freshness||'UNKNOWN')+
    ' · OI alignment · '+(dq.oi_alignment||'UNKNOWN')+

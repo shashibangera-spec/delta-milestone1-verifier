@@ -58,6 +58,16 @@ class ChainedCycleTests(unittest.TestCase):
         self.assertEqual(calls, ["observer", "outcomes"])
         self.assertEqual(result, {"observer": "observer-ok", "outcomes": "outcomes-ok"})
 
+    def test_scenario_outcome_grading_runs_after_regular_phase1d_outcomes(self):
+        calls=[]
+        result=run_cycle(
+            observer_runner=lambda: calls.append("observer") or "observer-ok",
+            outcome_runner=lambda: calls.append("regular-outcomes") or "regular-ok",
+            scenario_outcome_runner=lambda: calls.append("scenario-outcomes") or "scenario-ok",
+        )
+        self.assertEqual(calls,["observer","regular-outcomes","scenario-outcomes"])
+        self.assertEqual(result,{"observer":"observer-ok","outcomes":"regular-ok","scenario_outcomes":"scenario-ok"})
+
     def test_observer_failure_prevents_outcome_evaluation(self):
         calls = []
         def fail_observer():

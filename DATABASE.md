@@ -154,3 +154,29 @@ The Phase 1C evaluator is currently a pure offline Python module. It consumes an
 The `aie_phase1d.py` workflow adapter reads `research.delta_candles` from source branch `br-lingering-grass-ao07mgrx` and AIE reports/outcomes from the dedicated ledger branch. Each reader begins with `SET TRANSACTION READ ONLY`. The source window starts inclusively at the report's original `candle_close`, is capped at 12 hours (24 subsequent 30-minute bars), and excludes any candle whose interval has not closed by the supplied `as_of` time.
 
 The scheduled Phase 1D workflow persists deterministic horizon results only to `auction_intelligence.outcomes` on the AIE ledger branch. The persistence adapter is tested against disposable PostgreSQL in CI as well as exercised by the approved workflow. RESOLVED rows are immutable; INSUFFICIENT_DATA may later resolve but cannot be downgraded to PENDING. It does not write source candles, Playbook ledgers, or Supabase.
+
+
+## PR 5 — Human review and separate scenario outcome grading (manual AIE-branch migration)
+
+Migration `migrations/20261210_aie_human_review_scenarios.sql` is manual and limited to
+`amt_research` on `br-dark-forest-aol90jwa`. It creates `auction_intelligence.scenario_cards`,
+`human_reviews`, and `scenario_outcomes`, plus the least-privilege `aie_human_review_login`.
+It is never applied by CI. AIE reports and their card payloads remain immutable; cards are
+persisted idempotently by report id and scenario key.
+
+The dashboard review POST is HTTP Basic-authenticated, HMAC-signed CSRF-token and
+HttpOnly/Secure/SameSite cookie protected, and requires a UUID idempotency key. Each card
+accepts one immutable decision: `APPROVE_TRACK_SHADOW` or `REJECT`. Review writer grants
+are limited to insert and select of idempotency columns on `human_reviews`; it cannot read
+market reports/cards or update/delete decisions. The dashboard's existing AIE read-only
+role is used for card eligibility and display.
+
+Phase 1D records separate `SYSTEM_SCENARIO` and `HUMAN_APPROVED_SCENARIO` cohorts at
+2/8/24 completed 30-minute bars. Approved cohort inclusion requires the review timestamp
+to be strictly before `report.candle_close + interval '30 minutes'`, excluding reviews
+submitted after the first forward bar has closed. Outcomes contain path-return/excursion
+measurements and scenario target/invalidation-touch observations, not trade fills, win
+probabilities, or execution claims. Resolved rows are immutable; pending/insufficient rows
+follow the existing Phase 1D status progression.
+
+No SQL was executed. Source/production Neon branches and Supabase remain untouched.

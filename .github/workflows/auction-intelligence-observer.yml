@@ -10,6 +10,7 @@ on:
       - 'outcome_evaluator.py'
       - 'browser_dashboard/main.py'
       - 'tests/test_aie_*.py'
+      - 'migrations/20261210_aie_human_review_scenarios.sql'
       - '.github/workflows/auction-intelligence-observer.yml'
       - '.github/workflows/scheduled-single-cycle-collector.yml'
   workflow_dispatch:
