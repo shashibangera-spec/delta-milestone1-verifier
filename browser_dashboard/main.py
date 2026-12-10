@@ -2238,6 +2238,67 @@ def index(_username: str = Depends(require_dashboard_auth)):
     return response
 
 
+
+@app.post("/api/auction-intelligence/scenarios/{scenario_card_id}/review")
+async def review_auction_scenario(scenario_card_id: UUID, request: Request,
+                                 _username: str = Depends(require_dashboard_auth)):
+    _validate_aie_csrf(request,_username)
+    try: body=await request.json()
+    except Exception: raise HTTPException(status_code=400,detail="INVALID_JSON_BODY")
+    decision=body.get("decision") if isinstance(body,dict) else None
+    if decision not in {"APPROVE_TRACK_SHADOW","REJECT"}:
+        raise HTTPException(status_code=422,detail="INVALID_REVIEW_DECISION")
+    try:
+        body_key=UUID(str(body.get("idempotency_key")))
+        header_key=UUID(str(request.headers.get("Idempotency-Key","")))
+    except (ValueError,TypeError,AttributeError):
+        raise HTTPException(status_code=400,detail="IDEMPOTENCY_KEY_REQUIRED_AS_UUID")
+    if body_key!=header_key: raise HTTPException(status_code=400,detail="IDEMPOTENCY_KEY_HEADER_BODY_MISMATCH")
+    reviewer=_username
+    fingerprint=hashlib.sha256(json.dumps({"scenario_card_id":str(scenario_card_id),"reviewer":reviewer,"decision":decision},
+        sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+    # Eligibility is read through the existing AIE read-only role.
+    with _connect_aie_reader() as reader:
+        card=reader.execute("SELECT card_payload FROM auction_intelligence.scenario_cards WHERE scenario_card_id=%s",
+            (scenario_card_id,)).fetchone()
+    if not card: raise HTTPException(status_code=404,detail="SCENARIO_CARD_NOT_FOUND")
+    card_payload=card["card_payload"] or {}
+    if card_payload.get("status") not in {"CONDITIONAL","ACTIVE_DEFAULT"}:
+        raise HTTPException(status_code=409,detail="SCENARIO_CARD_NOT_ACTIVE_FOR_REVIEW")
+
+    try:
+        with _connect_aie_human_review_writer() as writer:
+            with writer.transaction():
+                row=writer.execute("""
+                  INSERT INTO auction_intelligence.human_reviews
+                    (scenario_card_id,reviewer,decision,reviewed_at,idempotency_key,request_fingerprint)
+                  VALUES (%s,%s,%s,clock_timestamp(),%s,%s)
+                  ON CONFLICT (idempotency_key) DO NOTHING
+                  RETURNING review_id,scenario_card_id,reviewer,decision,reviewed_at,idempotency_key,request_fingerprint
+                """,(scenario_card_id,reviewer,decision,body_key,fingerprint)).fetchone()
+                duplicate=False
+                if row is None:
+                    row=writer.execute("""
+                      SELECT review_id,scenario_card_id,reviewer,decision,reviewed_at,idempotency_key,request_fingerprint
+                      FROM auction_intelligence.human_reviews WHERE idempotency_key=%s
+                    """,(body_key,)).fetchone()
+                    if row is None: raise HTTPException(status_code=409,detail="IDEMPOTENCY_KEY_CONFLICT")
+                    if row["request_fingerprint"]!=fingerprint:
+                        raise HTTPException(status_code=409,detail="IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST")
+                    duplicate=True
+    except HTTPException:
+        raise
+    except psycopg.errors.UniqueViolation as exc:
+        raise HTTPException(status_code=409,detail="SCENARIO_CARD_ALREADY_REVIEWED") from exc
+    except Exception as exc:
+        logger.exception("AIE human review persistence unavailable")
+        raise HTTPException(status_code=503,detail="AIE human review writer unavailable or not provisioned") from exc
+    return JSONResponse(_json({"status":"RECORDED","review_id":row["review_id"],
+      "scenario_card_id":row["scenario_card_id"],"reviewer":row["reviewer"],"decision":row["decision"],
+      "reviewed_at":row["reviewed_at"],"duplicate":duplicate}))
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "btc-v17-v2-dashboard"}
