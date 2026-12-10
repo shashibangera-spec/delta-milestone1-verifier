@@ -189,16 +189,31 @@ class AIEShadowTradeOfflineTests(unittest.TestCase):
         out=process_finalized_candle(trade,candle())
         self.assertTrue(out["duplicate"])
 
-    def test_U041_idempotency_accepts_supported_endpoint(self):
-        self.assertEqual(len(request_fingerprint("/entry","key",{"price":1})),64)
+    def test_U041_idempotency_first_request_persists_cached_response(self):
+        conn=FakeIdempotencyConnection()
+        result=execute_persistent_idempotency(conn,endpoint="/entry",idempotency_key="u41",
+            payload={"price":100},operation=lambda:{"status":"ACTIVE"})
+        self.assertEqual(result,{"status":"ACTIVE","idempotent_replay":False})
+        self.assertIsNotNone(conn.rows[("/entry","u41")]["response_json"])
 
-    def test_U042_idempotency_rejects_missing_key(self):
-        with self.assertRaisesRegex(TradeValidationError,"IDEMPOTENCY_KEY_REQUIRED"):
-            request_fingerprint("/entry","",{})
+    def test_U042_idempotency_retry_returns_cached_response_without_reexecution(self):
+        conn=FakeIdempotencyConnection();calls=[]
+        operation=lambda:(calls.append(1) or {"status":"ACTIVE"})
+        execute_persistent_idempotency(conn,endpoint="/entry-plan",idempotency_key="u42",
+            payload={"target":110},operation=operation)
+        replay=execute_persistent_idempotency(conn,endpoint="/entry-plan",idempotency_key="u42",
+            payload={"target":110},operation=operation)
+        self.assertEqual(calls,[1])
+        self.assertTrue(replay["idempotent_replay"])
+        self.assertEqual(replay["status"],"ACTIVE")
 
-    def test_U043_idempotency_rejects_unknown_endpoint(self):
-        with self.assertRaisesRegex(TradeValidationError,"UNSUPPORTED_IDEMPOTENCY_ENDPOINT"):
-            request_fingerprint("/delete","key",{})
+    def test_U043_idempotency_rejects_same_key_with_changed_request(self):
+        conn=FakeIdempotencyConnection()
+        execute_persistent_idempotency(conn,endpoint="/close",idempotency_key="u43",
+            payload={"exit_price":101},operation=lambda:{"status":"CLOSED_HUMAN"})
+        with self.assertRaisesRegex(TradeValidationError,"IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+            execute_persistent_idempotency(conn,endpoint="/close",idempotency_key="u43",
+                payload={"exit_price":102},operation=lambda:{"status":"WRONG"})
 
     def test_U044_request_hash_is_stable(self):
         self.assertEqual(request_fingerprint("/close","k",{"a":1}),request_fingerprint("/close","k",{"a":1}))
@@ -232,6 +247,28 @@ class AIEShadowTradeOfflineTests(unittest.TestCase):
         out=close_trade_human(trade,exit_price=104,exit_at=T0,now=T0+BAR)
         self.assertEqual(out["state"],"CLOSED_HUMAN")
         self.assertEqual(out["exit_provenance"],"HUMAN_REPORTED_NOT_BROKER_VERIFIED")
+
+
+class FakeCursor:
+    def __init__(self,row=None): self.row=row
+    def fetchone(self): return self.row
+
+class FakeIdempotencyConnection:
+    def __init__(self): self.rows={}
+    def execute(self,sql,params):
+        if "INSERT INTO auction_intelligence.shadow_trade_requests" in sql:
+            endpoint,key,digest=params
+            self.rows.setdefault((endpoint,key),{"request_hash":digest,"response_json":None})
+            return FakeCursor()
+        if "SELECT request_hash, response_json" in sql:
+            endpoint,key=params
+            return FakeCursor(self.rows[(endpoint,key)])
+        if "UPDATE auction_intelligence.shadow_trade_requests" in sql:
+            raw,endpoint,key=params
+            import json
+            self.rows[(endpoint,key)]["response_json"]=json.loads(raw)
+            return FakeCursor()
+        raise AssertionError("Unexpected SQL in idempotency unit fake")
 
 
 if __name__=="__main__":
