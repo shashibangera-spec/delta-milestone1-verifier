@@ -92,7 +92,7 @@ class ChainedCycleTests(unittest.TestCase):
         self.assertNotIn("_cached_json", source)
         self.assertIn("STALE ('+liveAge+')", HTML)
         self.assertIn("CURRENT only when report age ≤ ", HTML)
-        self.assertIn("if(activeMarket==='btc')refreshAuctionIntelligence();", HTML)
+        self.assertIn("if(!document.hidden && activeMarket==='btc')refreshAuctionIntelligence();", HTML)
         self.assertIn("if(activeMarket==='btc'){refresh().catch(()=>{});refreshAuctionIntelligence();}", HTML)
 
 
