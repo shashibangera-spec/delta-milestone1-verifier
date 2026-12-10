@@ -2194,3 +2194,27 @@ def test_human_review_dashboard_controls_are_authenticated_csrf_and_idempotency_
     assert "SCENARIO_CARD_ALREADY_REVIEWED" in source
     assert "APPROVE_TRACK_SHADOW" in source and "REJECT" in source
     assert "AIE_HUMAN_REVIEW_DATABASE_URL" in inspect.getsource(_validated_aie_human_review_database_url)
+
+
+def test_aie_human_review_buttons_use_document_delegation_and_resilient_post_feedback():
+    from browser_dashboard.main import HTML
+
+    # The scenario cards are replaced via innerHTML during polling, so the handler
+    # must be delegated from a persistent root rather than bound to transient buttons.
+    assert "document.addEventListener('click',async event=>" in HTML
+    assert "event.target.closest('.scenario-review-button')" in HTML
+    assert "document.querySelectorAll('.scenario-review-button').forEach(button=>" not in HTML
+    # UUID generation must work where crypto.randomUUID is unavailable.
+    assert "typeof window.crypto.randomUUID==='function'" in HTML
+    assert "'aie-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)" in HTML
+    # Ensure cookie-compatible same-origin POST carries both anti-CSRF and idempotency headers.
+    assert "method:'POST'" in HTML
+    assert "'X-AIE-CSRF-Token':csrfToken" in HTML
+    assert "'Idempotency-Key':idempotencyKey" in HTML
+    assert "credentials:'same-origin'" in HTML
+    assert "body:JSON.stringify({decision:decision,idempotency_key:idempotencyKey})" in HTML
+    # User-visible in-flight and failure feedback is asserted to guard regressions.
+    assert "button.textContent='Saving...'" in HTML
+    assert "Review not recorded:" in HTML
+    assert "window.alert(message.textContent)" in HTML
+    assert "Recorded '+result.decision" in HTML
