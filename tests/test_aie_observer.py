@@ -1,0 +1,160 @@
+import math
+import unittest
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from urllib.parse import urlparse
+
+from aie_observer_safety import (
+    LEDGER_ALLOWED_HOSTS, SOURCE_ALLOWED_HOSTS, auction_sequence_accounting,
+    finite_number, stable_candle_fingerprint_rows, validate_actual_identity,
+    validate_dsn_target, validate_rows, valid_ohlc,
+)
+from auction_observer_phase1b import build_tpo_profile, fingerprint_inputs, summarize_session
+
+UTC = timezone.utc
+START = datetime(2026, 12, 10, 0, 0, tzinfo=UTC)
+
+
+def row(index=0, **overrides):
+    stamp = START + timedelta(minutes=30 * index)
+    result = {
+        "candle_time": stamp,
+        "price_open": 100.0, "price_high": 102.0,
+        "price_low": 99.0, "price_close": 101.0,
+        "price_volume": 10.0,
+        "oi_id": index + 1, "oi_open": 50.0, "oi_high": 52.0,
+        "oi_low": 49.0, "oi_close": 51.0,
+        "price_retrieved_at": stamp + timedelta(minutes=1),
+        "oi_retrieved_at": stamp + timedelta(minutes=1),
+    }
+    result.update(overrides)
+    return result
+
+
+class AIEObserverSafetyTests(unittest.TestCase):
+    def test_dsn_requires_expected_host_database_and_role(self):
+        good = urlparse(
+            "postgresql://amt_dashboard_ro:secret@"
+            "ep-sparkling-queen-aoqgp0mw-pooler.c-2.ap-southeast-1.aws.neon.tech/amt_research"
+        )
+        validate_dsn_target(good, allowed_hosts=SOURCE_ALLOWED_HOSTS,
+                            expected_role="amt_dashboard_ro")
+        for dsn, role, hosts, error in [
+            (good._replace(hostname="wrong.example"), "amt_dashboard_ro",
+             SOURCE_ALLOWED_HOSTS, "HOST_NOT_ALLOWLISTED"),
+            (good._replace(username="postgres"), "amt_dashboard_ro",
+             SOURCE_ALLOWED_HOSTS, "ROLE_MISMATCH"),
+            (good._replace(path="/other"), "amt_dashboard_ro",
+             SOURCE_ALLOWED_HOSTS, "IDENTITY_INVALID"),
+        ]:
+            with self.assertRaisesRegex(RuntimeError, error):
+                validate_dsn_target(dsn, allowed_hosts=hosts, expected_role=role)
+
+    def test_actual_connection_identity_checks_effective_and_session_role(self):
+        info = SimpleNamespace(dbname="amt_research", user="aie_report_writer",
+                               host=next(iter(LEDGER_ALLOWED_HOSTS)))
+        valid = {"database": "amt_research", "current_user": "aie_report_writer",
+                 "session_user": "aie_report_writer"}
+        validate_actual_identity(info, valid, allowed_hosts=LEDGER_ALLOWED_HOSTS,
+                                 expected_role="aie_report_writer")
+        bad = dict(valid, session_user="postgres")
+        with self.assertRaisesRegex(RuntimeError, "SESSION_IDENTITY"):
+            validate_actual_identity(info, bad, allowed_hosts=LEDGER_ALLOWED_HOSTS,
+                                     expected_role="aie_report_writer")
+
+    def test_finite_numeric_guards_reject_nan_infinity_and_nonpositive_prices(self):
+        for value in (float("nan"), float("inf"), float("-inf"), None, "bad"):
+            self.assertFalse(finite_number(value))
+        self.assertFalse(finite_number(0, positive=True))
+        self.assertFalse(finite_number(-1, nonnegative=True))
+        self.assertTrue(finite_number(0, nonnegative=True))
+
+    def test_price_ohlc_consistency_and_positive_price(self):
+        good = row()
+        self.assertTrue(valid_ohlc(good))
+        self.assertFalse(valid_ohlc(dict(good, price_high=100.5)))
+        self.assertFalse(valid_ohlc(dict(good, price_open=0)))
+        self.assertFalse(valid_ohlc(dict(good, price_close=float("nan"))))
+
+    def test_validator_reports_invalid_price_oi_volume_and_duplicate_rows(self):
+        rows = [
+            row(0, price_close=103.0, price_volume=float("inf")),
+            row(1, oi_high=48.0),
+            row(1),
+        ]
+        quality = validate_rows(rows)
+        self.assertEqual(quality["invalid_price_ohlc_rows"], 1)
+        self.assertEqual(quality["invalid_volume_rows"], 1)
+        self.assertEqual(quality["invalid_oi_ohlc_rows"], 1)
+        self.assertEqual(quality["duplicate_candle_timestamps"], 1)
+        self.assertEqual(quality["sequence_quality"], "CHECK")
+
+    def test_missing_oi_is_counted_without_breaking_price_sequence(self):
+        quality = validate_rows([row(0), row(1, oi_id=None)])
+        self.assertEqual(quality["oi_missing_rows"], 1)
+        self.assertEqual(quality["price_non_30m_steps"], 0)
+
+    def test_expected_bar_accounting_detects_missing_first_middle_and_tail(self):
+        expected_close = START + timedelta(hours=2)
+        full = [row(i) for i in range(4)]
+        self.assertTrue(auction_sequence_accounting(full, START, expected_close)["sequence_complete"])
+        for missing_index in (0, 2, 3):
+            partial = [item for i, item in enumerate(full) if i != missing_index]
+            result = auction_sequence_accounting(partial, START, expected_close)
+            self.assertFalse(result["sequence_complete"])
+            self.assertEqual(result["missing_expected_bars"], 1)
+
+    def test_expected_bar_accounting_detects_duplicate_and_unexpected(self):
+        expected_close = START + timedelta(hours=1)
+        result = auction_sequence_accounting(
+            [row(0), row(0), row(2)], START, expected_close
+        )
+        self.assertFalse(result["sequence_complete"])
+        self.assertEqual(result["duplicate_timestamps"], 1)
+        self.assertEqual(result["unexpected_timestamps"], 1)
+
+    def test_profile_rejects_bad_parameters_and_skips_invalid_ohlc(self):
+        with self.assertRaisesRegex(ValueError, "row_size"):
+            build_tpo_profile([row()], 0, 0.70)
+        with self.assertRaisesRegex(ValueError, "value_area_pct"):
+            build_tpo_profile([row()], 50, float("nan"))
+        result = build_tpo_profile([row(price_high=98.0)], 1, 0.70)
+        self.assertFalse(result["available"])
+
+    def test_profile_labels_tpo_count_as_row_hits_not_candles(self):
+        result = build_tpo_profile([row()], 1, 0.70)
+        self.assertTrue(result["available"])
+        self.assertEqual(result["method"], "range_overlap_tpo_prototype_v1")
+        self.assertEqual(result["total_tpos_definition"],
+                         "sum_of_price_row_hits_not_number_of_candles")
+
+    def test_session_uses_only_valid_price_rows_and_matched_oi_endpoints(self):
+        rows = [
+            row(0, oi_open=50.0, oi_close=51.0),
+            row(1, price_high=90.0, price_close=101.0, oi_open=60.0, oi_close=61.0),
+            row(2, oi_id=None, oi_open=None, oi_close=None),
+        ]
+        summary = summarize_session(rows)
+        self.assertEqual(summary["completed_bars"], 2)
+        self.assertEqual(summary["session_high"], 102.0)
+        self.assertEqual(summary["oi_open"], 50.0)
+        self.assertEqual(summary["oi_last_close"], 61.0)
+        self.assertEqual(summary["oi_observation_end"], rows[1]["candle_time"])
+
+    def test_fingerprint_ignores_retrieval_metadata_but_not_market_values(self):
+        first = [row(0)]
+        second = [dict(first[0], price_retrieved_at=START + timedelta(hours=5),
+                       oi_retrieved_at=START + timedelta(hours=6))]
+        self.assertEqual(fingerprint_inputs(first), fingerprint_inputs(second))
+        changed = [dict(first[0], price_close=101.5)]
+        self.assertNotEqual(fingerprint_inputs(first), fingerprint_inputs(changed))
+
+    def test_stable_rows_do_not_mutate_input(self):
+        source = [row(0)]
+        before = repr(source)
+        stable_candle_fingerprint_rows(source)
+        self.assertEqual(repr(source), before)
+
+
+if __name__ == "__main__":
+    unittest.main()
