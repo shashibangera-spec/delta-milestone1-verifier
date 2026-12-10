@@ -256,6 +256,62 @@ class AIEObserverSafetyTests(unittest.TestCase):
         self.assertNotIn("entry", result)
         self.assertNotIn("stop", result)
 
+    def test_options_walls_use_latest_snapshot_at_or_before_completed_close(self):
+        from auction_observer_phase1b import fetch_options_oi_walls
+        class Result:
+            def fetchall(self):
+                return [
+                    {"snapshot_ts":START+timedelta(minutes=30),"expiry_ts":START+timedelta(days=30),"expiry_date":"2027-01-09","contract_type":"call_options","strike_price":100.0,"oi_btc":12.0,"spot_price":100.0},
+                    {"snapshot_ts":START+timedelta(minutes=30),"expiry_ts":START+timedelta(days=30),"expiry_date":"2027-01-09","contract_type":"call_options","strike_price":110.0,"oi_btc":20.0,"spot_price":100.0},
+                    {"snapshot_ts":START+timedelta(minutes=30),"expiry_ts":START+timedelta(days=30),"expiry_date":"2027-01-09","contract_type":"put_options","strike_price":90.0,"oi_btc":25.0,"spot_price":100.0}]
+        class Connection:
+            def execute(self,query,params):
+                self.query,self.params=query,params
+                return Result()
+        conn=Connection(); result=fetch_options_oi_walls(conn,START+timedelta(hours=1))
+        self.assertEqual(result["status"],"AVAILABLE")
+        self.assertEqual(result["call_wall"],{"strike":110.0,"oi_btc":20.0})
+        self.assertEqual(result["put_wall"],{"strike":90.0,"oi_btc":25.0})
+        self.assertIn("snapshot_ts <= %(as_of)s",conn.query)
+
+    def test_scenario_cards_are_deterministic_and_require_two_bar_acceptance(self):
+        from auction_observer_phase1b import build_conditional_scenarios
+        session={"available":True,"last_close":105.0,"last_candle_close_time":START+timedelta(hours=1),
+          "price_location":"ABOVE_DEVELOPING_VALUE","developing_profile":{"available":True,"vah":100.0,"val":90.0,"poc":{"low":95.0}},
+          "location_episode":{"state":"ABOVE_DEVELOPING_VALUE","bar_count":2,"label":"Bar #2"},
+          "intrabar_boundary_wick_interaction":{"tags":[],"latest_high":106.0,"latest_low":101.0},
+          "oi_last_close":None}
+        quality={"auction_sequence":{"sequence_complete":True},"price_ohlc_quality":"PASS"}
+        cards=build_conditional_scenarios(session,{"session_high":110.0},{"status":"UNAVAILABLE"},quality,"CURRENT")
+        self.assertEqual([c["id"] for c in cards],["EDGE_FADE","SUSTAINED_ACCEPTANCE","STAND_ASIDE"])
+        self.assertEqual(cards[1]["status"],"CONDITIONAL")
+        self.assertEqual(cards[1]["direction"],"LONG")
+        self.assertIn("100.0",cards[1]["hard_stop_invalidation"])
+        self.assertIn("110.0",cards[1]["target"])
+        self.assertEqual(cards[2]["status"],"NOT_PRIMARY")
+        stale=build_conditional_scenarios(session,{},{"status":"UNAVAILABLE"},quality,"DATA_DELAYED")
+        self.assertEqual(stale[1]["status"],"NOT_MET")
+        self.assertEqual(stale[2]["status"],"ACTIVE_DEFAULT")
+        for card in cards:
+            self.assertEqual([x["layer"] for x in card["evidence_provenance"]],["Price / AMT","Futures OI","Options OI Walls"])
+            for key in ("trigger","entry_reference","hard_stop_invalidation","target"):self.assertTrue(card[key])
+
+    def test_edge_fade_uses_failed_wick_boundary_poc_and_extreme(self):
+        from auction_observer_phase1b import build_conditional_scenarios
+        session={"available":True,"last_close":99.0,"last_candle_close_time":START+timedelta(hours=1),
+          "price_location":"WITHIN_DEVELOPING_VALUE","developing_profile":{"available":True,"vah":100.0,"val":90.0,"poc":{"low":95.0}},
+          "location_episode":{"state":"WITHIN_DEVELOPING_VALUE","bar_count":1},
+          "intrabar_boundary_wick_interaction":{"tags":["FAILED_BREAKOUT_WICK"],"latest_high":102.0,"latest_low":94.0},
+          "oi_last_close":51.0}
+        cards=build_conditional_scenarios(session,{},{"status":"UNAVAILABLE"},
+          {"auction_sequence":{"sequence_complete":True},"price_ohlc_quality":"PASS"},"CURRENT")
+        self.assertEqual(cards[0]["status"],"CONDITIONAL")
+        self.assertEqual(cards[0]["direction"],"SHORT")
+        self.assertIn("100.0",cards[0]["entry_reference"])
+        self.assertIn("102.0",cards[0]["hard_stop_invalidation"])
+        self.assertIn("95.0",cards[0]["target"])
+        self.assertEqual(cards[2]["status"],"NOT_PRIMARY")
+
     def test_nonfinite_volume_is_excluded_from_session_volume_metrics(self):
         summary = summarize_session([
             row(0, price_volume=float("nan")),

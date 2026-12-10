@@ -318,10 +318,110 @@ def location_episode_and_wick_metadata(rows: list[dict]) -> dict:
                 "val": val,
                 "high_pierced_vah": high is not None and high > vah,
                 "low_pierced_val": low is not None and low < val,
+                "latest_high": high,
+                "latest_low": low,
                 "tags": tags,
             }
     return {"location_episode": episode, "intrabar_boundary_wick_interaction": wick}
 
+
+
+def fetch_options_oi_walls(conn, as_of: datetime) -> dict:
+    """Read front-expiry BTC OI walls from the latest fresh snapshot at/before AMT close."""
+    try:
+        rows=conn.execute("""
+            WITH latest AS (SELECT max(snapshot_ts) AS ts FROM options_oi.btc_chain_snapshots
+                WHERE snapshot_ts <= %(as_of)s AND snapshot_ts >= %(as_of)s-interval '45 minutes')
+            SELECT s.snapshot_ts,s.expiry_ts,s.expiry_date,s.contract_type,s.strike_price,s.oi_btc,s.spot_price
+            FROM options_oi.btc_chain_snapshots s JOIN latest l ON s.snapshot_ts=l.ts
+            WHERE s.expiry_ts>s.snapshot_ts ORDER BY s.expiry_ts,s.strike_price
+        """,{"as_of":as_of}).fetchall()
+    except Exception:
+        return {"status":"UNAVAILABLE","reason":"OPTIONS_OI_READ_FAILED","snapshot_ts":None,"call_wall":None,"put_wall":None}
+    if not rows:
+        return {"status":"UNAVAILABLE","reason":"NO_FRESH_OPTIONS_SNAPSHOT_AS_OF_AMT_CLOSE","snapshot_ts":None,"call_wall":None,"put_wall":None}
+    snap=rows[0].get("snapshot_ts")
+    expiries=sorted({r["expiry_ts"] for r in rows if r.get("expiry_ts") is not None and r["expiry_ts"]>snap})
+    if not expiries:return {"status":"UNAVAILABLE","reason":"NO_ACTIVE_EXPIRY","snapshot_ts":snap,"call_wall":None,"put_wall":None}
+    expiry=expiries[0]; selected=[r for r in rows if r.get("expiry_ts")==expiry]
+    spots=[float(r["spot_price"]) for r in selected if finite_number(r.get("spot_price"),positive=True)]
+    spot=spots[0] if spots else None
+    strikes=sorted({float(r["strike_price"]) for r in selected if finite_number(r.get("strike_price"),positive=True)})
+    if spot is not None and strikes:
+        atm=min(range(len(strikes)),key=lambda i:(abs(strikes[i]-spot),strikes[i]))
+        strikes=strikes[max(0,atm-18):atm+19]
+    allowed=set(strikes); totals={"CALL":{},"PUT":{}}
+    for r in selected:
+        side={"call_options":"CALL","put_options":"PUT"}.get(r.get("contract_type"))
+        if side is None or not finite_number(r.get("strike_price"),positive=True):continue
+        strike=float(r["strike_price"]); oi=r.get("oi_btc")
+        if strike in allowed and finite_number(oi,nonnegative=True):totals[side][strike]=totals[side].get(strike,0.0)+float(oi)
+    def wall(side):
+        values=totals[side]
+        if not values:return None
+        strike=min(values,key=lambda k:(-values[k],k))
+        return {"strike":strike,"oi_btc":values[strike]}
+    return {"status":"AVAILABLE" if spot is not None and strikes else "PARTIAL",
+        "reason":None if spot is not None and strikes else "SPOT_OR_STRIKE_WINDOW_UNAVAILABLE",
+        "snapshot_ts":snap,"expiry_ts":expiry,
+        "expiry_date":next((r.get("expiry_date") for r in selected if r.get("expiry_date")),None),
+        "spot_price":spot,"window_scope":"FRONT_EXPIRY_ATM_PLUS_MINUS_18",
+        "strike_count":len(strikes),"call_wall":wall("CALL"),"put_wall":wall("PUT")}
+
+
+def build_conditional_scenarios(session: dict, previous: dict, options_walls: dict,
+                                data_quality: dict, freshness: str) -> list[dict]:
+    """Deterministic conditional research cards. No orders, probabilities, or execution."""
+    profile=session.get("developing_profile") or {}; wick=session.get("intrabar_boundary_wick_interaction") or {}
+    episode=session.get("location_episode") or {}; close=as_float(session.get("last_close"))
+    vah=as_float(profile.get("vah")); val=as_float(profile.get("val")); poc=as_float((profile.get("poc") or {}).get("low"))
+    high=as_float(wick.get("latest_high")); low=as_float(wick.get("latest_low"))
+    oi_open=session.get("oi_observation_end"); oi_time=oi_open+timedelta(minutes=30) if isinstance(oi_open,datetime) else None
+    seq=data_quality.get("auction_sequence") or {}
+    price_quality=data_quality.get("price_ohlc_quality",seq.get("price_ohlc_quality","PASS"))
+    blocked=(not session.get("available") or close is None or not profile.get("available") or vah is None or val is None or poc is None
+             or seq.get("sequence_complete") is False or price_quality!="PASS" or freshness=="DATA_DELAYED")
+    provenance=[
+      {"layer":"Price / AMT","timestamp":session.get("last_candle_close_time"),"status":"AVAILABLE" if session.get("last_candle_close_time") and not blocked else "UNAVAILABLE",
+       "detail":f"Close {close}; location {session.get('price_location')}; VAH {vah}; POC {poc}; VAL {val}; episode {episode.get('label','Unavailable')}"},
+      {"layer":"Futures OI","timestamp":oi_time,"status":"AVAILABLE" if session.get("oi_last_close") is not None else "UNAVAILABLE",
+       "detail":f"Matched OI change from auction open {session.get('oi_change_pct_from_open')}%; descriptive context only"},
+      {"layer":"Options OI Walls","timestamp":options_walls.get("snapshot_ts"),"status":options_walls.get("status","UNAVAILABLE"),
+       "detail":f"Front expiry {options_walls.get('expiry_date')}; call wall {options_walls.get('call_wall')}; put wall {options_walls.get('put_wall')}; unsigned concentration reference only"}]
+    hi_fail=high is not None and vah is not None and close is not None and high>vah and close<=vah
+    lo_fail=low is not None and val is not None and close is not None and low<val and close>=val
+    direction="SHORT" if hi_fail and not lo_fail else "LONG" if lo_fail and not hi_fail else None
+    boundary=vah if direction=="SHORT" else val if direction=="LONG" else None
+    stop=high if direction=="SHORT" else low if direction=="LONG" else None
+    edge=bool(not blocked and "FAILED_BREAKOUT_WICK" in set(wick.get("tags") or []) and direction and boundary is not None and stop is not None)
+    state=episode.get("state"); age=episode.get("bar_count")
+    accepted="LONG" if state=="ABOVE_DEVELOPING_VALUE" else "SHORT" if state=="BELOW_DEVELOPING_VALUE" else None
+    accepted_boundary=vah if accepted=="LONG" else val if accepted=="SHORT" else None
+    prior_target=as_float(previous.get("session_high")) if accepted=="LONG" else as_float(previous.get("session_low")) if accepted=="SHORT" else None
+    target_ok=bool(accepted and prior_target is not None and close is not None and (prior_target>close if accepted=="LONG" else prior_target<close))
+    acceptance=bool(not blocked and accepted and isinstance(age,int) and age>=2 and accepted_boundary is not None)
+    conflict=edge and acceptance
+    if conflict:edge=acceptance=False
+    return [
+      {"id":"EDGE_FADE","title":"EDGE FADE","status":"CONFLICTED" if conflict else "CONDITIONAL" if edge else "NOT_MET",
+       "direction":direction or "UNRESOLVED",
+       "trigger":f"Latest completed 30m bar pierced {'VAH' if direction=='SHORT' else 'VAL'} and closed back at/inside it; FAILED_BREAKOUT_WICK is present." if edge else "Requires one unambiguous failed breakout wick at prior-prefix VAH or VAL.",
+       "entry_reference":f"{'VAH' if direction=='SHORT' else 'VAL'} {boundary}; reference only, wait for a separately observed retest" if boundary is not None else "Unavailable · no unambiguous boundary reference",
+       "hard_stop_invalidation":f"{stop} · invalidate beyond the failed-wick extreme" if stop is not None else "Unavailable · trigger not met",
+       "target":f"Developing POC {poc}" if edge else "Unavailable · trigger not met","evidence_provenance":provenance,
+       "qualification":"Conditional research only; no order, execution, probability, or expected-return claim."},
+      {"id":"SUSTAINED_ACCEPTANCE","title":"SUSTAINED ACCEPTANCE","status":"CONFLICTED" if conflict else "CONDITIONAL" if acceptance else "NOT_MET",
+       "direction":accepted or "UNRESOLVED",
+       "trigger":f"{age} consecutive prefix-location bars {state}; completed close {close} remains outside developing value." if acceptance else "Requires at least two consecutive prefix-location bars above or below developing value.",
+       "entry_reference":f"{'VAH' if accepted=='LONG' else 'VAL'} {accepted_boundary}; boundary reference only, not a market order" if accepted_boundary is not None else "Unavailable · sustained acceptance not established",
+       "hard_stop_invalidation":f"{accepted_boundary} · completed 30m close back through this boundary invalidates acceptance" if acceptance else "Unavailable · sustained acceptance not established",
+       "target":f"Prior-session {'high' if accepted=='LONG' else 'low'} {prior_target}" if acceptance and target_ok else "Unavailable · no untested prior-session reference beyond latest close",
+       "evidence_provenance":provenance,"qualification":"Episode age is descriptive; prior-session extreme is a reference, not a forecast."},
+      {"id":"STAND_ASIDE","title":"STAND ASIDE","status":"ACTIVE_DEFAULT" if blocked or (not edge and not acceptance) or conflict else "NOT_PRIMARY",
+       "direction":"NONE",
+       "trigger":"Default while price/AMT quality is incomplete or stale, evidence is ambiguous, or neither conditional scenario is established." if blocked or (not edge and not acceptance) or conflict else "Retain as fallback if the qualified scenario conditions fail.",
+       "entry_reference":"None · no entry reference","hard_stop_invalidation":"None · no position or stop is defined","target":"None · no target is defined",
+       "evidence_provenance":provenance,"qualification":"No trade is proposed. Futures OI and options OI walls are descriptive, never standalone directional triggers."}]
 
 def summarize_session(rows: list[dict]) -> dict:
     if not rows:
@@ -719,6 +819,9 @@ def main() -> None:
     with read_only_connection(source_dsn, allowed_hosts=SOURCE_ALLOWED_HOSTS,
                               expected_role="amt_dashboard_ro") as conn:
         rows, provisional = fetch_source_data(conn, now_utc)
+        options_walls = fetch_options_oi_walls(
+            conn, rows[-1]["candle_time"] + timedelta(minutes=30) if rows else now_utc
+        )
 
     quality = validate_rows(rows)
     current_rows = [r for r in rows if auction_start <= r["candle_time"] < auction_end]
@@ -766,6 +869,10 @@ def main() -> None:
         mentor_state = "AUCTION_DATA_INCOMPLETE"
     elif freshness == "DATA_DELAYED":
         mentor_state = "DATA_DELAYED"
+
+    current_summary["conditional_scenarios"] = build_conditional_scenarios(
+        current_summary, previous_summary, options_walls, quality, freshness
+    )
 
     report = {
         "observer_version": OBSERVER_VERSION,
