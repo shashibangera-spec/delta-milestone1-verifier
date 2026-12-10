@@ -130,3 +130,11 @@ human-review connection secret are not applied/configured until separately appro
 The AIE Shadow Trade Manager tracks only explicitly human-approved BTCUSD scenarios. It supports human-reported entries and deterministic system shadow entries, freezes the original risk plan, records an append-only event history, and expires pending entries after four eligible 30m bars or active trades at bar 24. It is strictly `SHADOW_ONLY`: $0 real capital and no broker/order path.
 
 The implementation is being delivered as an isolated PR with offline engine/API code, a manual-only AIE-branch migration artifact, and disposable PostgreSQL tests. CI never connects to Neon and never applies the migration. Historical scenario-card rows retain NULL episode identity; the observer assigns deterministic identity only to newly inserted directional cards. Live AIE schema/role/grant review and any migration, secret provisioning, worker activation, or deployment remain separately gated Phase D. See [docs/AIE_SHADOW_TRADE_MANAGER_SPEC.md](docs/AIE_SHADOW_TRADE_MANAGER_SPEC.md).
+
+
+## AIE Shadow Trade Manager integration (PR work)
+
+- The BTCUSD Mentor approval flow now records the immutable human review, then separately admits it to the AIE shadow-trade ledger with a durable `/admit` idempotency key. If admission fails after review succeeds, the dashboard preserves the review and offers a retry.
+- The BTCUSD Shadow Trade Manager panel reads the AIE ledger and exposes entry-plan submission, explicit human-reported entry, manual close, and append-only event history. It remains BTCUSD-only, `SHADOW_ONLY`, $0 real capital, and has no order/broker path.
+- The scheduled collector workflow runs the lifecycle worker after the Mentor/Phase 1D cycle only when `AIE_SHADOW_TRADE_DATABASE_URL` is configured; otherwise it exits successfully without changing existing cycle behavior.
+- The additive admission idempotency constraint migration is a manual Phase D artifact. CI tests it on disposable PostgreSQL; it is not applied automatically to live Neon.
