@@ -71,6 +71,69 @@ def build_shadow_trade_router(
             # Do not expose SQL, credentials, or connection details.
             raise HTTPException(status_code=503, detail="AIE_SHADOW_TRADE_WRITE_UNAVAILABLE") from exc
 
+    @router.post("/api/auction-intelligence/shadow-trades/admit")
+    async def admit_approved_review(request: Request,
+                                    username: str = Depends(auth_dependency)):
+        """Materialize an existing APPROVE_TRACK_SHADOW review as one trade episode."""
+        csrf_validator(request, username)
+        payload = _body(await request.json())
+        try:
+            review_id = UUID(str(payload.get("review_id")))
+        except (ValueError, TypeError, AttributeError):
+            raise HTTPException(status_code=422, detail="REVIEW_ID_REQUIRED_AS_UUID")
+        try:
+            with connect_writer() as conn:
+                with conn.transaction():
+                    source = conn.execute(
+                        """SELECT hr.review_id,hr.scenario_card_id,hr.decision,hr.reviewed_at,
+                                  sc.episode_key,sc.card_payload,r.symbol
+                           FROM auction_intelligence.human_reviews hr
+                           JOIN auction_intelligence.scenario_cards sc USING (scenario_card_id)
+                           JOIN auction_intelligence.reports r USING (report_id)
+                           WHERE hr.review_id=%s FOR SHARE OF hr,sc""",
+                        (review_id,),
+                    ).fetchone()
+                    if not source:
+                        raise HTTPException(status_code=404, detail="HUMAN_REVIEW_NOT_FOUND")
+                    if source["decision"] != "APPROVE_TRACK_SHADOW":
+                        raise HTTPException(status_code=409, detail="REVIEW_NOT_APPROVED_FOR_SHADOW")
+                    if source["symbol"] != "BTCUSD":
+                        raise HTTPException(status_code=422, detail="UNSUPPORTED_SYMBOL")
+                    if not source["episode_key"]:
+                        raise HTTPException(status_code=409, detail="EPISODE_IDENTITY_NOT_AVAILABLE")
+                    direction = str((source["card_payload"] or {}).get("direction", "")).upper()
+                    if direction not in {"LONG", "SHORT"}:
+                        raise HTTPException(status_code=422, detail="SCENARIO_DIRECTION_NOT_TRADEABLE")
+                    inserted = conn.execute(
+                        """INSERT INTO auction_intelligence.shadow_trades
+                             (scenario_card_id,review_id,episode_key,symbol,direction,state,approved_at)
+                           VALUES (%s,%s,%s,%s,%s,'APPROVED_NEEDS_ENTRY_PLAN',%s)
+                           ON CONFLICT (review_id) DO NOTHING
+                           RETURNING trade_id""",
+                        (source["scenario_card_id"],review_id,source["episode_key"],
+                         source["symbol"],direction,source["reviewed_at"]),
+                    ).fetchone()
+                    duplicate = inserted is None
+                    if inserted is None:
+                        inserted = conn.execute(
+                            "SELECT trade_id FROM auction_intelligence.shadow_trades WHERE review_id=%s",
+                            (review_id,),
+                        ).fetchone()
+                    trade_id = inserted["trade_id"]
+                    event_key = stable_hash({"event":"TRADE_ADMITTED","review_id":str(review_id)})
+                    _event(conn,trade_id,"TRADE_ADMITTED",{
+                        "review_id":str(review_id),"scenario_card_id":str(source["scenario_card_id"]),
+                        "episode_key":source["episode_key"],"symbol":source["symbol"],
+                        "direction":direction,"admitted_by":username,
+                    },event_key)
+            return JSONResponse({"status":"APPROVED_NEEDS_ENTRY_PLAN","trade_id":str(trade_id),
+                "review_id":str(review_id),"duplicate":duplicate,
+                "notice":"SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS"})
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=503,detail="AIE_SHADOW_TRADE_ADMISSION_UNAVAILABLE") from exc
+
     @router.post("/api/auction-intelligence/shadow-trades/{trade_id}/entry-plan")
     async def submit_entry_plan(trade_id: UUID, request: Request,
                                 username: str = Depends(auth_dependency)):
