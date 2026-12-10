@@ -189,3 +189,10 @@ The approved target specification is [docs/AIE_SHADOW_TRADE_MANAGER_SPEC.md](doc
 The trade table separates pending-entry expiry (NULL entry price/time, `PENDING_ENTRY_4_ELIGIBLE_BARS`) from active-trade expiry (entry price/time required, `ACTIVE_24_BAR_LIMIT`). A database BEFORE UPDATE trigger freezes the admitted plan and terminal states; a BEFORE UPDATE OR DELETE trigger enforces event append-only behavior. API idempotency stores a request hash and cached JSON response transactionally.
 
 **This migration is an artifact only. It has not been applied.** No live branch has been connected to or changed by Phase A–C. No roles, grants, passwords, production secrets, worker activation, or deployment changes are included. Phase D must first verify actual live schema types, role catalog and memberships, ownership, existing grants, and migration conventions, then obtain separate approval before any live operation. CI uses a disposable PostgreSQL service only. The Source and Production branches, Supabase, and Draft PR #110 remain untouched.
+
+
+## AIE Shadow Trade Manager — integration PR
+
+The AIE branch `br-dark-forest-aol90jwa` owns `auction_intelligence.shadow_trades`, `shadow_trade_events`, and `shadow_trade_requests`. The dashboard's `AIE_SHADOW_TRADE_DATABASE_URL` uses only the `aie_shadow_trade_login` role on this branch; its reader remains the separate `aie_dashboard_reader`. The worker reads finalized BTCUSD 30m PRICE candles from source branch `br-lingering-grass-ao07mgrx` using `V17_SOURCE_READONLY_DATABASE_URL` and writes lifecycle transitions only to AIE.
+
+`migrations/20261211_aie_shadow_trade_admission_idempotency.sql` widens the existing `shadow_trade_requests_endpoint_check` to allow `/admit`. This is a manual additive migration artifact: CI applies it only to disposable PostgreSQL, never to live Neon. Apply it to the AIE branch only after explicit live-migration approval and before enabling approval-to-admission writes. The worker step skips cleanly until its GitHub Actions secret exists.
