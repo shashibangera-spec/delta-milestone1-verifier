@@ -15,6 +15,7 @@ on:
       - 'aie_shadow_trade_worker.py'
       - 'tests/test_aie_shadow_trade_manager*.py'
       - 'migrations/20261211_aie_shadow_trade_manager.sql'
+      - 'migrations/20261211_aie_shadow_trade_admission_idempotency.sql'
       - 'migrations/20261210_aie_human_review_scenarios.sql'
       - '.github/workflows/auction-intelligence-observer.yml'
       - '.github/workflows/scheduled-single-cycle-collector.yml'
