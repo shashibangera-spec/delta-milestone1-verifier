@@ -169,7 +169,7 @@ def build_shadow_trade_router(
                    SET state='PENDING_ENTRY',entry_mode=%s,entry_plan=%s::jsonb,
                        entry_reference=%s,invalidation_price=%s,target_price=%s,
                        risk_distance=%s,reward_distance=%s,risk_reward=%s,
-                       plan_frozen_at=clock_timestamp(),next_eligible_bar_open=%s
+                       plan_frozen_at=%s,next_eligible_bar_open=%s
                    WHERE trade_id=%s""",
                 (plan.entry_mode,
                  json.dumps({"direction":plan.direction,"entry_mode":plan.entry_mode,
@@ -179,7 +179,7 @@ def build_shadow_trade_router(
                  plan.entry_reference,plan.invalidation_price,plan.target_price,
                  risk["risk_distance"] if risk else None,
                  risk["reward_distance"] if risk else None,
-                 risk["risk_reward"] if risk else None,next_open,trade_id),
+                 risk["risk_reward"] if risk else None,plan_submitted_at,next_open,trade_id),
             )
             _event(conn,trade_id,"ENTRY_PLAN_SUBMITTED",{"entry_mode":plan.entry_mode,
                 "direction":plan.direction,"risk":risk},stable_hash({"type":"ENTRY_PLAN_SUBMITTED","payload":payload}))
