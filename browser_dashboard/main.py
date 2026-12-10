@@ -2595,6 +2595,14 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="sub" id="aie-status">Ledger status: waiting…</div>
 </section>
 
+
+<section class="panel section market-group" id="btc-shadow-trade-manager" aria-label="BTCUSD Shadow Trade Manager">
+ <div class="ladder-heading"><div><h2>BTCUSD · SHADOW TRADE MANAGER</h2><div class="sub">Human-approved scenarios only · finalized 30m lifecycle · no orders / no capital</div></div><span class="pill">SHADOW ONLY · $0</span></div>
+ <div class="shadow-v2-grid" id="shadow-trade-counts"></div>
+ <div id="shadow-trade-status" class="sub">Loading AIE shadow-trade ledger…</div>
+ <div id="shadow-trade-cards" class="mentor-scenario-grid"><div class="mentor-scenario-card">Awaiting trade ledger.</div></div>
+</section>
+
 <section class="panel section market-group" id="btc-auction-map"><div class="ladder-heading"><div><h2>AUCTION MAP</h2><div class="sub">BTCUSD · Prior and developing value, sub-session progression and completed-candle structure.</div></div><span class="pill">PRICE / AMT FIRST</span></div>
 <div class="context-chart-grid btc-context-grid">
 <section class="panel section ladder-card" id="btc-value-ladder-card" aria-label="BTCUSD prior and developing value ladder">
@@ -3143,6 +3151,7 @@ async function refreshAuctionIntelligence(){
    card('SCHEDULED WORKFLOW · TARGET',timing?aieIstAndUtcStamp(timing.workflowAtMs):'—','Expected slot · external UTC cron :16 / :46')+
    card('REPORT GENERATED',stamp(report.generated_at),'Source cutoff '+stamp(report.source_cutoff));
   renderAieBarTiming(report);
+   await refreshShadowTradeManager();
   document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
   const dq=report.data_quality||{};
   const evidence=report.evidence||{};
@@ -3235,6 +3244,68 @@ async function refreshAuctionIntelligence(){
   status.textContent='Auction Intelligence unavailable: '+e.message;
  }
 }
+
+
+const shadowTradeStates=['APPROVED_NEEDS_ENTRY_PLAN','PENDING_ENTRY','ACTIVE','PAUSED_DATA_GAP','CLOSED_TARGET','CLOSED_INVALIDATED','CLOSED_HUMAN','EXPIRED'];
+function shadowTradeRequestKey(){return (window.crypto&&typeof window.crypto.randomUUID==='function')?window.crypto.randomUUID():'shadow-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}
+async function shadowTradePost(path,payload,key){
+ const csrf=window.AIE_CSRF_TOKEN;if(!csrf)throw new Error('CSRF token unavailable; reload dashboard.');
+ const response=await fetch(path,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-AIE-CSRF-Token':csrf,'Idempotency-Key':key||shadowTradeRequestKey()},body:JSON.stringify(payload)});
+ let body={};try{body=await response.json();}catch(_){}
+ if(!response.ok)throw new Error(body.detail||('HTTP '+response.status));return body;
+}
+function renderShadowTradePanel(trades){
+ const terminal=['CLOSED_TARGET','CLOSED_INVALIDATED','CLOSED_HUMAN','EXPIRED'];
+ const counts=shadowTradeStates.map(state=>({state,count:trades.filter(t=>t.state===state).length}));
+ document.getElementById('shadow-trade-counts').innerHTML=counts.map(x=>'<article class="ladder-metric shadow-v2-card"><small>'+escHtml(x.state)+'</small><strong>'+x.count+'</strong><div class="detail">BTCUSD shadow ledger</div></article>').join('');
+ document.getElementById('shadow-trade-cards').innerHTML=trades.map(t=>{
+  const id=escHtml(t.trade_id),state=t.state;
+  const fields=[['Direction',t.direction],['Entry mode',t.entry_mode],['Entry reference',t.entry_reference],['Entry price',t.entry_price],['Invalidation',t.invalidation_price],['Target',t.target_price],['Entry timestamp',t.entry_at],['Next eligible bar',t.next_eligible_bar_open],['Pending bars',t.pending_bars_elapsed],['Active bars',t.active_bars_elapsed],['Close reason',t.close_reason||t.expiry_reason]];
+  const detail=fields.map(([k,v])=>'<div><dt>'+escHtml(k)+'</dt><dd>'+escHtml(v==null?'—':v)+'</dd></div>').join('');
+  let actions='';
+  if(state==='APPROVED_NEEDS_ENTRY_PLAN')actions='<form class="shadow-entry-plan" data-direction="'+escHtml(t.direction)+'" data-trade="'+id+'"><h4>Freeze entry plan</h4><label>Entry mode <select name="entry_mode"><option value="SYSTEM_SHADOW_ENTRY">SYSTEM_SHADOW_ENTRY · NEXT_ELIGIBLE_30M_BAR_OPEN</option><option value="HUMAN_ACTUAL_ENTRY">HUMAN_ACTUAL_ENTRY · HUMAN_REPORTED</option></select></label><label>Entry reference (optional for system; required for human) <input name="entry_reference" type="number" step="any"></label><label>Invalidation <input name="invalidation_price" type="number" step="any" required></label><label>Target <input name="target_price" type="number" step="any" required></label><div class="shadow-human-entry" hidden><label>Human-reported actual entry price <input name="human_entry_price" type="number" step="any"></label><label>Human-reported entry timestamp <input name="human_entry_at" type="datetime-local"></label><small>Stored as HUMAN_REPORTED_NOT_BROKER_VERIFIED.</small></div><button class="scenario-review-button" type="submit">Submit frozen entry plan</button><span class="scenario-review-message"></span></form>';
+  if(state==='ACTIVE'||state==='PAUSED_DATA_GAP')actions+='<form class="shadow-manual-close" data-trade="'+id+'"><h4>Manual close · CLOSED_HUMAN</h4><label>Exit price <input name="exit_price" type="number" step="any" required></label><label>Exit timestamp <input name="exit_at" type="datetime-local" required></label><label>Reason <input name="reason" value="HUMAN_CLOSE"></label><button class="scenario-review-button" type="submit">Record manual close</button><span class="scenario-review-message"></span></form>';
+  return '<article class="mentor-scenario-card"><h4>'+escHtml(t.direction+' · '+t.symbol)+'</h4><div class="scenario-status">'+escHtml(state)+'</div><div class="scenario-provenance">Trade '+id+' · Review '+escHtml(t.review_id)+' · '+escHtml(t.episode_key)+'</div><dl>'+detail+'</dl>'+actions+'<div class="scenario-review-controls"><button class="scenario-review-button shadow-events-toggle" data-trade="'+id+'">View append-only event history</button><span class="scenario-review-message" id="shadow-events-'+id+'"></span></div></article>';
+ }).join('')||'<div class="mentor-scenario-card">No admitted BTCUSD shadow trades yet.</div>';
+ document.getElementById('shadow-trade-status').textContent='Ledger rows '+trades.length+' · terminal states '+trades.filter(t=>terminal.includes(t.state)).length+' · SHADOW_ONLY · $0 real capital.';
+}
+async function refreshShadowTradeManager(){
+ const status=document.getElementById('shadow-trade-status');if(!status)return;
+ try{const r=await fetch('/api/auction-intelligence/shadow-trades',{credentials:'same-origin'});if(!r.ok)throw new Error('Ledger read unavailable (HTTP '+r.status+')');const data=await r.json();renderShadowTradePanel(data.trades||[]);}
+ catch(e){status.textContent='Shadow Trade Manager unavailable: '+e.message;}
+}
+document.addEventListener('change',event=>{
+ const select=event.target&&event.target.closest?event.target.closest('.shadow-entry-plan select[name="entry_mode"]'):null;
+ if(!select)return;const form=select.closest('form');const human=form.querySelector('.shadow-human-entry');if(human)human.hidden=select.value!=='HUMAN_ACTUAL_ENTRY';
+});
+document.addEventListener('submit',async event=>{
+ const form=event.target;if(!form||(!form.matches('.shadow-entry-plan')&&!form.matches('.shadow-manual-close')))return;
+ event.preventDefault();const message=form.querySelector('.scenario-review-message');const buttons=form.querySelectorAll('button');buttons.forEach(b=>b.disabled=true);
+ const trade=form.dataset.trade;
+ try{
+  if(form.matches('.shadow-entry-plan')){
+   const mode=form.elements.entry_mode.value,reference=form.elements.entry_reference.value;
+   const price=form.elements.human_entry_price.value,at=form.elements.human_entry_at.value;
+   if(mode==='HUMAN_ACTUAL_ENTRY'&&(!reference||!price||!at))throw new Error('Human mode requires entry reference, actual price and timestamp.');
+   const plan={direction:form.dataset.direction,entry_mode:mode,entry_reference:reference===''?null:reference,invalidation_price:form.elements.invalidation_price.value,target_price:form.elements.target_price.value};
+   const result=await shadowTradePost('/api/auction-intelligence/shadow-trades/'+encodeURIComponent(trade)+'/entry-plan',plan);
+   if(mode==='HUMAN_ACTUAL_ENTRY'){
+    const entered=await shadowTradePost('/api/auction-intelligence/shadow-trades/'+encodeURIComponent(trade)+'/entry',{entry_price:price,entry_at:new Date(at).toISOString(),entry_provenance:'HUMAN_REPORTED'});
+    message.textContent='Human entry recorded · '+entered.status+' · HUMAN_REPORTED_NOT_BROKER_VERIFIED';
+   }else message.textContent='Entry plan frozen · '+result.status+' · NEXT_ELIGIBLE_30M_BAR_OPEN '+(result.next_eligible_bar_open||'');
+  }else{
+   const payload={exit_price:form.elements.exit_price.value,exit_at:new Date(form.elements.exit_at.value).toISOString(),reason:form.elements.reason.value};
+   const result=await shadowTradePost('/api/auction-intelligence/shadow-trades/'+encodeURIComponent(trade)+'/close',payload);
+   message.textContent='Manual exit recorded · '+result.status+' · HUMAN_REPORTED_NOT_BROKER_VERIFIED';
+  }
+  await refreshShadowTradeManager();
+ }catch(e){message.textContent='Not completed: '+e.message;buttons.forEach(b=>b.disabled=false);}
+});
+document.addEventListener('click',async event=>{
+ const button=event.target&&event.target.closest?event.target.closest('.shadow-events-toggle'):null;if(!button)return;
+ const trade=button.dataset.trade,target=document.getElementById('shadow-events-'+trade);if(!target)return;
+ button.disabled=true;try{const r=await fetch('/api/auction-intelligence/shadow-trades/'+encodeURIComponent(trade)+'/events',{credentials:'same-origin'});if(!r.ok)throw new Error('HTTP '+r.status);const data=await r.json();target.textContent=(data.events||[]).map(e=>e.event_type+' · '+e.created_at+' · '+JSON.stringify(e.payload)).join(' | ')||'No events';}catch(e){target.textContent='Events unavailable: '+e.message;}finally{button.disabled=false;}
+});
 
 async function refreshGammaBlast(){
  const status=document.getElementById('gamma-blast-active');
