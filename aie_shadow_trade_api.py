@@ -108,7 +108,7 @@ def build_shadow_trade_router(
                         """INSERT INTO auction_intelligence.shadow_trades
                              (scenario_card_id,review_id,episode_key,symbol,direction,state,approved_at)
                            VALUES (%s,%s,%s,%s,%s,'APPROVED_NEEDS_ENTRY_PLAN',%s)
-                           ON CONFLICT (review_id) DO NOTHING
+                           ON CONFLICT DO NOTHING
                            RETURNING trade_id""",
                         (source["scenario_card_id"],review_id,source["episode_key"],
                          source["symbol"],direction,source["reviewed_at"]),
@@ -119,6 +119,8 @@ def build_shadow_trade_router(
                             "SELECT trade_id FROM auction_intelligence.shadow_trades WHERE review_id=%s",
                             (review_id,),
                         ).fetchone()
+                        if inserted is None:
+                            raise HTTPException(status_code=409, detail="EPISODE_ALREADY_ADMITTED")
                     trade_id = inserted["trade_id"]
                     event_key = stable_hash({"event":"TRADE_ADMITTED","review_id":str(review_id)})
                     _event(conn,trade_id,"TRADE_ADMITTED",{
