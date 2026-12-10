@@ -773,6 +773,15 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
 
             # Persist immutable cards independently and idempotently. Also backfills cards for an
             # already-present report on the next observer pass without mutating that report.
+            # Phase A-C code may be deployed before Phase D applies the additive columns;
+            # retain the legacy insert until both columns exist, without failing the observer.
+            episode_columns_ready = conn.execute("""
+                SELECT count(*) = 2 AS ready
+                FROM information_schema.columns
+                WHERE table_schema='auction_intelligence'
+                  AND table_name='scenario_cards'
+                  AND column_name IN ('episode_key','episode_started_at')
+            """).fetchone()["ready"]
             for card in (current.get("conditional_scenarios") or []):
                 # Episode identity is derived from the first candle in the current
                 # contiguous prefix-location run. Existing/historical rows are never
@@ -792,14 +801,22 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
                     )
                     episode_key = episode_identity["episode_key"]
                     episode_started_at = episode_started_at.astimezone(timezone.utc)
-                conn.execute(
-                    """INSERT INTO auction_intelligence.scenario_cards
-                         (report_id,scenario_key,card_payload,episode_key,episode_started_at)
-                       VALUES (%s,%s,%s::jsonb,%s,%s)
-                       ON CONFLICT (report_id,scenario_key) DO NOTHING""",
-                    (report_id,card.get("id"),json.dumps(json_safe(card),separators=(",",":")),
-                     episode_key,episode_started_at),
-                )
+                if episode_columns_ready:
+                    conn.execute(
+                        """INSERT INTO auction_intelligence.scenario_cards
+                             (report_id,scenario_key,card_payload,episode_key,episode_started_at)
+                           VALUES (%s,%s,%s::jsonb,%s,%s)
+                           ON CONFLICT (report_id,scenario_key) DO NOTHING""",
+                        (report_id,card.get("id"),json.dumps(json_safe(card),separators=(",",":")),
+                         episode_key,episode_started_at),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO auction_intelligence.scenario_cards (report_id,scenario_key,card_payload)
+                           VALUES (%s,%s,%s::jsonb)
+                           ON CONFLICT (report_id,scenario_key) DO NOTHING""",
+                        (report_id,card.get("id"),json.dumps(json_safe(card),separators=(",",":"))),
+                    )
 
             # V1.7 profile status and V2.0 mode are not yet semantically equivalent
             # to the mentor's independent auction-location state. Preserve them as
