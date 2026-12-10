@@ -119,6 +119,7 @@ class AIEPhase1DAdapterTests(unittest.TestCase):
         self.assertIn("GRANT INSERT (scenario_card_id, reviewer, decision, reviewed_at, idempotency_key, request_fingerprint)",sql)
         self.assertIn("GRANT SELECT, INSERT, UPDATE ON auction_intelligence.scenario_outcomes TO aie_report_writer",sql)
         self.assertIn("MANUAL migration",sql)
+        self.assertIn("FOREIGN KEY (review_id, scenario_card_id)",sql)
         self.assertIn("Never apply in CI",sql)
         self.assertIn("No password is embedded",sql)
         self.assertNotIn("br-lingering-grass-ao07mgrx",sql)

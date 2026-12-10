@@ -27,14 +27,15 @@ CREATE TABLE IF NOT EXISTS auction_intelligence.human_reviews (
   idempotency_key UUID NOT NULL UNIQUE,
   request_fingerprint CHAR(64) NOT NULL CHECK (request_fingerprint ~ '^[0-9a-f]{64}$'),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  UNIQUE (scenario_card_id)
+  UNIQUE (scenario_card_id),
+  UNIQUE (review_id, scenario_card_id)
 );
 
 CREATE TABLE IF NOT EXISTS auction_intelligence.scenario_outcomes (
   scenario_outcome_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   scenario_card_id UUID NOT NULL REFERENCES auction_intelligence.scenario_cards(scenario_card_id) ON DELETE RESTRICT,
   cohort TEXT NOT NULL CHECK (cohort IN ('SYSTEM_SCENARIO','HUMAN_APPROVED_SCENARIO')),
-  review_id UUID REFERENCES auction_intelligence.human_reviews(review_id) ON DELETE RESTRICT,
+  review_id UUID,
   horizon_bars INTEGER NOT NULL CHECK (horizon_bars IN (2,8,24)),
   status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','RESOLVED','INSUFFICIENT_DATA')),
   evaluated_at TIMESTAMPTZ,
@@ -44,6 +45,8 @@ CREATE TABLE IF NOT EXISTS auction_intelligence.scenario_outcomes (
   UNIQUE (scenario_card_id, cohort, horizon_bars),
   CHECK ((cohort = 'SYSTEM_SCENARIO' AND review_id IS NULL)
       OR (cohort = 'HUMAN_APPROVED_SCENARIO' AND review_id IS NOT NULL)),
+  FOREIGN KEY (review_id, scenario_card_id)
+    REFERENCES auction_intelligence.human_reviews(review_id, scenario_card_id) ON DELETE RESTRICT,
   CHECK (status <> 'RESOLVED' OR (evaluated_at IS NOT NULL AND resolved_through IS NOT NULL))
 );
 
