@@ -2136,3 +2136,14 @@ def test_aie_reader_resolves_ipv4_and_uses_existing_neon_tls_policy(monkeypatch)
     assert "sslrootcert" not in connect_calls["kwargs"]
     assert connect_calls["kwargs"]["row_factory"] is dashboard.dict_row
     assert "SET TRANSACTION READ ONLY" in connect_calls["queries"]
+
+
+def test_auction_intelligence_conditional_scenario_cards_render_all_fields_and_provenance():
+    from browser_dashboard.main import HTML
+    assert 'id="aie-scenarios"' in HTML
+    assert "CONDITIONAL SCENARIOS" in HTML
+    for label in ("Trigger","Entry Reference","Hard Stop / Invalidation","Target"):
+        assert "scenarioField('"+label+"'" in HTML
+    assert "Timestamped Evidence Provenance" in HTML
+    assert "Price / AMT" in HTML and "Futures OI" in HTML and "Options OI Walls" in HTML
+    assert "SHADOW ONLY" in HTML
