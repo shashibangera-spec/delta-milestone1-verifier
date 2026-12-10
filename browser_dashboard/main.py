@@ -2528,7 +2528,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  </div>
 </section>
 </details>
- <footer>XAUTUSD · Delta India PRICE / OI 30m candles · two nearest active option expiries · read-only observation. No BTC Playbook v1.4 or Options-Gamma v0.1 dependency.</footer>
+ <footer>XAUTUSD · Delta India PRICE / OI 30m candles · two nearest active option expiries · read-only observation. No retired playbook or Gamma Blast UI dependency.</footer>
 </section>
 
 <div id="btc-view">
@@ -2562,9 +2562,9 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <section class="panel section market-group" id="btc-auction-map"><div class="ladder-heading"><div><h2>AUCTION MAP</h2><div class="sub">BTCUSD · Prior and developing value, sub-session progression and completed-candle structure.</div></div><span class="pill">PRICE / AMT FIRST</span></div>
 <div class="context-chart-grid btc-context-grid">
 <section class="panel section ladder-card" id="btc-value-ladder-card" aria-label="BTCUSD prior and developing value ladder">
- <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">BTCUSD · Prior VAH/VAL are Playbook v1.4 boundary references only</div></div><span class="pill">READ-ONLY</span></div>
+ <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">BTCUSD · Prior VAH/VAL are historical profile boundary references only</div></div><span class="pill">READ-ONLY</span></div>
  <div class="ladder-metrics" id="btc-ladder-metrics"></div><div class="ladder-plot" id="btc-ladder-plot" aria-live="polite"></div>
- <div class="sub ladder-note">Prior VAH / VAL are frozen Playbook v1.4 boundary references, not automatic entry signals. Developing values use completed current-session candles only.</div>
+ <div class="sub ladder-note">Prior VAH / VAL are frozen historical profile boundaries, not automatic entry signals. Developing values use completed current-session candles only.</div>
 </section>
 <section class="panel section">
  <h3>SUB-SESSION VALUE PROGRESSION (UTC / IST)</h3>
