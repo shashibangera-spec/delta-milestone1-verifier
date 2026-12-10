@@ -38,7 +38,7 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
           TO aie_shadow_trade_select_only""")
         conn.execute("""GRANT SELECT,INSERT,UPDATE ON auction_intelligence.shadow_trades,
           auction_intelligence.shadow_trade_requests TO aie_shadow_trade_select_only""")
-        conn.execute("GRANT INSERT ON auction_intelligence.shadow_trade_events TO aie_shadow_trade_select_only")
+        conn.execute("GRANT SELECT,INSERT ON auction_intelligence.shadow_trade_events TO aie_shadow_trade_select_only")
         conn.execute("""GRANT USAGE,SELECT ON SEQUENCE auction_intelligence.shadow_trade_events_event_id_seq
           TO aie_shadow_trade_select_only""")
         conn.close()
