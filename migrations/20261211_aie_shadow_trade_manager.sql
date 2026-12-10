@@ -61,6 +61,14 @@ CREATE TABLE IF NOT EXISTS auction_intelligence.shadow_trades (
     OR (state IN ('PENDING_ENTRY','ACTIVE','PAUSED_DATA_GAP','CLOSED_TARGET','CLOSED_INVALIDATED','CLOSED_HUMAN','EXPIRED')
         AND entry_mode IS NOT NULL AND plan_frozen_at IS NOT NULL)
   ),
+  CHECK (state='APPROVED_NEEDS_ENTRY_PLAN' OR
+         (entry_plan IS NOT NULL AND invalidation_price IS NOT NULL AND target_price IS NOT NULL)),
+  CHECK (entry_reference IS NULL OR
+         (direction='LONG' AND invalidation_price < entry_reference AND entry_reference < target_price) OR
+         (direction='SHORT' AND target_price < entry_reference AND entry_reference < invalidation_price)),
+  CHECK (entry_mode <> 'HUMAN_ACTUAL_ENTRY' OR state='APPROVED_NEEDS_ENTRY_PLAN' OR entry_reference IS NOT NULL),
+  CHECK (state IN ('APPROVED_NEEDS_ENTRY_PLAN','PENDING_ENTRY') OR
+         (risk_distance IS NOT NULL AND reward_distance IS NOT NULL AND risk_reward IS NOT NULL)),
   CHECK (
     (state IN ('APPROVED_NEEDS_ENTRY_PLAN','PENDING_ENTRY') AND entry_price IS NULL AND entry_at IS NULL)
     OR (state IN ('ACTIVE','PAUSED_DATA_GAP','CLOSED_TARGET','CLOSED_INVALIDATED','CLOSED_HUMAN')
