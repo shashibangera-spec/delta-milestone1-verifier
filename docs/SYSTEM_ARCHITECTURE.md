@@ -18,7 +18,7 @@ Last reviewed: 2026-12-10
 
 | Component | Current responsibility | Operating boundary |
 |---|---|---|
-| GitHub Actions | Scheduled single-cycle source collection; chained Auction Intelligence observer and Phase 1D evaluation; standalone Playbook shadow workflow; offline CI | Collection is invoked as a bounded workflow run (the collector supports `--once` / `RUN_ONCE=true`). Workflow runs use the approved Neon credentials and branch guards. CI does not run production collection or apply migrations. |
+| GitHub Actions | Externally triggered `workflow_dispatch` for single-cycle source collection; chained Auction Intelligence observer and Phase 1D evaluation; separately scheduled Playbook shadow workflow; offline CI | An external cron/scheduler invokes the collector workflow through `workflow_dispatch`; the bounded collector supports `--once` / `RUN_ONCE=true`. Workflow runs use the approved Neon credentials and branch guards. CI does not run production collection or apply migrations. |
 | Neon | Authoritative market/research data, profiles, shadow ledgers, and AIE report/outcome ledger | Three existing branches have distinct ownership, described below. |
 | Render | Hosts the read-only FastAPI browser dashboard | `market-amt-dashboard` is the dashboard service, auto-deployed from `main`; Render is not the collector or database. |
 | GitHub Actions artifacts | Daily Neon branch dump artifacts | The artifact backup is retained for 30 days. It is a bounded artifact-retention mechanism, not permanent archival. |
@@ -46,14 +46,14 @@ All times below are UTC unless IST is explicitly stated.
 
 | Process | Current orchestration | Notes |
 |---|---|---|
-| Single-cycle market collection | GitHub Actions scheduled invocation of the existing bounded collector workflow | BTCUSD/XAUTUSD candle and options collection; NIFTY collection only when a due weekday IST slot is reached. The collector exits after one pass. |
+| Single-cycle market collection | External cron/scheduler invokes the existing bounded GitHub Actions workflow using `workflow_dispatch` | BTCUSD/XAUTUSD candle and options collection; NIFTY collection only when a due weekday IST slot is reached. The collector exits after one pass. |
 | Auction Intelligence observer | Chained after the source collection workflow | BTCUSD observer; writes its report to the dedicated AIE ledger branch. |
 | Auction Intelligence Phase 1D | Chained after observer/evaluation prerequisites | Reads finalized source candles and AIE reports; persists horizon outcomes to the AIE ledger branch. Pending horizons are expected until sufficient future bars exist. |
 | Playbook shadow logger | Existing standalone GitHub Actions workflow at :07/:37 UTC | Shadow-only. Do not conflate this with AIE Mentor interpretation or conditional scenarios. |
 | Dashboard | Render auto-deploy from GitHub `main` | Read-only dashboard; request/UI refresh is separate from collection cadence. |
 | Neon artifact backup | Daily GitHub Actions workflow | Neon-only branch artifacts; GitHub artifact retention is 30 days, not permanent storage. |
 
-The collector's `--once` / `RUN_ONCE=true` mode performs one bounded pass and exits; it is not a continuously running Render worker. The AIE observer and Phase 1D jobs are workflow steps in the collection/evaluation chain, not separate always-on services. Offline pull-request CI must not dispatch production database-writing workflows merely to test code.
+The external scheduler triggers the collector workflow using `workflow_dispatch`; GitHub Actions runs the collector's `--once` / `RUN_ONCE=true` mode for one bounded pass. It is not a continuously running Render worker. The AIE observer and Phase 1D jobs are workflow steps in the collection/evaluation chain, not separate always-on services. Offline pull-request CI must not dispatch production database-writing workflows merely to test code.
 
 ## 4. Playbook V2.1 — multi-regime asset-calibrated shadow logic
 
