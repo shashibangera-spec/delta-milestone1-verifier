@@ -54,7 +54,7 @@ class AIEShadowTradeWorkerTests(unittest.TestCase):
 
     def test_worker08_cli_skips_cleanly_without_writer_secret(self):
         from aie_shadow_trade_worker import main
-        with patch.dict(os.environ,{"AIE_SHADOW_TRADE_DATABASE_URL":""},clear=False):
+        with patch.dict(os.environ,{"AIE_SHADOW_TRADE_DATABASE_URL":""},clear=False), patch("sys.argv",["aie_shadow_trade_worker.py"]):
             self.assertEqual(main(),0)
 
     def test_worker09_database_url_rejects_wrong_branch_host_and_role(self):
