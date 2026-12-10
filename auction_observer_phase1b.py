@@ -33,6 +33,13 @@ from typing import Any
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
+from aie_observer_safety import (
+    LEDGER_ALLOWED_HOSTS, PRODUCTION_ALLOWED_HOSTS, SOURCE_ALLOWED_HOSTS,
+    auction_ready_for_state, auction_sequence_accounting, finite_number, stable_candle_fingerprint_rows,
+    validate_actual_identity, validate_dsn_target, validate_rows as _validate_observer_rows,
+    valid_ohlc, valid_oi_ohlc,
+)
+
 import psycopg
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
@@ -77,45 +84,54 @@ def auction_window(now_utc: datetime) -> tuple[datetime, datetime]:
     return start_utc, start_utc + timedelta(days=1)
 
 
-def _ipv4_secure_dsn(dsn: str, application_name: str) -> str:
-    """Pin the TCP connection to IPv4 and require encrypted TLS transport."""
+def _ipv4_secure_dsn(dsn: str, application_name: str, allowed_hosts, expected_role: str) -> str:
     parsed = urlparse(dsn)
-    if not parsed.hostname:
-        raise ValueError("Database DSN must contain a hostname")
-
-    port = parsed.port or 5432
-    # Resolve only A records. Keep the original hostname in `host` and pin
-    # the network destination with hostaddr. sslmode=require encrypts the
-    # connection but does not verify the server certificate or hostname.
-    addresses = socket.getaddrinfo(parsed.hostname, port, socket.AF_INET,
-                                   socket.SOCK_STREAM)
+    validate_dsn_target(parsed, allowed_hosts=allowed_hosts, expected_role=expected_role)
+    addresses = socket.getaddrinfo(parsed.hostname, parsed.port or 5432, socket.AF_INET, socket.SOCK_STREAM)
     if not addresses:
         raise OSError(f"No IPv4 address resolved for database host {parsed.hostname!r}")
-    ipv4 = addresses[0][4][0]
-
-    return make_conninfo(
-        dsn,
-        sslmode="require",
-        hostaddr=ipv4,
-        connect_timeout=10,
-        application_name=application_name,
-    )
+    return make_conninfo(dsn, sslmode="require", hostaddr=addresses[0][4][0],
+                         connect_timeout=10, application_name=application_name)
 
 
-def read_only_connection(dsn: str):
-    secure_dsn = _ipv4_secure_dsn(
-        dsn, "auction-intelligence-observer-ro"
-    )
+def _verify_actual_connection(conn, *, allowed_hosts, expected_role: str, read_only: bool):
+    identity = conn.execute(
+        "SELECT current_database() AS database, current_user AS current_user, "
+        "session_user AS session_user"
+    ).fetchone()
+    validate_actual_identity(conn.info, identity, allowed_hosts=allowed_hosts,
+                             expected_role=expected_role)
+    if read_only:
+        mode = conn.execute("SHOW transaction_read_only").fetchone()[0]
+        if str(mode).lower() not in ("on", "true", "1"):
+            raise RuntimeError("AIE_SOURCE_TRANSACTION_NOT_READ_ONLY")
+
+
+def read_only_connection(dsn: str, *, allowed_hosts, expected_role: str):
+    secure_dsn = _ipv4_secure_dsn(dsn, "auction-intelligence-observer-ro",
+                                  allowed_hosts, expected_role)
     conn = psycopg.connect(secure_dsn, row_factory=dict_row)
-    conn.execute("SET TRANSACTION READ ONLY")
+    try:
+        conn.execute("SET TRANSACTION READ ONLY")
+        _verify_actual_connection(conn, allowed_hosts=allowed_hosts,
+                                  expected_role=expected_role, read_only=True)
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 
 def ledger_connection(dsn: str):
-    secure_dsn = _ipv4_secure_dsn(
-        dsn, "auction-intelligence-ledger-writer"
-    )
-    return psycopg.connect(secure_dsn, row_factory=dict_row)
+    secure_dsn = _ipv4_secure_dsn(dsn, "auction-intelligence-ledger-writer",
+                                  LEDGER_ALLOWED_HOSTS, "aie_report_writer")
+    conn = psycopg.connect(secure_dsn, row_factory=dict_row)
+    try:
+        _verify_actual_connection(conn, allowed_hosts=LEDGER_ALLOWED_HOSTS,
+                                  expected_role="aie_report_writer", read_only=False)
+    except Exception:
+        conn.close()
+        raise
+    return conn
 
 
 def fetch_source_data(conn, now_utc: datetime) -> tuple[list[dict], list[dict]]:
@@ -188,96 +204,33 @@ def fetch_source_data(conn, now_utc: datetime) -> tuple[list[dict], list[dict]]:
 
 
 def validate_rows(rows: list[dict]) -> dict:
-    missing_oi = null_price = invalid_price = null_oi = invalid_oi = 0
-    price_gaps = oi_gaps = 0
-    previous_price_time = previous_oi_time = None
-
-    for row in rows:
-        if row["oi_id"] is None:
-            missing_oi += 1
-
-        price_values = [
-            row["price_open"], row["price_high"],
-            row["price_low"], row["price_close"],
-        ]
-        if any(v is None for v in price_values):
-            null_price += 1
-        else:
-            op, hi, lo, cl = map(float, price_values)
-            if hi < lo or hi < max(op, cl) or lo > min(op, cl):
-                invalid_price += 1
-
-        if previous_price_time is not None:
-            if row["candle_time"] - previous_price_time != timedelta(minutes=30):
-                price_gaps += 1
-        previous_price_time = row["candle_time"]
-
-        if row["oi_id"] is not None:
-            oi_values = [row["oi_open"], row["oi_high"], row["oi_low"], row["oi_close"]]
-            if any(v is None for v in oi_values):
-                null_oi += 1
-            else:
-                op, hi, lo, cl = map(float, oi_values)
-                if hi < lo or hi < max(op, cl) or lo > min(op, cl):
-                    invalid_oi += 1
-            if previous_oi_time is not None:
-                if row["candle_time"] - previous_oi_time != timedelta(minutes=30):
-                    oi_gaps += 1
-            previous_oi_time = row["candle_time"]
-
-    return {
-        "price_rows": len(rows),
-        "oi_missing_rows": missing_oi,
-        "null_price_ohlc_rows": null_price,
-        "invalid_price_ohlc_rows": invalid_price,
-        "null_oi_ohlc_rows": null_oi,
-        "invalid_oi_ohlc_rows": invalid_oi,
-        "price_non_30m_steps": price_gaps,
-        "oi_non_30m_steps": oi_gaps,
-        "oi_alignment": "PASS" if rows and missing_oi == 0 else "CHECK",
-        "price_ohlc_quality": (
-            "PASS" if rows and null_price == 0 and invalid_price == 0 else "CHECK"
-        ),
-        "oi_ohlc_quality": (
-            "PASS" if rows and missing_oi == 0 and null_oi == 0 and invalid_oi == 0 else "CHECK"
-        ),
-        "sequence_quality": (
-            "PASS" if rows and price_gaps == 0 and oi_gaps == 0 else "CHECK"
-        ),
-    }
+    return _validate_observer_rows(rows)
 
 
 def build_tpo_profile(rows: list[dict], row_size: float, value_area_pct: float) -> dict:
-    """
-    Prototype TPO approximation: each 30m candle contributes one TPO to
-    every row touched by its high-low range. Tie-breaks are deterministic.
-    Validate parity before treating these levels as canonical AMT values.
-    """
+    if not finite_number(row_size, positive=True):
+        raise ValueError("row_size must be finite and positive")
+    if not finite_number(value_area_pct) or not 0 < float(value_area_pct) <= 1:
+        raise ValueError("value_area_pct must be finite and in (0, 1]")
     counts: Counter[int] = Counter()
     for row in rows:
-        if row["price_high"] is None or row["price_low"] is None:
+        if not valid_ohlc(row):
             continue
         low_idx = math.floor(float(row["price_low"]) / row_size)
         high_idx = math.floor(float(row["price_high"]) / row_size)
         for idx in range(low_idx, high_idx + 1):
             counts[idx] += 1
-
     if not counts:
         return {"available": False, "reason": "NO_VALID_PRICE_RANGES"}
-
-    # Highest count wins; on ties choose the lower price row.
     poc_idx = sorted(counts, key=lambda idx: (-counts[idx], idx))[0]
     total_tpos = sum(counts.values())
     target = math.ceil(total_tpos * value_area_pct)
     low_idx = high_idx = poc_idx
     included = counts[poc_idx]
-
     while included < target:
-        below = counts.get(low_idx - 1, 0)
-        above = counts.get(high_idx + 1, 0)
+        below, above = counts.get(low_idx - 1, 0), counts.get(high_idx + 1, 0)
         if below == 0 and above == 0:
             break
-        # On equal adjacent counts, expand down first; deterministic, not directional.
         if below >= above and below > 0:
             low_idx -= 1
             included += below
@@ -286,20 +239,14 @@ def build_tpo_profile(rows: list[dict], row_size: float, value_area_pct: float) 
             included += above
         else:
             break
-
     return {
-        "available": True,
-        "method": "range_overlap_tpo_prototype_v1",
-        "row_size": row_size,
-        "value_area_pct": value_area_pct,
+        "available": True, "method": "range_overlap_tpo_prototype_v1",
+        "row_size": row_size, "value_area_pct": value_area_pct,
         "total_tpos": total_tpos,
-        "poc": {
-            "low": poc_idx * row_size,
-            "high": (poc_idx + 1) * row_size,
-            "tpo_count": counts[poc_idx],
-        },
-        "vah": (high_idx + 1) * row_size,
-        "val": low_idx * row_size,
+        "total_tpos_definition": "sum_of_price_row_hits_not_number_of_candles",
+        "poc": {"low": poc_idx * row_size, "high": (poc_idx + 1) * row_size,
+                "tpo_count": counts[poc_idx]},
+        "vah": (high_idx + 1) * row_size, "val": low_idx * row_size,
         "value_area_tpos": included,
     }
 
@@ -308,7 +255,7 @@ def summarize_session(rows: list[dict]) -> dict:
     if not rows:
         return {"available": False, "reason": "NO_COMPLETED_CANDLES"}
 
-    valid = [r for r in rows if r["price_close"] is not None]
+    valid = [r for r in rows if valid_ohlc(r)]
     if not valid:
         return {"available": False, "reason": "NO_VALID_PRICE_CANDLES"}
 
@@ -324,19 +271,27 @@ def summarize_session(rows: list[dict]) -> dict:
         else None
     )
 
-    oi_first = as_float(first["oi_open"])
-    oi_last = as_float(last["oi_close"])
+    matched_oi = [
+        r for r in valid
+        if r.get("oi_id") is not None
+        and valid_oi_ohlc(r)
+    ]
+    oi_first = as_float(matched_oi[0]["oi_open"]) if matched_oi else None
+    oi_last = as_float(matched_oi[-1]["oi_close"]) if matched_oi else None
     oi_change_pct = (
         ((oi_last / oi_first) - 1.0) * 100.0
         if oi_first not in (None, 0) and oi_last is not None
         else None
     )
 
-    latest_volume = as_float(last["price_volume"])
+    latest_volume = (
+        as_float(last["price_volume"])
+        if finite_number(last.get("price_volume"), nonnegative=True) else None
+    )
     prior_volumes = [
         as_float(r["price_volume"])
         for r in valid[-21:-1]
-        if r["price_volume"] is not None
+        if finite_number(r.get("price_volume"), nonnegative=True)
     ]
     avg_prior_volume = (
         sum(prior_volumes) / len(prior_volumes) if prior_volumes else None
@@ -371,6 +326,8 @@ def summarize_session(rows: list[dict]) -> dict:
         "oi_open": oi_first,
         "oi_last_close": oi_last,
         "oi_change_pct_from_open": oi_change_pct,
+        "oi_observation_start": matched_oi[0]["candle_time"] if matched_oi else None,
+        "oi_observation_end": matched_oi[-1]["candle_time"] if matched_oi else None,
         "latest_volume": latest_volume,
         "prior_20_bar_average_volume": avg_prior_volume,
         "latest_volume_multiple": volume_multiple,
@@ -435,8 +392,14 @@ def build_narrative(session: dict, data_quality: dict, provisional: list[dict]) 
         or data_quality["oi_non_30m_steps"]
         or data_quality["null_price_ohlc_rows"]
         or data_quality["invalid_price_ohlc_rows"]
+        or data_quality.get("invalid_price_numeric_rows", 0)
         or data_quality["null_oi_ohlc_rows"]
         or data_quality["invalid_oi_ohlc_rows"]
+        or data_quality.get("invalid_oi_numeric_rows", 0)
+        or data_quality.get("invalid_volume_rows", 0)
+        or data_quality.get("duplicate_candle_timestamps", 0)
+        or not data_quality.get("auction_sequence", {}).get("sequence_complete", True)
+        or data_quality.get("auction_sequence", {}).get("price_ohlc_quality", "PASS") != "PASS"
     ):
         parts.append(
             "Data-quality warning: OI alignment, OHLC validity, or candle continuity requires review."
@@ -516,7 +479,8 @@ def fingerprint_inputs(rows: list[dict]) -> str:
             key: json_safe(value)
             for key, value in row.items()
         })
-    canonical = json.dumps(stable_rows, sort_keys=True, separators=(",", ":"))
+    stable_rows = stable_candle_fingerprint_rows(stable_rows)
+    canonical = json.dumps(stable_rows, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
@@ -677,7 +641,8 @@ def main() -> None:
     auction_start, auction_end = auction_window(now_utc)
 
     source_dsn = os.environ["V17_SOURCE_READONLY_DATABASE_URL"]
-    with read_only_connection(source_dsn) as conn:
+    with read_only_connection(source_dsn, allowed_hosts=SOURCE_ALLOWED_HOSTS,
+                              expected_role="amt_dashboard_ro") as conn:
         rows, provisional = fetch_source_data(conn, now_utc)
 
     quality = validate_rows(rows)
@@ -692,7 +657,8 @@ def main() -> None:
     production_dsn = os.getenv("V17_PROD_TARGET_READONLY_DATABASE_URL")
     if production_dsn:
         try:
-            with read_only_connection(production_dsn) as conn:
+            with read_only_connection(production_dsn, allowed_hosts=PRODUCTION_ALLOWED_HOSTS,
+                                      expected_role="amt_dashboard_ro") as conn:
                 comparisons = {
                     "status": "READ_ONLY",
                     "references": fetch_production_comparisons(conn),
@@ -712,9 +678,18 @@ def main() -> None:
         if latest_close_time is not None and latest_close_time >= expected_close
         else "DATA_DELAYED"
     )
+    auction_sequence = auction_sequence_accounting(
+        current_rows, auction_start, expected_close
+    )
+    current_price_quality = validate_rows(current_rows)["price_ohlc_quality"]
+    auction_sequence["price_ohlc_quality"] = current_price_quality
+    quality["auction_sequence"] = auction_sequence
+    quality["latest_candle_freshness"] = freshness
 
     mentor_state = mentor_state_for(current_summary)
-    if freshness == "DATA_DELAYED":
+    if not auction_ready_for_state(auction_sequence, current_price_quality):
+        mentor_state = "AUCTION_DATA_INCOMPLETE"
+    elif freshness == "DATA_DELAYED":
         mentor_state = "DATA_DELAYED"
 
     report = {
@@ -742,7 +717,10 @@ def main() -> None:
         "provisional_rows_excluded": provisional,
         "production_comparisons": comparisons,
         "mentor_state": mentor_state,
-        "report_status": "STALE_SOURCE" if freshness == "DATA_DELAYED" else "CURRENT",
+        "report_status": (
+            "DATA_QUALITY_INCOMPLETE" if not auction_ready_for_state(auction_sequence, current_price_quality)
+            else ("STALE_SOURCE" if freshness == "DATA_DELAYED" else "CURRENT")
+        ),
         "narrative": build_narrative(
             current_summary, {**quality, "freshness": freshness}, provisional
         ),
