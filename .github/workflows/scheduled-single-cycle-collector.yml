@@ -100,3 +100,16 @@ jobs:
           AIE_LEDGER_READONLY_DATABASE_URL: ${{ secrets.AIE_LEDGER_READONLY_DATABASE_URL }}
           AIE_LEDGER_DATABASE_URL: ${{ secrets.AIE_LEDGER_DATABASE_URL }}
         run: python auction_intelligence_cycle.py
+
+      - name: Run AIE shadow-trade lifecycle worker (optional until secret configured)
+        env:
+          V17_SOURCE_READONLY_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+          AIE_SHADOW_TRADE_DATABASE_URL: ${{ secrets.AIE_SHADOW_TRADE_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${AIE_SHADOW_TRADE_DATABASE_URL:-}" ]]; then
+            echo "AIE_SHADOW_TRADE_DATABASE_URL is not configured; skipping shadow-trade worker."
+            exit 0
+          fi
+          python aie_shadow_trade_worker.py
