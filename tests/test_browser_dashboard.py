@@ -2289,3 +2289,23 @@ def test_shadow_trade_manager_panel_and_approval_admission_retry_are_wired():
     assert "Review recorded — trade admission pending" in HTML
     assert "scenario-admit-retry" in HTML
     assert "/api/auction-intelligence/shadow-trades/admit" in HTML
+
+
+def test_aie_scenario_cards_emphasize_active_states_and_mute_not_met_cards():
+    from browser_dashboard.main import HTML
+    assert ".mentor-scenario-card.scenario-not-met{opacity:.58" in HTML
+    assert ".mentor-scenario-card.scenario-active-conditional{border:1px solid #36c7d5" in HTML
+    assert "item.status==='NOT_MET'?' scenario-not-met'" in HTML
+    assert "item.status==='CONDITIONAL'?' scenario-active-conditional'" in HTML
+    assert "data-scenario-status=" in HTML
+
+
+def test_shadow_pending_reviews_are_limited_to_active_session_or_recent_four_hours():
+    from browser_dashboard.main import HTML
+    assert "function filterCurrentAuctionPendingReviews(pending, report, nowMs)" in HTML
+    assert "const cutoff=now-4*60*60*1000" in HTML
+    assert "report.auction_start?Date.parse(report.auction_start):NaN" in HTML
+    assert "review.reviewed_at" in HTML and "review.candle_open" in HTML
+    assert "return withinRecentWindow||belongsToActiveSession" in HTML
+    assert "filterCurrentAuctionPendingReviews(pending,latestAieTimingReport,Date.now())" in HTML
+    assert "No recent approved reviews awaiting admission." in HTML
