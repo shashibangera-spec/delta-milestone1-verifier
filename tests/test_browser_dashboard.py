@@ -2309,3 +2309,46 @@ def test_shadow_pending_reviews_are_limited_to_active_session_or_recent_four_hou
     assert "return withinRecentWindow||belongsToActiveSession" in HTML
     assert "filterCurrentAuctionPendingReviews(pending,latestAieTimingReport,Date.now())" in HTML
     assert "No recent approved reviews awaiting admission." in HTML
+
+
+
+def test_btc_open_interest_chart_shows_ten_nearest_strikes_each_side_of_cmp_with_spaced_rows():
+    import subprocess
+    from browser_dashboard.main import HTML
+
+    start = HTML.index("function compactBtcOiStrikeChart(")
+    end = HTML.index("\nasync function refreshOptionsOi()", start)
+    helper = HTML[start:end]
+    harness = r"""
+const vm = require('node:vm');
+const svg = ['<svg viewBox="0 0 1000 1100">',
+  '<text class="oi-axis-label" x="500" y="18">HEADER</text>',
+  '<line class="oi-cmp-line" x1="18" y1="500" x2="982" y2="500"/>',
+  '<rect class="oi-cmp-tag" x="850" y="488" width="132" height="22"/>',
+  '<text class="oi-cmp-text" x="916" y="504">CMP $100,000</text>'];
+for(let strike=115000;strike>=85000;strike-=1000){
+  const center=56+(115000-strike)/1000*32;
+  svg.push('<rect class="oi-call-bar" x="500" y="'+(center-9).toFixed(2)+'" width="100" height="18"/>');
+  svg.push('<rect class="oi-put-bar" x="400" y="'+(center-9).toFixed(2)+'" width="100" height="18"/>');
+  svg.push('<rect class="oi-change-pill call" x="610" y="'+(center-9).toFixed(2)+'" width="82" height="18"/>');
+  svg.push('<text class="oi-change-text call" x="651" y="'+(center+4).toFixed(2)+'">+14.6 BTC</text>');
+  svg.push('<text class="oi-strike-label" x="500" y="'+(center-7).toFixed(2)+'" text-anchor="middle">'+strike.toLocaleString('en-US')+'</text>');
+}
+svg.push('</svg>');
+const context={svg:svg.join('')};
+vm.runInNewContext(__HELPER__+';result=compactBtcOiStrikeChart(svg,100000)',context);
+const result=context.result;
+const labels=[...result.matchAll(/<text class="oi-strike-label"[^>]*>([\d,]+)<\/text>/g)].map(m=>Number(m[1].replace(/,/g,'')));
+if(labels.length!==21)throw new Error('expected 21 strikes, got '+labels.length);
+if(labels[0]!==110000||labels[10]!==100000||labels[20]!==90000)throw new Error('wrong CMP window/order '+labels.join(','));
+if(labels.some((value,index)=>index&&labels[index-1]<=value))throw new Error('strikes are not descending');
+const centers=[...result.matchAll(/<text class="oi-strike-label" x="500" y="([\d.]+)"/g)].map(m=>Number(m[1])+7);
+if(centers.some((value,index)=>index&&Math.abs((value-centers[index-1])-32)>0.01))throw new Error('strike rows are not evenly spaced by 32px');
+const cmp=result.match(/<line class="oi-cmp-line"[^>]*y1="([\d.]+)"/);
+if(!cmp||Number(cmp[1])!==376)throw new Error('CMP line is not centered on equal strike');
+if(!result.includes('viewBox="0 0 1000 750"'))throw new Error('SVG height was not compacted');
+if((result.match(/oi-change-text call/g)||[]).length!==21)throw new Error('change badges were not retained for visible rows');
+"""
+      .replace("__HELPER__", JSON.stringify(helper));
+    const result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False);
+    assert result.returncode == 0, result.stderr or result.stdout

@@ -3041,6 +3041,63 @@ function renderResearchPreview(targetId,preview){
    audit+'</div>';
  }).join('')+'<div class="preview-note">Snapshot age '+n(preview.snapshot_age_minutes,1)+' min · '+esc(preview.method||'')+' · Observation only</div>';
 }
+function compactBtcOiStrikeChart(svgMarkup, spotValue){
+ if(!svgMarkup||typeof svgMarkup!=='string')return svgMarkup;
+ const spot=Number(spotValue);
+ if(!Number.isFinite(spot))return svgMarkup;
+ const labels=[...svgMarkup.matchAll(/<text class="oi-strike-label" x="500" y="([\d.]+)" text-anchor="middle">([\d,]+)<\/text>/g)]
+  .map(match=>({strike:Number(match[2].replace(/,/g,'')),center:Number(match[1])+7}));
+ if(!labels.length)return svgMarkup;
+ const above=labels.filter(row=>row.strike>spot).sort((a,b)=>a.strike-b.strike).slice(0,10);
+ const equal=labels.filter(row=>row.strike===spot);
+ const below=labels.filter(row=>row.strike<spot).sort((a,b)=>b.strike-a.strike).slice(0,10);
+ const selected=[...above,...equal,...below].sort((a,b)=>b.strike-a.strike);
+ const selectedByStrike=new Map(selected.map(row=>[row.strike,row]));
+ const top=56,rowHeight=32,bottom=22,height=top+selected.length*rowHeight+bottom;
+ let output=svgMarkup.replace(/<rect class="(oi-call-bar|oi-put-bar|oi-change-pill call|oi-change-pill put)"([^>]*)\/>|<text class="(oi-change-text call|oi-change-text put|oi-strike-label)"([^>]*)>(.*?)<\/text>/g,
+  (element,rectClass,rectAttrs,textClass,textAttrs,textContent)=>{
+   const isRect=Boolean(rectClass),kind=isRect?rectClass:textClass,attrs=isRect?rectAttrs:textAttrs;
+   const yMatch=attrs.match(/\by="([\d.]+)"/);
+   if(!yMatch)return element;
+   let strike,offset;
+   if(kind==='oi-strike-label'){
+    strike=Number((textContent||'').replace(/,/g,''));offset=7;
+   }else{
+    offset=isRect?9:-4;
+    const sourceCenter=Number(yMatch[1])+offset;
+    const row=labels.reduce((best,item)=>!best||Math.abs(item.center-sourceCenter)<Math.abs(best.center-sourceCenter)?item:best,null);
+    if(!row||Math.abs(row.center-sourceCenter)>0.1)return element;
+    strike=row.strike;
+   }
+   if(!selectedByStrike.has(strike))return '';
+   const index=selected.findIndex(row=>row.strike===strike);
+   const newCenter=top+index*rowHeight;
+   const newY=(newCenter-offset).toFixed(2);
+   const nextAttrs=attrs.replace(/(\by=")[\d.]+(")/,'$1'+newY+'$2');
+   return isRect?'<rect class="'+kind+'"'+nextAttrs+'/>':'<text class="'+kind+'"'+nextAttrs+'>'+(textContent||'')+'</text>';
+  });
+ let cmpY;
+ const exact=selected.find(row=>row.strike===spot);
+ if(exact)cmpY=top+selected.indexOf(exact)*rowHeight;
+ else{
+  const aboveRow=selected.filter(row=>row.strike>spot).sort((a,b)=>a.strike-b.strike)[0];
+  const belowRow=selected.filter(row=>row.strike<spot).sort((a,b)=>b.strike-a.strike)[0];
+  if(aboveRow&&belowRow){
+   const aboveY=top+selected.indexOf(aboveRow)*rowHeight;
+   const belowY=top+selected.indexOf(belowRow)*rowHeight;
+   cmpY=aboveY+((aboveRow.strike-spot)/(aboveRow.strike-belowRow.strike))*(belowY-aboveY);
+  }else if(aboveRow)cmpY=top+selected.indexOf(aboveRow)*rowHeight;
+  else if(belowRow)cmpY=top+selected.indexOf(belowRow)*rowHeight;
+  else cmpY=top;
+ }
+ output=output.replace(/(<line class="oi-cmp-line"[^>]*\by1=")[\d.]+("[^>]*\by2=")[\d.]+(")/,
+  '$1'+cmpY.toFixed(2)+'$2'+cmpY.toFixed(2)+'$3');
+ output=output.replace(/(<rect class="oi-cmp-tag"[^>]*\by=")[-\d.]+(")/,'$1'+(cmpY-12).toFixed(2)+'$2');
+ output=output.replace(/(<text class="oi-cmp-text"[^>]*\by=")[-\d.]+(")/,'$1'+(cmpY+4).toFixed(2)+'$2');
+ output=output.replace(/viewBox="0 0 1000 [\d.]+"/,'viewBox="0 0 1000 '+height+'"');
+ return output;
+}
+
 async function refreshOptionsOi(){
  const status=document.getElementById('options-oi-status');
  try{
@@ -3084,7 +3141,7 @@ async function refreshOptionsOi(){
   const strikeChartSvg=data.strike_chart_svg||
    '<div class="oi-chart-empty">Open interest by strike unavailable · N/A</div>';
   document.getElementById('options-oi-strike-chart').innerHTML=
-   strikeChartSvg.replace(/· PAIRED \d+/, '· PAIRED '+pairedContracts);
+   compactBtcOiStrikeChart(strikeChartSvg,data.spot_price).replace(/· PAIRED \d+/, '· PAIRED '+pairedContracts);
   observeOiChart(document.getElementById('options-oi-strike-chart'));
   const chartBaseline=data.strike_chart_baseline||'session_open';
   setText('options-oi-chart-subtitle',
