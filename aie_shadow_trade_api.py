@@ -41,7 +41,7 @@ def _json_row(row: Any) -> dict:
 
 
 def build_shadow_trade_router(
-    *, connect_writer: Callable[[], Any],
+    *, connect_writer: Callable[[], Any], connect_reader: Callable[[], Any],
     auth_dependency: Callable[..., Any],
     csrf_validator: Callable[[Request, str], None],
 ) -> APIRouter:
@@ -192,7 +192,7 @@ def build_shadow_trade_router(
     @router.get("/api/auction-intelligence/shadow-trades")
     def list_shadow_trades(state: str | None = None, username: str = Depends(auth_dependency)):
         try:
-            with connect_writer() as conn:
+            with connect_reader() as conn:
                 if state:
                     rows=conn.execute("SELECT * FROM auction_intelligence.shadow_trades WHERE state=%s ORDER BY created_at DESC LIMIT 200",(state,)).fetchall()
                 else:
@@ -204,7 +204,7 @@ def build_shadow_trade_router(
     @router.get("/api/auction-intelligence/shadow-trades/{trade_id}")
     def get_shadow_trade(trade_id: UUID, username: str = Depends(auth_dependency)):
         try:
-            with connect_writer() as conn:
+            with connect_reader() as conn:
                 row=conn.execute("SELECT * FROM auction_intelligence.shadow_trades WHERE trade_id=%s",(trade_id,)).fetchone()
             if not row: raise HTTPException(status_code=404,detail="SHADOW_TRADE_NOT_FOUND")
             return _json_row(row)
@@ -215,7 +215,7 @@ def build_shadow_trade_router(
     @router.get("/api/auction-intelligence/shadow-trades/{trade_id}/events")
     def get_shadow_trade_events(trade_id: UUID, username: str = Depends(auth_dependency)):
         try:
-            with connect_writer() as conn:
+            with connect_reader() as conn:
                 rows=conn.execute("SELECT * FROM auction_intelligence.shadow_trade_events WHERE trade_id=%s ORDER BY event_id",(trade_id,)).fetchall()
             return {"events":[_json_row(row) for row in rows]}
         except Exception as exc:
