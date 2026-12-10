@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
-from auction_intelligence_cycle import run_cycle
+from auction_intelligence_cycle import run_cycle, _required_dsn, AIE_LEDGER_ALLOWED_HOSTS
 from browser_dashboard.main import _aie_live_freshness
 
 
@@ -32,6 +32,23 @@ class LiveFreshnessTests(unittest.TestCase):
 
 
 class ChainedCycleTests(unittest.TestCase):
+    def test_aie_dsn_is_pinned_to_dedicated_ledger_host_and_role(self):
+        import os
+        valid = "postgresql://aie_dashboard_reader:secret@ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech/amt_research"
+        with unittest.mock.patch.dict(os.environ, {"TEST_AIE_DSN": valid}):
+            self.assertEqual(
+                _required_dsn("TEST_AIE_DSN", "aie_dashboard_reader", AIE_LEDGER_ALLOWED_HOSTS),
+                valid,
+            )
+        wrong_host = "postgresql://aie_dashboard_reader:secret@ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech/amt_research"
+        with unittest.mock.patch.dict(os.environ, {"TEST_AIE_DSN": wrong_host}):
+            with self.assertRaisesRegex(RuntimeError, "HOST_NOT_ALLOWLISTED"):
+                _required_dsn("TEST_AIE_DSN", "aie_dashboard_reader", AIE_LEDGER_ALLOWED_HOSTS)
+        wrong_role = "postgresql://postgres:secret@ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech/amt_research"
+        with unittest.mock.patch.dict(os.environ, {"TEST_AIE_DSN": wrong_role}):
+            with self.assertRaisesRegex(RuntimeError, "ROLE_MISMATCH"):
+                _required_dsn("TEST_AIE_DSN", "aie_dashboard_reader", AIE_LEDGER_ALLOWED_HOSTS)
+
     def test_observer_runs_before_outcomes(self):
         calls = []
         result = run_cycle(
