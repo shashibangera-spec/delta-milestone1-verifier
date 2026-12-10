@@ -224,8 +224,8 @@ class AIEObserverSafetyTests(unittest.TestCase):
     def test_intrabar_vah_retest_held_uses_previous_prefix_boundary(self):
         from unittest.mock import patch
         rows = [
-            row(0, price_close=160.0, price_high=165.0, price_low=155.0),
-            row(1, price_close=155.0, price_high=162.0, price_low=149.0),
+            row(0, price_open=160.0, price_close=160.0, price_high=165.0, price_low=155.0),
+            row(1, price_open=155.0, price_close=155.0, price_high=162.0, price_low=149.0),
         ]
         profiles = [
             {"available": True, "vah": 150.0, "val": 100.0},
@@ -242,8 +242,8 @@ class AIEObserverSafetyTests(unittest.TestCase):
     def test_failed_breakout_wick_is_observational_only(self):
         from unittest.mock import patch
         rows = [
-            row(0, price_close=140.0, price_high=145.0, price_low=135.0),
-            row(1, price_close=148.0, price_high=155.0, price_low=140.0),
+            row(0, price_open=140.0, price_close=140.0, price_high=145.0, price_low=135.0),
+            row(1, price_open=148.0, price_close=148.0, price_high=155.0, price_low=140.0),
         ]
         profiles = [
             {"available": True, "vah": 150.0, "val": 100.0},
