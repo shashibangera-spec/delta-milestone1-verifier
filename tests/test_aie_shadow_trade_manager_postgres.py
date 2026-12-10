@@ -324,7 +324,8 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         self.assertFalse(privilege["report_update"])
 
         def connect_writer():
-            connection=self.psycopg.connect(self.dsn,row_factory=self.dict_row)
+            from psycopg.rows import dict_row
+            connection=self.psycopg.connect(self.dsn,row_factory=dict_row)
             connection.execute("SET ROLE aie_shadow_trade_select_only")
             return connection
 
