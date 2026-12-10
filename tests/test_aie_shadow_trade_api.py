@@ -24,6 +24,7 @@ class AIEShadowTradeAPIRouteContractTests(unittest.TestCase):
     def test_api01_registers_three_mutation_routes(self):
         found={(r.path,tuple(sorted(r.methods or []))) for r in self.router.routes}
         expected={
+          ("/api/auction-intelligence/shadow-trades/admit",("POST",)),
           ("/api/auction-intelligence/shadow-trades/{trade_id}/entry-plan",("POST",)),
           ("/api/auction-intelligence/shadow-trades/{trade_id}/entry",("POST",)),
           ("/api/auction-intelligence/shadow-trades/{trade_id}/close",("POST",))}
@@ -39,7 +40,7 @@ class AIEShadowTradeAPIRouteContractTests(unittest.TestCase):
 
     def test_api03_mutations_have_auth_dependency(self):
         routes=[r for r in self.router.routes if "POST" in (r.methods or set())]
-        self.assertEqual(len(routes),3)
+        self.assertEqual(len(routes),4)
         self.assertTrue(all(r.dependant.dependencies for r in routes))
 
     def test_api04_get_routes_have_auth_dependency(self):
