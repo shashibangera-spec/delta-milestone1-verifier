@@ -3099,7 +3099,10 @@ function startRefreshTimer(){
  if(document.hidden)return;
  refreshTimer=setInterval(refreshActiveMarket,REFRESH_INTERVAL_MS);
 }
-if(!document.hidden)refresh().catch(e=>{setText('asof','Data unavailable: '+e.message);});
+if(!document.hidden){
+ refresh().catch(e=>{setText('asof','Data unavailable: '+e.message);});
+ if(activeMarket==='btc')refreshAuctionIntelligence();
+}
 startRefreshTimer();
 document.addEventListener('visibilitychange',()=>{
  if(document.hidden){stopRefreshTimer();return;}
