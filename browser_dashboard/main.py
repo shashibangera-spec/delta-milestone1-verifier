@@ -3281,10 +3281,13 @@ async function shadowTradePost(path,payload,key){
  let body={};try{body=await response.json();}catch(_){}
  if(!response.ok)throw new Error(body.detail||('HTTP '+response.status));return body;
 }
-function renderShadowTradePanel(trades){
+function renderShadowTradePanel(trades,pending){
  const terminal=['CLOSED_TARGET','CLOSED_INVALIDATED','CLOSED_HUMAN','EXPIRED'];
  const counts=shadowTradeStates.map(state=>({state,count:trades.filter(t=>t.state===state).length}));
  document.getElementById('shadow-trade-counts').innerHTML=counts.map(x=>'<article class="ladder-metric shadow-v2-card"><small>'+escHtml(x.state)+'</small><strong>'+x.count+'</strong><div class="detail">BTCUSD shadow ledger</div></article>').join('');
+ document.getElementById('shadow-trade-pending-reviews').innerHTML=(pending||[]).map(review=>
+  '<article class="mentor-scenario-card"><h4>APPROVED REVIEW · '+escHtml(review.scenario_key)+' · '+escHtml(review.direction)+'</h4><div class="scenario-status">APPROVED_NEEDS_ENTRY_PLAN · NOT YET ADMITTED</div><div class="scenario-provenance">Review '+escHtml(review.review_id)+' · Reviewed '+escHtml(review.reviewed_at)+' · Report candle '+escHtml(review.candle_open)+'</div><button type="button" class="scenario-review-button shadow-admit-review" data-review-id="'+escHtml(review.review_id)+'" data-idempotency-key="'+shadowTradeRequestKey()+'">Admit approved review to shadow tracking</button></article>'
+ ).join('');
  document.getElementById('shadow-trade-cards').innerHTML=trades.map(t=>{
   const id=escHtml(t.trade_id),state=t.state;
   const fields=[['Direction',t.direction],['Entry mode',t.entry_mode],['Entry reference',t.entry_reference],['Entry price',t.entry_price],['Invalidation',t.invalidation_price],['Target',t.target_price],['Entry timestamp',t.entry_at],['Next eligible bar',t.next_eligible_bar_open],['Pending bars',t.pending_bars_elapsed],['Active bars',t.active_bars_elapsed],['Close reason',t.close_reason||t.expiry_reason]];
@@ -3299,7 +3302,7 @@ function renderShadowTradePanel(trades){
 }
 async function refreshShadowTradeManager(){
  const status=document.getElementById('shadow-trade-status');if(!status)return;
- try{const r=await fetch('/api/auction-intelligence/shadow-trades',{credentials:'same-origin'});if(!r.ok)throw new Error('Ledger read unavailable (HTTP '+r.status+')');const data=await r.json();renderShadowTradePanel(data.trades||[]);}
+ try{const responses=await Promise.all([fetch('/api/auction-intelligence/shadow-trades',{credentials:'same-origin'}),fetch('/api/auction-intelligence/shadow-trades/pending-reviews',{credentials:'same-origin'})]);if(responses.some(r=>!r.ok))throw new Error('AIE trade/review ledger read unavailable');const data=await responses[0].json(),pending=await responses[1].json();renderShadowTradePanel(data.trades||[],pending.reviews||[]);}
  catch(e){status.textContent='Shadow Trade Manager unavailable: '+e.message;}
 }
 document.addEventListener('change',event=>{
@@ -3330,6 +3333,8 @@ document.addEventListener('submit',async event=>{
  }catch(e){message.textContent='Not completed: '+e.message;buttons.forEach(b=>b.disabled=false);}
 });
 document.addEventListener('click',async event=>{
+ const admit=event.target&&event.target.closest?event.target.closest('.shadow-admit-review'):null;
+ if(admit&&!admit.disabled){event.preventDefault();admit.disabled=true;const reviewId=admit.dataset.reviewId;try{const result=await shadowTradePost('/api/auction-intelligence/shadow-trades/admit',{review_id:reviewId},admit.dataset.idempotencyKey);admit.textContent='Admitted · '+result.status;await refreshShadowTradeManager();}catch(e){admit.disabled=false;admit.textContent='Retry admission · '+e.message;}return;}
  const button=event.target&&event.target.closest?event.target.closest('.shadow-events-toggle'):null;if(!button)return;
  const trade=button.dataset.trade,target=document.getElementById('shadow-events-'+trade);if(!target)return;
  button.disabled=true;try{const r=await fetch('/api/auction-intelligence/shadow-trades/'+encodeURIComponent(trade)+'/events',{credentials:'same-origin'});if(!r.ok)throw new Error('HTTP '+r.status);const data=await r.json();target.textContent=(data.events||[]).map(e=>e.event_type+' · '+e.created_at+' · '+JSON.stringify(e.payload)).join(' | ')||'No events';}catch(e){target.textContent='Events unavailable: '+e.message;}finally{button.disabled=false;}
