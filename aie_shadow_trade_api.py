@@ -7,12 +7,32 @@ read or connections opened at import time.
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
+
+logger = logging.getLogger(__name__)
+
+
+class AIEShadowTradeConnectionError(RuntimeError):
+    """Connection failure carrying a safe stage and exception type, never a DSN."""
+    def __init__(self, stage: str, cause: Exception):
+        self.stage = stage
+        self.exception_class = type(cause).__name__
+        super().__init__(stage)
+
+
+def _log_admission_failure(stage: str, exc: Exception) -> None:
+    exception_class = getattr(exc, "exception_class", type(exc).__name__)
+    logger.error(
+        "AIE_SHADOW_TRADE_ADMISSION_FAILED stage=%s exception_class=%s",
+        stage, exception_class,
+    )
+
 
 from aie_shadow_trade_manager import (
     EntryPlan, TradeValidationError, close_trade_human, derive_episode_identity, execute_persistent_idempotency,
@@ -67,9 +87,13 @@ def build_shadow_trade_router(
             raise
         except TradeValidationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except AIEShadowTradeConnectionError as exc:
+            _log_admission_failure(exc.stage, exc)
+            raise HTTPException(status_code=503, detail="AIE_SHADOW_TRADE_WRITE_UNAVAILABLE") from None
         except Exception as exc:
-            # Do not expose SQL, credentials, or connection details.
-            raise HTTPException(status_code=503, detail="AIE_SHADOW_TRADE_WRITE_UNAVAILABLE") from exc
+            # Log only the stage and exception class; never the exception message.
+            _log_admission_failure("SQL_EXECUTION", exc)
+            raise HTTPException(status_code=503, detail="AIE_SHADOW_TRADE_WRITE_UNAVAILABLE") from None
 
     @router.post("/api/auction-intelligence/shadow-trades/admit")
     async def admit_approved_review(request: Request,
@@ -160,8 +184,12 @@ def build_shadow_trade_router(
             raise
         except TradeValidationError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except AIEShadowTradeConnectionError as exc:
+            _log_admission_failure(exc.stage, exc)
+            raise HTTPException(status_code=503, detail="AIE_SHADOW_TRADE_ADMISSION_UNAVAILABLE") from None
         except Exception as exc:
-            raise HTTPException(status_code=503, detail="AIE_SHADOW_TRADE_ADMISSION_UNAVAILABLE") from exc
+            _log_admission_failure("SQL_EXECUTION", exc)
+            raise HTTPException(status_code=503, detail="AIE_SHADOW_TRADE_ADMISSION_UNAVAILABLE") from None
 
     @router.post("/api/auction-intelligence/shadow-trades/{trade_id}/entry-plan")
     async def submit_entry_plan(trade_id: UUID, request: Request,
