@@ -409,7 +409,9 @@ def build_conditional_scenarios(session: dict, previous: dict, options_walls: di
        "trigger":f"Latest completed 30m bar pierced {'VAH' if direction=='SHORT' else 'VAL'} and closed back at/inside it; FAILED_BREAKOUT_WICK is present." if edge else "Requires one unambiguous failed breakout wick at prior-prefix VAH or VAL.",
        "entry_reference":f"{'VAH' if direction=='SHORT' else 'VAL'} {boundary}; reference only, wait for a separately observed retest" if boundary is not None else "Unavailable · no unambiguous boundary reference",
        "hard_stop_invalidation":f"{stop} · invalidate beyond the failed-wick extreme" if stop is not None else "Unavailable · trigger not met",
-       "target":f"Developing POC {poc}" if edge else "Unavailable · trigger not met","evidence_provenance":provenance,
+       "target":f"Developing POC {poc}" if edge else "Unavailable · trigger not met",
+       "grading":{"direction":direction or "NONE","entry_reference_price":boundary if edge else None,"invalidation_price":stop if edge else None,"target_price":poc if edge else None,"invalidation_mode":"WICK"},
+       "evidence_provenance":provenance,
        "qualification":"Uses provisional Phase1B prototype TPO, not certified canonical AMT V1.7 parity. Conditional research only; no order, execution, probability, or expected-return claim."},
       {"id":"SUSTAINED_ACCEPTANCE","title":"SUSTAINED ACCEPTANCE","status":"CONFLICTED" if conflict else "CONDITIONAL" if acceptance else "NOT_MET",
        "direction":accepted or "UNRESOLVED",
@@ -417,11 +419,13 @@ def build_conditional_scenarios(session: dict, previous: dict, options_walls: di
        "entry_reference":f"{'VAH' if accepted=='LONG' else 'VAL'} {accepted_boundary}; boundary reference only, not a market order" if accepted_boundary is not None else "Unavailable · sustained acceptance not established",
        "hard_stop_invalidation":f"{accepted_boundary} · completed 30m close back through this boundary invalidates acceptance" if acceptance else "Unavailable · sustained acceptance not established",
        "target":f"Prior-session {'high' if accepted=='LONG' else 'low'} {prior_target}" if acceptance and target_ok else "Unavailable · no untested prior-session reference beyond latest close",
+       "grading":{"direction":accepted or "NONE","entry_reference_price":accepted_boundary if acceptance else None,"invalidation_price":accepted_boundary if acceptance else None,"target_price":prior_target if acceptance and target_ok else None,"invalidation_mode":"CLOSE_CROSS"},
        "evidence_provenance":provenance,"qualification":"Uses provisional Phase1B prototype TPO, not certified canonical AMT V1.7 parity. Episode age and prior-session extreme are references, not a forecast."},
       {"id":"STAND_ASIDE","title":"STAND ASIDE","status":"ACTIVE_DEFAULT" if blocked or (not edge and not acceptance) or conflict else "NOT_PRIMARY",
        "direction":"NONE",
        "trigger":"Default while price/AMT quality is incomplete or stale, evidence is ambiguous, or neither conditional scenario is established." if blocked or (not edge and not acceptance) or conflict else "Retain as fallback if the qualified scenario conditions fail.",
        "entry_reference":"None · no entry reference","hard_stop_invalidation":"None · no position or stop is defined","target":"None · no target is defined",
+       "grading":{"direction":"NONE","entry_reference_price":None,"invalidation_price":None,"target_price":None,"invalidation_mode":"NONE"},
        "evidence_provenance":provenance,"qualification":"No trade is proposed. Phase1B prototype TPO is not certified canonical AMT V1.7 parity; Futures OI and options OI walls are descriptive, never standalone directional triggers."}]
 
 def summarize_session(rows: list[dict]) -> dict:
@@ -764,6 +768,16 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
                 ).fetchone()
                 report_id = existing["report_id"] if existing else None
                 is_new = False
+
+            # Persist immutable cards independently and idempotently. Also backfills cards for an
+            # already-present report on the next observer pass without mutating that report.
+            for card in (current.get("conditional_scenarios") or []):
+                conn.execute(
+                    """INSERT INTO auction_intelligence.scenario_cards (report_id,scenario_key,card_payload)
+                       VALUES (%s,%s,%s::jsonb)
+                       ON CONFLICT (report_id,scenario_key) DO NOTHING""",
+                    (report_id,card.get("id"),json.dumps(json_safe(card),separators=(",",":"))),
+                )
 
             # V1.7 profile status and V2.0 mode are not yet semantically equivalent
             # to the mentor's independent auction-location state. Preserve them as
