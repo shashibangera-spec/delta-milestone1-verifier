@@ -1632,6 +1632,8 @@ def test_retired_gamma_and_v14_panels_are_removed_and_v20_is_active():
     assert 'id="shadow-v2-panel"' in HTML
     assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" in HTML
     assert 'id="btc-confluence-panel"' in HTML
+    assert "refreshGammaBlast();refreshGammaBlastV02();" not in HTML
+    assert "document.getElementById('trades').innerHTML" not in HTML
 
 
 def test_phase1_mentor_first_hierarchy_and_btc_scope_are_explicit():
