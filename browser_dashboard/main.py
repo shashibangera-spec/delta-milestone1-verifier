@@ -2600,6 +2600,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="ladder-heading"><div><h2>BTCUSD · SHADOW TRADE MANAGER</h2><div class="sub">Human-approved scenarios only · finalized 30m lifecycle · no orders / no capital</div></div><span class="pill">SHADOW ONLY · $0</span></div>
  <div class="shadow-v2-grid" id="shadow-trade-counts"></div>
  <div id="shadow-trade-status" class="sub">Loading AIE shadow-trade ledger…</div>
+ <div id="shadow-trade-pending-reviews" class="mentor-scenario-grid"></div>
  <div id="shadow-trade-cards" class="mentor-scenario-grid"><div class="mentor-scenario-card">Awaiting trade ledger.</div></div>
 </section>
 
