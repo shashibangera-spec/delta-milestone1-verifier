@@ -180,7 +180,7 @@ class AIEPhase1DPostgresPersistenceTests(unittest.TestCase):
                 CHECK ((cohort='SYSTEM_SCENARIO' AND review_id IS NULL) OR
                        (cohort='HUMAN_APPROVED_SCENARIO' AND review_id IS NOT NULL)),
                 CHECK (status<>'RESOLVED' OR (evaluated_at IS NOT NULL AND resolved_through IS NOT NULL))
-            )
+            );
             CREATE TABLE auction_intelligence.outcomes (
                 outcome_id BIGSERIAL PRIMARY KEY,
                 report_id BIGINT NOT NULL,

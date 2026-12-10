@@ -326,12 +326,13 @@ def load_auction_intelligence_latest():
             ORDER BY reference_engine
         """, (report["report_id"],)).fetchall()
         try:
-            scenario_card_records = conn.execute("""
-                SELECT sc.scenario_card_id,sc.scenario_key,hr.decision,hr.reviewer,hr.reviewed_at
-                FROM auction_intelligence.scenario_cards sc
-                LEFT JOIN auction_intelligence.human_reviews hr USING(scenario_card_id)
-                WHERE sc.report_id=%s ORDER BY sc.scenario_key
-            """,(report["report_id"],)).fetchall()
+            with conn.transaction():
+                scenario_card_records = conn.execute("""
+                    SELECT sc.scenario_card_id,sc.scenario_key,hr.decision,hr.reviewer,hr.reviewed_at
+                    FROM auction_intelligence.scenario_cards sc
+                    LEFT JOIN auction_intelligence.human_reviews hr USING(scenario_card_id)
+                    WHERE sc.report_id=%s ORDER BY sc.scenario_key
+                """,(report["report_id"],)).fetchall()
         except psycopg.errors.UndefinedTable:
             # PR5's migration is manual and may not yet be approved/applied.
             scenario_card_records=[]

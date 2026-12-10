@@ -2193,4 +2193,4 @@ def test_human_review_dashboard_controls_are_authenticated_csrf_and_idempotency_
     assert "ON CONFLICT (idempotency_key) DO NOTHING" in source
     assert "SCENARIO_CARD_ALREADY_REVIEWED" in source
     assert "APPROVE_TRACK_SHADOW" in source and "REJECT" in source
-    assert "AIE_HUMAN_REVIEW_DATABASE_URL" in inspect.getsource(index)
+    assert "AIE_HUMAN_REVIEW_DATABASE_URL" in inspect.getsource(_validated_aie_human_review_database_url)
