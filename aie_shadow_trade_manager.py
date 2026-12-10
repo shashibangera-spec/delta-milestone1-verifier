@@ -322,7 +322,7 @@ def close_trade_human(trade: Mapping[str, Any], *, exit_price: Any, exit_at: dat
 
 
 def request_fingerprint(endpoint: str, idempotency_key: str, payload: Mapping[str, Any]) -> str:
-    if endpoint not in {"/entry", "/entry-plan", "/close"}:
+    if endpoint not in {"/admit", "/entry", "/entry-plan", "/close"}:
         raise TradeValidationError("UNSUPPORTED_IDEMPOTENCY_ENDPOINT")
     if not str(idempotency_key).strip():
         raise TradeValidationError("IDEMPOTENCY_KEY_REQUIRED")
