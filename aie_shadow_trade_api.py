@@ -151,8 +151,11 @@ def build_shadow_trade_router(
                        active_bars_elapsed=0,last_processed_candle_open=%s
                    WHERE trade_id=%s""",
                 (entry["entry_price"],entry_at,entry["entry_provenance"],risk["risk_distance"],
-                 risk["reward_distance"],risk["risk_reward"],entry_at.replace(minute=(entry_at.minute//30)*30,
-                 second=0,microsecond=0),trade_id),
+                 risk["reward_distance"],risk["risk_reward"],
+                 (entry_at.replace(minute=(entry_at.minute//30)*30,second=0,microsecond=0)
+                  - (__import__("datetime").timedelta(minutes=30)
+                     if entry_at.minute % 30 == 0 and entry_at.second == 0 and entry_at.microsecond == 0
+                     else __import__("datetime").timedelta(0))),trade_id),
             )
             _event(conn,trade_id,"ENTRY_ESTABLISHED",{"entry":entry,"risk":risk},
                 stable_hash({"type":"ENTRY_ESTABLISHED","payload":payload}))
