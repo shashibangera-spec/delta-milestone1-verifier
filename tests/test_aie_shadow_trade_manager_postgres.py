@@ -156,11 +156,11 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         trade=self.create_trade()
         self.conn.execute("INSERT INTO auction_intelligence.shadow_trade_events(trade_id,event_key,event_type) VALUES(%s,%s,'CREATED')",(trade,stable_hash("evt")))
         event=self.conn.execute("SELECT event_id FROM auction_intelligence.shadow_trade_events").fetchone()["event_id"]
-        with self.conn.transaction():
-            with self.assertRaisesRegex(self.psycopg.Error,"APPEND_ONLY"):
+        with self.assertRaisesRegex(self.psycopg.Error,"APPEND_ONLY"):
+            with self.conn.transaction():
                 self.conn.execute("UPDATE auction_intelligence.shadow_trade_events SET event_type='MUTATED' WHERE event_id=%s",(event,))
-        with self.conn.transaction():
-            with self.assertRaisesRegex(self.psycopg.Error,"APPEND_ONLY"):
+        with self.assertRaisesRegex(self.psycopg.Error,"APPEND_ONLY"):
+            with self.conn.transaction():
                 self.conn.execute("DELETE FROM auction_intelligence.shadow_trade_events WHERE event_id=%s",(event,))
 
     def test_I022_terminal_state_is_immutable(self):
@@ -238,8 +238,8 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         with self.conn.transaction():
             execute_persistent_idempotency(self.conn,endpoint="/close",idempotency_key="conflict",
                 payload={"a":1},operation=lambda:{"status":"CLOSED_HUMAN"})
-        with self.conn.transaction():
-            with self.assertRaisesRegex(ValueError,"IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+        with self.assertRaisesRegex(ValueError,"IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST"):
+            with self.conn.transaction():
                 execute_persistent_idempotency(self.conn,endpoint="/close",idempotency_key="conflict",
                     payload={"a":2},operation=lambda:{"status":"WRONG"})
 
