@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from fastapi.security import HTTPBasicCredentials
 
 from browser_dashboard.auction_context import build_prior_auction_context
-from browser_dashboard.main import EXPECTED_HOST, EXPECTED_AIE_HOST, _calculate_v17_developing_profile, _calculate_subsession_value_progression, _calculate_nifty_intraday_value_progression, _connect, _discovery, _json, _session_rows, _validated_aie_database_url, _validated_database_url, require_dashboard_auth
+from browser_dashboard.main import EXPECTED_HOST, EXPECTED_AIE_HOST, _calculate_v17_developing_profile, _calculate_subsession_value_progression, _calculate_nifty_intraday_value_progression, _connect, _discovery, _json, _session_rows, _validated_aie_database_url, _validated_aie_human_review_database_url, _validated_database_url, _make_aie_csrf_token, _validate_aie_csrf, require_dashboard_auth
 
 
 def rows(*closes):
@@ -2148,3 +2148,49 @@ def test_auction_intelligence_conditional_scenario_cards_render_all_fields_and_p
     assert "Price / AMT" in HTML and "Futures OI" in HTML and "Options OI Walls" in HTML
     assert "SHADOW ONLY" in HTML
     assert "not certified canonical V1.7 parity" in HTML
+
+
+
+def test_human_review_csrf_token_is_bound_to_authenticated_username_and_cookie(monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setenv("DASHBOARD_PASSWORD","long-random-secret")
+    token=_make_aie_csrf_token("mentor-user")
+    request=SimpleNamespace(cookies={"aie_csrf":token},headers={"X-AIE-CSRF-Token":token})
+    _validate_aie_csrf(request,"mentor-user")
+    with pytest.raises(HTTPException) as exc:
+        _validate_aie_csrf(request,"different-user")
+    assert exc.value.status_code==403
+    request.headers={"X-AIE-CSRF-Token":"wrong"}
+    with pytest.raises(HTTPException) as exc:
+        _validate_aie_csrf(request,"mentor-user")
+    assert exc.value.status_code==403
+
+
+def test_human_review_writer_url_is_pinned_to_aie_branch_and_dedicated_role(monkeypatch):
+    valid=("postgresql://aie_human_review_login:secret@"
+      "ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech/amt_research")
+    monkeypatch.setenv("AIE_HUMAN_REVIEW_DATABASE_URL",valid)
+    assert _validated_aie_human_review_database_url()==valid
+    wrong_role=valid.replace("aie_human_review_login","aie_dashboard_reader")
+    monkeypatch.setenv("AIE_HUMAN_REVIEW_DATABASE_URL",wrong_role)
+    with pytest.raises(RuntimeError,match="role mismatch"):
+        _validated_aie_human_review_database_url()
+    wrong_host=valid.replace("ep-quiet-fire-aonmrr31-pooler","ep-morning-mountain-aopl02wv-pooler")
+    monkeypatch.setenv("AIE_HUMAN_REVIEW_DATABASE_URL",wrong_host)
+    with pytest.raises(RuntimeError,match="dedicated AIE ledger branch host"):
+        _validated_aie_human_review_database_url()
+
+
+def test_human_review_dashboard_controls_are_authenticated_csrf_and_idempotency_protected():
+    import inspect
+    from browser_dashboard.main import HTML, review_auction_scenario, index
+    assert "Approve / Track in Shadow" in HTML
+    assert 'data-review-decision="REJECT"' in HTML
+    assert "__AIE_CSRF_TOKEN__" in HTML
+    source=inspect.getsource(review_auction_scenario)
+    assert "_validate_aie_csrf(request,_username)" in source
+    assert "Idempotency-Key" in source
+    assert "ON CONFLICT (idempotency_key) DO NOTHING" in source
+    assert "SCENARIO_CARD_ALREADY_REVIEWED" in source
+    assert "APPROVE_TRACK_SHADOW" in source and "REJECT" in source
+    assert "AIE_HUMAN_REVIEW_DATABASE_URL" in inspect.getsource(index)

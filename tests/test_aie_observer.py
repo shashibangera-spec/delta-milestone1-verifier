@@ -294,6 +294,9 @@ class AIEObserverSafetyTests(unittest.TestCase):
         self.assertEqual(stale[2]["status"],"ACTIVE_DEFAULT")
         for card in cards:
             self.assertEqual([x["layer"] for x in card["evidence_provenance"]],["Price / AMT","Futures OI","Options OI Walls"])
+            self.assertIn("grading",card)
+            self.assertIn("direction",card["grading"])
+            self.assertIn("invalidation_mode",card["grading"])
             self.assertIn("not canonical AMT V1.7 parity",card["evidence_provenance"][0]["detail"])
             for key in ("trigger","entry_reference","hard_stop_invalidation","target"):self.assertTrue(card[key])
 
