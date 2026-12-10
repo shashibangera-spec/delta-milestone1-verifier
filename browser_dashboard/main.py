@@ -2613,9 +2613,10 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 
 
 
-<details class="archive-drawer section" id="frozen-archive-drawer"><summary>RESEARCH ARCHIVE · PLAYBOOK V2.1 · GAMMA BLAST · LEGACY PANELS</summary>
-<section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.1 ledger">
- <div class="shadow-v2-header ladder-heading"><div><h2>SHADOW PLAYBOOK V2.1 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
+
+<!-- Active shadow research panels; legacy Gamma Blast and V1.4 UI retired. -->
+<section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.0 ledger">
+ <div class="shadow-v2-header ladder-heading"><div><h2>SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
  <div class="shadow-v2-grid" id="shadow-v2-state-cards"><div class="shadow-v2-card">Loading shadow state…</div></div>
  <h3>LIVE SHADOW POSITIONS</h3>
  <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Bars</th><th>Entry UTC</th></tr></thead><tbody id="shadow-v2-open"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
@@ -2623,8 +2624,6 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Exit</th><th>Gross R</th><th>Fee R</th><th>Net R</th><th>Exit</th></tr></thead><tbody id="shadow-v2-closed"><tr><td colspan="9">Loading…</td></tr></tbody></table></div>
  <div class="sub" id="shadow-v2-status">Shadow ledger status: waiting…</div>
 </section>
-
-<section class="panel section" id="shadow-ledger-summary"><h2>PLAYBOOK SHADOW LEDGER SUMMARY</h2><div class="metric" id="shadow-r">0.0R</div><div class="sub" id="shadow-state">—</div></section>
 <section class="panel section confluence-panel" id="btc-confluence-panel">
  <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
  <div class="confluence-grid">
@@ -2634,37 +2633,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <article class="confluence-card"><h3>4 · Options Regime</h3><div id="btc-confluence-options">Waiting for expiry snapshots…</div></article>
  </div>
 </section>
-<section class="panel section" id="gamma-blast-v02-shadow-card">
- <div class="ladder-heading"><div><h2>OPTIONS GAMMA BLAST · SHADOW V0.2</h2>
- <div class="sub">BTCUSD · SOURCE BRANCH LEDGER · READ-ONLY · SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS</div></div><span class="pill">READ-ONLY</span></div>
- <div class="options-kpis" id="gamma-blast-v02-kpis">
-  <div class="options-kpi"><small>V0.2 Evaluations</small><strong>—</strong></div>
- </div>
- <div class="sub" id="gamma-blast-v02-status">Loading V0.2 shadow ledger…</div>
- <h3>RECENT V0.2 EVALUATIONS</h3>
- <div class="scroll"><table><thead><tr><th>Timestamp (UTC)</th><th>Status</th><th>Decision Reason</th><th>Strike</th><th>Entry Premium</th><th>Realized R</th></tr></thead>
- <tbody id="gamma-blast-v02-recent"><tr><td colspan="6">Loading V0.2 shadow ledger…</td></tr></tbody></table></div>
-</section>
 
-
-<section class="panel section" id="gamma-blast-shadow-card">
- <div class="ladder-heading"><div><h2>OPTIONS GAMMA BLAST · SHADOW v0.1 ($1.00 / ~₹93 RISK)</h2>
- <div class="sub">SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS · 0-DTE debit-ticket research</div></div><span class="pill">READ-ONLY</span></div>
- <div class="options-kpis" id="gamma-blast-kpis">
-  <div class="options-kpi"><small>Shadow Trades</small><strong>—</strong></div>
-  <div class="options-kpi"><small>Win Rate</small><strong>—</strong></div>
-  <div class="options-kpi"><small>Cumulative Net R</small><strong>—</strong></div>
- </div>
- <div class="sub" id="gamma-blast-active">Active Ticket Status · Loading…</div>
- <h3>RECENT SHADOW LOG</h3>
- <div class="scroll"><table><thead><tr><th>Expiry</th><th>Entry Time</th><th>Side</th><th>Contract</th><th>Status</th><th>Entry</th><th>Last Mark</th><th>Current / Peak R</th><th>Net R</th><th>Exit</th></tr></thead>
- <tbody id="gamma-blast-recent"><tr><td colspan="10">Loading shadow ledger…</td></tr></tbody></table></div>
- <div class="sub">Fixed $1.00 premium debit (1R) before fees. Approximate taker fees + 18% GST are deducted in net R.</div>
-</section>
-<section class="panel section"><h2>ARCHIVE · Playbook v1.4 · SHADOW_V1_4 — frozen historical reference</h2>
- <div class="scroll"><table><thead><tr><th>Session</th><th>Entry Time</th><th>Pattern</th><th>Side</th><th>Status</th><th>Entry</th><th>Stop</th><th>Target</th><th>Discovery</th><th>OI class</th><th>Exit Time</th><th>Exit</th><th>R</th></tr></thead><tbody id="trades"><tr><td colspan="13">Loading…</td></tr></tbody></table></div>
-</section>
-</details>
 <footer>Research-only. No order routing, alerts, or execution. Developing values show persisted candle-by-candle V1.7 snapshots; live price and causal state use the latest available completed source candles. Refreshes every 60 seconds while this browser tab is visible.</footer>
 </div><!-- /btc-view -->
 </main>
