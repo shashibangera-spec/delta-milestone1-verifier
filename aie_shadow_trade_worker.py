@@ -111,6 +111,16 @@ def _persist_trade_transition(writer: Any, trade_id: UUID, old_trade: Mapping[st
         )
 
 
+def list_due_trade_ids(writer: Any) -> list[UUID]:
+    """List lifecycle rows eligible for the next worker pass."""
+    rows=writer.execute(
+        """SELECT trade_id FROM auction_intelligence.shadow_trades
+           WHERE state IN ('PENDING_ENTRY','ACTIVE','PAUSED_DATA_GAP')
+           ORDER BY approved_at ASC,trade_id ASC"""
+    ).fetchall()
+    return [row["trade_id"] for row in rows]
+
+
 def run_trade_cycle(writer: Any, trade_ids: Iterable[UUID],
                     candle_loader: Callable[[Mapping[str, Any], datetime], list[dict]],
                     *, as_of: datetime | None = None) -> dict:
