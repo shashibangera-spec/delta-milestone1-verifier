@@ -117,7 +117,7 @@ def build_shadow_trade_router(
                    FROM auction_intelligence.human_reviews hr
                    JOIN auction_intelligence.scenario_cards sc USING (scenario_card_id)
                    JOIN auction_intelligence.reports r USING (report_id)
-                   WHERE hr.review_id=%s FOR SHARE OF hr,sc""",
+                   WHERE hr.review_id=%s""",
                 (review_id,),
             ).fetchone()
             if not source:
