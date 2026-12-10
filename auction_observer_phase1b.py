@@ -284,11 +284,14 @@ def summarize_session(rows: list[dict]) -> dict:
         else None
     )
 
-    latest_volume = as_float(last["price_volume"])
+    latest_volume = (
+        as_float(last["price_volume"])
+        if finite_number(last.get("price_volume"), nonnegative=True) else None
+    )
     prior_volumes = [
         as_float(r["price_volume"])
         for r in valid[-21:-1]
-        if r["price_volume"] is not None
+        if finite_number(r.get("price_volume"), nonnegative=True)
     ]
     avg_prior_volume = (
         sum(prior_volumes) / len(prior_volumes) if prior_volumes else None
