@@ -12,7 +12,7 @@ Neon project: `amt_research` (`old-surf-34279165`).
 | `br-snowy-water-aog0ilqw` — production | `amt_engine.daily_profiles` for BTCUSD only; Playbook shadow state/trades/events for BTCUSD and XAUTUSD; NIFTY 50 SPOT data | Do not assume a persisted V1.7 XAUTUSD profile exists here. |
 | `br-dark-forest-aol90jwa` — AIE ledger | `auction_intelligence` reports, outcomes, and disagreements/evaluation records | Ledger only. Inherited objects from the fork point do not make this branch an alternate market-data source. |
 
-The dashboard is hosted on Render and reads Neon using read-only access. GitHub Actions orchestrates bounded collection and AIE jobs. Production migrations are manual and separate from CI. The Neon-only artifact backup is retained for 30 days in GitHub Actions; it is not a permanent archive. No fourth Neon branch or separate database is part of the active architecture.
+The dashboard is hosted on Render and reads Neon using read-only access. An external cron/scheduler triggers the bounded collection workflow through GitHub Actions `workflow_dispatch`; GitHub Actions runs the collector and chained AIE jobs. Production migrations are manual and separate from CI. The Neon-only artifact backup is retained for 30 days in GitHub Actions; it is not a permanent archive. No fourth Neon branch or separate database is part of the active architecture.
 
 ---
 
