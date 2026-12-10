@@ -301,6 +301,29 @@ def build_shadow_trade_router(
         except Exception as exc:
             raise HTTPException(status_code=503,detail="AIE_SHADOW_TRADE_READ_UNAVAILABLE") from exc
 
+    @router.get("/api/auction-intelligence/shadow-trades/pending-reviews")
+    def list_unadmitted_approved_reviews(username: str = Depends(auth_dependency)):
+        """Show approved BTCUSD reviews not yet materialized as shadow trades."""
+        try:
+            with connect_reader() as conn:
+                rows = conn.execute(
+                    """SELECT hr.review_id,hr.scenario_card_id,hr.reviewer,hr.reviewed_at,
+                              sc.scenario_key,sc.card_payload->>'direction' AS direction,
+                              r.report_id,r.candle_open,r.symbol,
+                              r.evidence #>> '{auction,current,location_episode,bar_count}' AS episode_bar_count
+                       FROM auction_intelligence.human_reviews hr
+                       JOIN auction_intelligence.scenario_cards sc USING (scenario_card_id)
+                       JOIN auction_intelligence.reports r USING (report_id)
+                       LEFT JOIN auction_intelligence.shadow_trades st USING (review_id)
+                       WHERE hr.decision='APPROVE_TRACK_SHADOW'
+                         AND st.trade_id IS NULL AND r.symbol='BTCUSD'
+                       ORDER BY hr.reviewed_at DESC LIMIT 50"""
+                ).fetchall()
+            return {"reviews":[_json_row(row) for row in rows],
+                    "notice":"APPROVED REVIEW · ADMISSION STILL REQUIRES EXPLICIT USER ACTION"}
+        except Exception as exc:
+            raise HTTPException(status_code=503,detail="AIE_SHADOW_TRADE_REVIEW_READ_UNAVAILABLE") from exc
+
     @router.get("/api/auction-intelligence/shadow-trades/{trade_id}")
     def get_shadow_trade(trade_id: UUID, username: str = Depends(auth_dependency)):
         try:
