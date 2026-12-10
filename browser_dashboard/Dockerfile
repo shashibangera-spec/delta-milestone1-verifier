@@ -4,6 +4,8 @@ WORKDIR /app
 COPY browser_dashboard/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 COPY browser_dashboard/main.py ./main.py
+COPY aie_shadow_trade_api.py ./aie_shadow_trade_api.py
+COPY aie_shadow_trade_manager.py ./aie_shadow_trade_manager.py
 COPY options_oi_tracker.py ./options_oi_tracker.py
 COPY options_oi ./options_oi
 COPY browser_dashboard/__init__.py ./browser_dashboard/__init__.py
