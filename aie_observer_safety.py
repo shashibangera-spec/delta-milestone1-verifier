@@ -11,10 +11,13 @@ SOURCE_ALLOWED_HOSTS = frozenset({
     "ep-sparkling-queen-aoqgp0mw-pooler.c-2.ap-southeast-1.aws.neon.tech",
 })
 PRODUCTION_ALLOWED_HOSTS = frozenset({
+    "ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech",
+    "ep-morning-mountain-aopl02wv-pooler.c-2.ap-southeast-1.aws.neon.tech",
+})
+LEDGER_ALLOWED_HOSTS = frozenset({
     "ep-quiet-fire-aonmrr31.c-2.ap-southeast-1.aws.neon.tech",
     "ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech",
 })
-LEDGER_ALLOWED_HOSTS = PRODUCTION_ALLOWED_HOSTS
 
 
 def normalise_host(host: str) -> str:
