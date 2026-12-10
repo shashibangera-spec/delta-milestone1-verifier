@@ -792,7 +792,8 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
                 episode_started_at = None
                 episode_age = episode.get("bar_count")
                 last_open = current.get("last_candle_open")
-                if (direction in {"LONG", "SHORT"} and isinstance(last_open, datetime)
+                if (report["symbol"] == "BTCUSD" and direction in {"LONG", "SHORT"}
+                        and isinstance(last_open, datetime)
                         and isinstance(episode_age, int) and episode_age > 0):
                     episode_started_at = last_open - timedelta(minutes=30 * (episode_age - 1))
                     episode_identity = derive_episode_identity(
