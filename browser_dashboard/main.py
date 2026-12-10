@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import json
+import hmac
 import time
 import logging
 import socket
@@ -13,7 +15,7 @@ from decimal import Decimal
 from urllib.parse import urlparse
 
 import psycopg
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.responses import HTMLResponse, JSONResponse
 from psycopg.rows import dict_row
@@ -105,6 +107,54 @@ def require_dashboard_auth(credentials: HTTPBasicCredentials = Depends(security)
             headers={"WWW-Authenticate": "Basic"},
         )
     return credentials.username
+
+
+def _make_aie_csrf_token(username: str) -> str:
+    nonce=secrets.token_urlsafe(24)
+    secret=os.environ.get("DASHBOARD_PASSWORD","")
+    if not secret: raise HTTPException(status_code=503,detail="Dashboard authentication is not configured")
+    signature=hmac.new(secret.encode(),f"{username}:{nonce}".encode(),digestmod="sha256").hexdigest()
+    return nonce+"."+signature
+
+
+def _validate_aie_csrf(request: Request, username: str) -> None:
+    cookie=request.cookies.get("aie_csrf","")
+    header=request.headers.get("X-AIE-CSRF-Token","")
+    if not cookie or not header or not secrets.compare_digest(cookie,header):
+        raise HTTPException(status_code=403,detail="CSRF_TOKEN_MISSING_OR_MISMATCH")
+    try: nonce,signature=cookie.split(".",1)
+    except ValueError: raise HTTPException(status_code=403,detail="CSRF_TOKEN_INVALID")
+    secret=os.environ.get("DASHBOARD_PASSWORD","")
+    expected=hmac.new(secret.encode(),f"{username}:{nonce}".encode(),digestmod="sha256").hexdigest()
+    if not secret or not secrets.compare_digest(signature,expected):
+        raise HTTPException(status_code=403,detail="CSRF_TOKEN_INVALID")
+
+
+def _validated_aie_human_review_database_url() -> str:
+    url=os.environ.get("AIE_HUMAN_REVIEW_DATABASE_URL","")
+    parsed=urlparse(url)
+    accepted={EXPECTED_AIE_HOST,EXPECTED_AIE_HOST.replace("-pooler.c-",".c-")}
+    if parsed.scheme not in ("postgres","postgresql") or parsed.hostname not in accepted:
+        raise RuntimeError("AIE_HUMAN_REVIEW_DATABASE_URL must use the dedicated AIE ledger branch host")
+    if parsed.path.lstrip("/")!=EXPECTED_DATABASE or parsed.username!="aie_human_review_login":
+        raise RuntimeError("AIE_HUMAN_REVIEW_DATABASE_URL database or role mismatch")
+    return url
+
+
+def _connect_aie_human_review_writer():
+    url=_validated_aie_human_review_database_url()
+    conn=psycopg.connect(url,sslmode="require",row_factory=dict_row)
+    try:
+        identity=conn.execute("SELECT current_database() db,current_user usr,session_user su").fetchone()
+        mode=conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"]
+        if (identity["db"],identity["usr"],identity["su"])!=("amt_research","aie_human_review_login","aie_human_review_login"):
+            raise RuntimeError("AIE_HUMAN_REVIEW_WRITER_IDENTITY_MISMATCH")
+        if str(mode).lower() not in ("off","false","0"):
+            raise RuntimeError("AIE_HUMAN_REVIEW_WRITER_READ_ONLY")
+        return conn
+    except Exception:
+        conn.close()
+        raise
 
 
 def _json(value):
@@ -274,6 +324,16 @@ def load_auction_intelligence_latest():
             WHERE report_id = %s
             ORDER BY reference_engine
         """, (report["report_id"],)).fetchall()
+        try:
+            scenario_card_records = conn.execute("""
+                SELECT sc.scenario_card_id,sc.scenario_key,hr.decision,hr.reviewer,hr.reviewed_at
+                FROM auction_intelligence.scenario_cards sc
+                LEFT JOIN auction_intelligence.human_reviews hr USING(scenario_card_id)
+                WHERE sc.report_id=%s ORDER BY sc.scenario_key
+            """,(report["report_id"],)).fetchall()
+        except psycopg.errors.UndefinedTable:
+            # PR5's migration is manual and may not yet be approved/applied.
+            scenario_card_records=[]
     payload = _json({
         "status": "READY",
         "report": report,
@@ -285,6 +345,7 @@ def load_auction_intelligence_latest():
     payload["report"]["live_freshness"] = _aie_live_freshness(
         report.get("candle_close")
     )
+    payload["report"]["scenario_card_records"] = _json(scenario_card_records)
     return payload
 
 
@@ -2169,7 +2230,10 @@ def auction_intelligence_latest(_username: str = Depends(require_dashboard_auth)
 
 @app.get("/", response_class=HTMLResponse)
 def index(_username: str = Depends(require_dashboard_auth)):
-    return HTML
+    token=_make_aie_csrf_token(_username)
+    response=HTMLResponse(HTML.replace("__AIE_CSRF_TOKEN__",json.dumps(token)))
+    response.set_cookie("aie_csrf",token,secure=True,httponly=True,samesite="strict",max_age=1800,path="/")
+    return response
 
 
 @app.get("/health")
@@ -2530,7 +2594,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <footer>Research-only. No order routing, alerts, or execution. Developing values show persisted candle-by-candle V1.7 snapshots; live price and causal state use the latest available completed source candles. Refreshes every 60 seconds while this browser tab is visible.</footer>
 </div><!-- /btc-view -->
 </main>
-<script>
+<script>\nwindow.AIE_CSRF_TOKEN=__AIE_CSRF_TOKEN__;
 let activeMarket='btc';
 let latestBtcOverview=null,latestBtcOptions=null;
 let latestXautOverview=null,latestXautOptions=null;
@@ -2976,18 +3040,50 @@ async function refreshAuctionIntelligence(){
   const current=auction.current||{};
   const scenarioCards=current.conditional_scenarios||[];
   const provenanceOrder=['Price / AMT','Futures OI','Options OI Walls'];
+  const persistedScenarioCards=report.scenario_card_records||[];
   const scenarioField=(label,value)=>'<div><dt>'+escHtml(label)+'</dt><dd>'+escHtml(value||'Unavailable')+'</dd></div>';
   document.getElementById('aie-scenarios').innerHTML=scenarioCards.map(item=>{
    const provenance=(item.evidence_provenance||[]).slice().sort((a,b)=>provenanceOrder.indexOf(a.layer)-provenanceOrder.indexOf(b.layer)).map(layer=>
     '<div><b>'+escHtml(layer.layer)+'</b> · '+escHtml(layer.status||'UNAVAILABLE')+' · '+escHtml(stamp(layer.timestamp))+'<br>'+escHtml(layer.detail||'')
    ).join('');
+   const review=persistedScenarioCards.find(row=>row.scenario_key===item.id)||{};
+   const active=['CONDITIONAL','ACTIVE_DEFAULT'].includes(item.status);
+   const cardId=review.scenario_card_id||'';
+   const reviewed=review.decision?('Reviewed '+review.decision+' by '+review.reviewer+' · '+stamp(review.reviewed_at)):'';
+   const reviewControls='<div class="scenario-review-controls">'+
+    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="APPROVE_TRACK_SHADOW" '+(!cardId||!active||review.decision?'disabled':'')+'>Approve / Track in Shadow</button>'+
+    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="REJECT" '+(!cardId||!active||review.decision?'disabled':'')+'>Reject</button>'+
+    '<span class="scenario-review-message">'+escHtml(reviewed||(!cardId?'Waiting for approved AIE migration/card persistence.':(!active?'Review controls apply to active conditional/default cards.':'No human review recorded.')) )+'</span></div>';
    return '<article class="mentor-scenario-card"><h4>'+escHtml(item.title||item.id)+'</h4>'+
     '<div class="scenario-status">'+escHtml(item.status||'UNAVAILABLE')+' · '+escHtml(item.direction||'UNRESOLVED')+'</div><dl>'+
     scenarioField('Trigger',item.trigger)+scenarioField('Entry Reference',item.entry_reference)+
     scenarioField('Hard Stop / Invalidation',item.hard_stop_invalidation)+scenarioField('Target',item.target)+
     '</dl><div class="scenario-provenance"><b>Timestamped Evidence Provenance</b>'+provenance+'</div>'+
-    '<div class="scenario-provenance">'+escHtml(item.qualification||'Conditional research only.')+'</div></article>';
+    '<div class="scenario-provenance">'+escHtml(item.qualification||'Conditional research only.')+'</div>'+reviewControls+'</article>';
   }).join('')||'<div class="mentor-scenario-card">No scenario payload recorded.</div>';
+  document.querySelectorAll('.scenario-review-button').forEach(button=>{
+   button.addEventListener('click',async()=>{
+    const cardId=button.dataset.reviewCard,decision=button.dataset.reviewDecision;
+    if(!cardId||button.disabled)return;
+    const controls=button.closest('.scenario-review-controls');
+    const message=controls.querySelector('.scenario-review-message');
+    controls.querySelectorAll('button').forEach(b=>b.disabled=true);
+    message.textContent='Submitting authenticated review…';
+    const idempotencyKey=crypto.randomUUID();
+    try{
+     const response=await fetch('/api/auction-intelligence/scenarios/'+encodeURIComponent(cardId)+'/review',{
+      method:'POST',headers:{'Content-Type':'application/json','X-AIE-CSRF-Token':window.AIE_CSRF_TOKEN,'Idempotency-Key':idempotencyKey},
+      body:JSON.stringify({decision:decision,idempotency_key:idempotencyKey})
+     });
+     const result=await response.json();
+     if(!response.ok)throw new Error(result.detail||'Review request failed');
+     message.textContent='Recorded '+result.decision+' by '+result.reviewer+' · '+stamp(result.reviewed_at)+' · '+(result.duplicate?'idempotent replay':'saved');
+    }catch(error){
+     message.textContent='Review not recorded: '+error.message;
+     controls.querySelectorAll('button').forEach(b=>b.disabled=false);
+    }
+   });
+  });
   document.getElementById('aie-evidence').textContent=
    'Live staleness · '+live.status+' ('+liveAge+') · Stored-at-generation freshness · '+(dq.freshness||'UNKNOWN')+
    ' · OI alignment · '+(dq.oi_alignment||'UNKNOWN')+
