@@ -5,7 +5,7 @@ Last reviewed: 2026-12-10
 ## 1. Operating principles
 
 - This repository is an observation and research system, not a trading cockpit.
-- All Playbook v2.0 evaluation is shadow-paper only: real capital is fixed at $0, and there is no exchange order-routing path.
+- Playbook V2.1 asset-calibrated evaluation remains shadow-paper only: real capital is fixed at $0, and there is no exchange order-routing path. Its persisted strategy identifier remains `SHADOW_V2_0`.
 - Strategy decisions are evaluated only after a completed 30-minute candle close.
 - Price Action and AMT are the primary context. Futures OI and options measurements are descriptive confirmation/context, not standalone directional signals.
 - Source collection, profile calculation, shadow logging, Auction Intelligence evaluation, and dashboard reads have separate responsibilities and explicit Neon branch boundaries.
@@ -55,11 +55,11 @@ All times below are UTC unless IST is explicitly stated.
 
 The collector's `--once` / `RUN_ONCE=true` mode performs one bounded pass and exits; it is not a continuously running Render worker. The AIE observer and Phase 1D jobs are workflow steps in the collection/evaluation chain, not separate always-on services. Offline pull-request CI must not dispatch production database-writing workflows merely to test code.
 
-## 4. SHADOW_V2_0 — multi-regime asset-calibrated playbook
+## 4. Playbook V2.1 — multi-regime asset-calibrated shadow logic
 
 ### Safety boundary
 
-- Strategy version: SHADOW_V2_0.
+- Persisted strategy identifier: `SHADOW_V2_0` (the dashboard presents the current asset-calibrated shadow logic as Playbook V2.1).
 - Mode: SHADOW_ONLY.
 - real_capital_usd: database-constrained to 0.
 - One open shadow position per asset, enforced by a partial unique index.
@@ -122,7 +122,7 @@ The current dashboard includes an independent Auction Intelligence observer pane
 3. Futures OI Flow — latest 30m ΔOI and session ΔOI; expanding/contracting is descriptive.
 4. Options Regime — top two Call and Put Gamma × OI walls with available ~30m ΔOI HOLDING/REDUCING status, 0-DTE/1-DTE 25Δ RR, and labeled Max Pain.
 
-The global SHADOW_V2_0 panel shows live shadow positions, recent closed ledger and per-asset net R with a permanent $0 REAL CAPITAL · SHADOW ONLY badge. The v1.4 panel is visibly archived.
+The Playbook V2.1 panel shows live shadow positions, recent closed ledger and per-asset net R with a permanent $0 REAL CAPITAL · SHADOW ONLY badge; the persisted strategy identifier remains `SHADOW_V2_0`. The v1.4 panel is visibly archived.
 
 Neon dashboard query results are cached in memory for 60 seconds. This reduces duplicate reads from multiple auto-refreshing tabs. The Neon compute auto-suspend setting is not managed by this repository; verify the 60-second setting manually in the Neon Console.
 
