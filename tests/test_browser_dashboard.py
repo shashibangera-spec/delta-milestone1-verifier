@@ -1275,13 +1275,14 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
 def test_all_asset_tabs_order_value_ladder_subsession_progression_before_options_context():
     from browser_dashboard.main import HTML
 
-    for ladder_id, progression_id, options_id in (
-        ("nifty-value-ladder-card", "nifty-intraday-value-progression", "nifty-options-context-card"),
-        ("xaut-value-ladder-card", "xaut-subsession-progression", "xaut-options-card"),
-        ("btc-value-ladder-card", "subsession-value-progression", "options-oi-card"),
+    for ladder_id, progression_id, evidence_id, options_id in (
+        ("nifty-value-ladder-card", "nifty-intraday-value-progression", "nifty-evidence-context", "nifty-options-context-card"),
+        ("xaut-value-ladder-card", "xaut-subsession-progression", "xaut-evidence-context", "xaut-options-card"),
+        ("btc-value-ladder-card", "subsession-value-progression", "btc-evidence-context", "options-oi-card"),
     ):
         ladder = HTML.index('id="' + ladder_id + '"')
         progression = HTML.index('id="' + progression_id + '"')
+        evidence = HTML.index('id="' + evidence_id + '"')
         options = HTML.index('id="' + options_id + '"')
 
         ladder_close = HTML.index("</section>", ladder)
@@ -1289,8 +1290,7 @@ def test_all_asset_tabs_order_value_ladder_subsession_progression_before_options
         progression_close = HTML.index("</section>", progression)
         options_section = HTML.rindex("<section", progression, options)
         assert ladder < ladder_close < progression_section < progression < progression_close
-        assert progression_close < options_section < options
-        assert HTML[progression_close + len("</section>"):options_section].strip() == ""
+        assert progression_close < evidence < options_section < options
 
     assert ".context-chart-grid{display:grid;" in HTML
     assert "grid-template-columns:minmax(0,45fr) minmax(0,55fr)" not in HTML
@@ -1635,6 +1635,51 @@ def test_frozen_archive_drawer_is_closed_by_default_and_preserves_existing_ids_a
     assert 'id="trades"' in HTML
     assert 'OPTIONS GAMMA BLAST · SHADOW v0.1' in HTML
     assert 'ARCHIVE · Playbook v1.4 · SHADOW_V1_4' in HTML
+
+
+def test_phase1_mentor_first_hierarchy_and_btc_scope_are_explicit():
+    from browser_dashboard.main import HTML
+
+    btc_view = HTML.index('<div id="btc-view">')
+    mentor = HTML.index('id="auction-intelligence-panel"')
+    auction_map = HTML.index('id="btc-auction-map"')
+    evidence = HTML.index('id="btc-evidence-context"')
+    archive = HTML.index('id="frozen-archive-drawer"')
+    assert btc_view < mentor < auction_map < evidence < archive
+    assert "AUCTION INTELLIGENCE · MENTOR" in HTML
+    assert "BTCUSD · completed 30m auction observations" in HTML
+    assert 'id="aie-hypotheses"' in HTML
+    assert "ALTERNATIVE HYPOTHESES / COUNTER-EVIDENCE" in HTML
+    assert "No alternative hypotheses supplied in this report." in HTML
+
+
+def test_phase1_market_sections_follow_auction_map_then_evidence_context_order():
+    from browser_dashboard.main import HTML
+
+    for market in ("nifty", "xaut", "btc"):
+        auction = HTML.index(f'id="{market}-auction-map"')
+        evidence = HTML.index(f'id="{market}-evidence-context"')
+        assert auction < evidence
+    assert HTML.index('id="nifty-price"') < HTML.index('id="nifty-options-context-card"')
+    assert HTML.index('id="xaut-price"') < HTML.index('id="xaut-options-card"')
+    assert HTML.index('id="price"') < HTML.index('id="options-oi-card"')
+    assert "NIFTY 50 SPOT has no Futures OI assumption" in HTML
+    assert "Price / AMT → Futures OI → Options" in HTML
+
+
+def test_phase1_research_archive_contains_shadow_and_legacy_panels_but_stays_collapsed():
+    from browser_dashboard.main import HTML
+
+    archive = HTML.index('<details class="archive-drawer section" id="frozen-archive-drawer">')
+    assert '<details class="archive-drawer section" id="frozen-archive-drawer" open' not in HTML
+    for panel_id in (
+        "shadow-v2-panel", "gamma-blast-v02-shadow-card", "gamma-blast-shadow-card",
+        "btc-confluence-panel", "shadow-ledger-summary", "trades",
+    ):
+        assert HTML.index(f'id="{panel_id}"') > archive
+    assert "RESEARCH ARCHIVE · PLAYBOOK V2.1 · GAMMA BLAST · LEGACY PANELS" in HTML
+    assert "OPTIONS GAMMA BLAST · SHADOW V0.2" in HTML
+    assert "SHADOW PLAYBOOK V2.1 (24/7 · ASSET-CALIBRATED)" in HTML
 
 
 def test_confluence_synthesis_uses_responsive_two_by_two_cards_and_status_pills_for_all_markets():

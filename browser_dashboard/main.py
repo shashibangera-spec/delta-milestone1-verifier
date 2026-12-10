@@ -2189,7 +2189,7 @@ HTML = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BTCUSD | NIFTY 50 Spot · Shadow Playbook V2.0 Dashboard</title>
+<title>Market AMT Dashboard · Auction Intelligence Mentor</title>
 <style>
 :root{color-scheme:dark;--bg:#0b1018;--panel:#121b28;--line:#243247;--muted:#93a4b8;--text:#e8eef7;--cyan:#58c7dc;--green:#52d6a1;--red:#ff7b86;--amber:#f2c66d}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,sans-serif}
@@ -2279,41 +2279,14 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  .confluence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.confluence-card{min-width:0;padding:13px;border:1px solid var(--line);border-radius:10px;background:#0e1723}.confluence-card h3{margin:0 0 8px;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.confluence-card .primary{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700}.confluence-card .secondary{margin-top:7px;color:var(--muted);font-size:11px;line-height:1.55;overflow-wrap:anywhere}.status-pill{display:inline-flex;align-items:center;flex-shrink:0;border:1px solid currentColor;border-radius:999px;padding:2px 8px;font-size:9px;line-height:1.5;letter-spacing:.06em;font-weight:800}.status-pill.green{color:var(--green);background:#123d30}.status-pill.red{color:var(--red);background:#48252c}.status-pill.amber{color:var(--amber);background:#3a2d13}.status-pill.cyan{color:var(--cyan);background:#123541}.status-pill.neutral{color:var(--muted);background:#172232}@media(max-width:650px){.confluence-grid{grid-template-columns:1fr}.confluence-card{padding:10px}}
 .archive-drawer{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:0 14px}.archive-drawer>summary{cursor:pointer;list-style:none;padding:14px 2px;color:var(--muted);font-size:12px;font-weight:750;letter-spacing:.07em}.archive-drawer>summary::-webkit-details-marker{display:none}.archive-drawer>summary:before{content:"＋";display:inline-block;margin-right:9px;color:var(--cyan)}.archive-drawer[open]>summary:before{content:"−"}.archive-drawer>section{margin-top:8px;margin-bottom:14px}.archive-drawer>section:last-of-type{margin-bottom:16px}.shadow-v2-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.shadow-v2-header h2{margin:0 0 3px}.shadow-v2-badge{white-space:nowrap;flex-shrink:0}.shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.shadow-v2-card{min-width:0}.shadow-v2-card strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}.shadow-v2-card .detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere}@media(max-width:767px){.shadow-v2-header{gap:6px}.shadow-v2-header h2{font-size:11px}.shadow-v2-header .sub{font-size:10px}.shadow-v2-badge{font-size:9px;padding:4px 6px}.shadow-v2-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.shadow-v2-card{padding:7px 6px}.shadow-v2-card small{font-size:9px;line-height:1.25}.shadow-v2-card strong{font-size:clamp(10px,2.8vw,14px)}.shadow-v2-card .detail{font-size:9px;line-height:1.3}}@media(max-width:390px){.shadow-v2-card{padding:6px 4px}.shadow-v2-card strong{font-size:10px}.shadow-v2-card .detail{font-size:8px}}
 
+ .mentor-hero{border-color:#3b566a;background:linear-gradient(145deg,#142536,#101a27 72%)}.mentor-hero>h2{color:var(--cyan)}.mentor-evidence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.mentor-evidence-item{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-evidence-item h3{margin:0 0 7px;color:var(--muted);font-size:11px;letter-spacing:.06em}.market-group{padding:16px}.market-group>.context-chart-grid{margin-top:0}@media(max-width:650px){.mentor-evidence-grid{grid-template-columns:1fr}.market-group{padding:10px}}
 .research-preview{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#0b1420}.research-preview h3{font-size:12px;letter-spacing:.06em;color:var(--cyan);margin:0 0 8px}.research-preview .preview-expiry{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}.research-preview dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.research-preview dl div{min-width:0}.research-preview dt{font-size:10px;color:var(--muted)}.research-preview dd{margin:2px 0 0;font:12px ui-monospace,monospace;overflow-wrap:anywhere}.research-preview .preview-note{font-size:11px;color:var(--muted)}.research-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}.research-kpi{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#111e2d}.research-kpi small{display:block;color:var(--muted);font-size:10px;font-weight:750;letter-spacing:.045em}.research-kpi strong{display:block;margin:7px 0 5px;font:700 clamp(17px,2vw,25px) ui-monospace,monospace;overflow-wrap:anywhere}.research-kpi span{display:block;color:var(--muted);font-size:11px;line-height:1.45;overflow-wrap:anywhere}.research-kpi .research-zone-badge{display:inline-block;width:max-content;margin-top:4px;padding:4px 7px;border-radius:99px;background:#263b36;color:#a7e2c4;font-weight:750}.research-kpi.ceiling .research-zone-badge{background:#40332a;color:#ffd0a5}.research-audit{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.research-audit>summary{cursor:pointer;list-style:none;color:var(--muted);font-size:11px;font-weight:750;letter-spacing:.04em;padding:6px 0}.research-audit>summary::-webkit-details-marker{display:none}.research-audit>summary:before{content:"＋";color:var(--cyan);margin-right:8px}.research-audit[open]>summary:before{content:"−"}.research-audit dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:9px 0}.research-audit dl div{min-width:0}.research-audit dt{font-size:10px;color:var(--muted)}.research-audit dd{margin:3px 0 0;font:11px ui-monospace,monospace;overflow-wrap:anywhere}.research-audit dd div{margin:3px 0}@media(max-width:900px){.research-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:767px){.research-preview dl,.research-audit dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head>
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
 <nav class="tabbar" aria-label="Market dashboard"><button id="tab-btc" class="tab active" type="button">BTCUSD</button><button id="tab-nifty" class="tab" type="button">NIFTY 50 SPOT</button><button id="tab-xaut" class="tab" type="button">XAUTUSD</button></nav>
-<section class="panel section" id="auction-intelligence-panel" aria-label="Independent Auction Intelligence observer">
- <div class="shadow-v2-header ladder-heading">
-  <div><h2>AUCTION INTELLIGENCE · INDEPENDENT OBSERVER</h2>
-   <div class="sub">BTCUSD · 30m finalized-candle observations · independent of V1.7 / V2.0 · no orders</div>
-  </div><span class="pill">RESEARCH · SHADOW ONLY</span>
- </div>
- <div class="shadow-v2-grid" id="aie-kpis">
-  <div class="shadow-v2-card">Waiting for first ledger report…</div>
- </div>
- <div class="research-preview">
-  <h3>AUCTION NARRATIVE</h3>
-  <div id="aie-narrative" aria-live="polite">Waiting for the first completed report.</div>
- </div>
- <div class="sub" id="aie-evidence">Evidence and data-quality details will appear here.</div>
- <h3>INDEPENDENT READING VS REFERENCE ENGINES</h3>
- <div class="scroll"><table><thead><tr><th>Reference</th><th>As Of</th><th>Reference State</th><th>Mentor State</th><th>Comparison</th><th>Note</th></tr></thead>
- <tbody id="aie-disagreements"><tr><td colspan="6">Waiting for first comparison record…</td></tr></tbody></table></div>
- <div class="sub" id="aie-status">Ledger status: waiting…</div>
-</section>
-<section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.1 ledger">
- <div class="shadow-v2-header ladder-heading"><div><h2>SHADOW PLAYBOOK V2.1 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
- <div class="shadow-v2-grid" id="shadow-v2-state-cards"><div class="shadow-v2-card">Loading shadow state…</div></div>
- <h3>LIVE SHADOW POSITIONS</h3>
- <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Bars</th><th>Entry UTC</th></tr></thead><tbody id="shadow-v2-open"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
- <h3>CLOSED SHADOW LEDGER · RECENT 25</h3>
- <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Exit</th><th>Gross R</th><th>Fee R</th><th>Net R</th><th>Exit</th></tr></thead><tbody id="shadow-v2-closed"><tr><td colspan="9">Loading…</td></tr></tbody></table></div>
- <div class="sub" id="shadow-v2-status">Shadow ledger status: waiting…</div>
-</section>
 <section id="nifty-view" class="section" hidden>
-<div class="context-chart-grid nifty-context-grid">
+<section class="panel section market-group" id="nifty-auction-map"><div class="ladder-heading"><div><h2>AUCTION MAP</h2><div class="sub">NIFTY 50 SPOT · Prior and developing value, followed by intraday value progression.</div></div><span class="pill">PRICE / AMT FIRST</span></div><div class="context-chart-grid nifty-context-grid">
 <section class="panel section ladder-card" id="nifty-value-ladder-card" aria-label="NIFTY 50 Spot prior and developing value ladder">
  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">NIFTY 50 SPOT · Descriptive nearest-level references; no active Playbook triggers</div></div><span class="pill">READ-ONLY</span></div>
  <div class="ladder-metrics" id="nifty-ladder-metrics"></div><div class="ladder-plot" id="nifty-ladder-plot" aria-live="polite"></div>
@@ -2323,6 +2296,16 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
 <tbody id="nifty-intraday-value-progression"><tr><td colspan="10">Loading completed NSE brackets…</td></tr></tbody></table></div>
 <div class="sub">Read-only profiles from the already-loaded completed 30m NSE brackets · 10-point TPO rows · 70% Value Area.</div></section>
+</div>
+</section>
+<section class="panel section market-group" id="nifty-evidence-context"><div class="ladder-heading"><div><h2>EVIDENCE &amp; CONTEXT</h2><div class="sub">Price and AMT context first · NIFTY 50 SPOT has no Futures OI assumption · options remain descriptive.</div></div><span class="pill">OBSERVATION ONLY</span></div>
+<section class="grid">
+<div class="panel"><h2>Latest NIFTY 50 Spot</h2><div class="metric" id="nifty-price">—</div><div class="sub" id="nifty-price-time">Completed 15m Yahoo candle</div></div>
+<div class="panel"><h2>Prior Session Close Location</h2><div class="metric" id="nifty-close-location">—</div><div class="sub" id="nifty-session-date">—</div></div>
+<div class="panel"><h2>Value Migration</h2><div class="metric" id="nifty-migration">—</div><div class="sub">Prior completed auction</div></div>
+<div class="panel"><h2>Range Structure</h2><div class="metric" id="nifty-range-structure">—</div><div class="sub">Compared with previous completed session</div></div>
+</section>
+<section class="panel section"><h2>Live Intraday Range vs. Prior Day</h2><div class="levels"><div class="level"><small>Current High</small><b id="nifty-current-high">—</b></div><div class="level"><small>Current Low</small><b id="nifty-current-low">—</b></div><div class="level"><small>Prior Range</small><b id="nifty-prior-range">—</b></div></div><div class="sub" id="nifty-range-status">Read-only completed 15m Yahoo range comparison.</div><div class="sub" id="nifty-range-classification">Live range structure: —</div><div class="sub structure-status" id="nifty-prior-structure-status">Prior structure: —</div></section>
 <section class="panel section" id="nifty-options-context-card">
  <div class="ladder-heading"><div><h2>NIFTY OPTIONS · LOCAL CHAIN CONTEXT</h2><div class="sub">NSE NIFTY 50 SPOT · Two nearest expiries · ATM ±10 strikes · descriptive only</div></div><span class="pill">READ-ONLY</span></div>
  <div class="sub" id="nifty-options-status">Waiting for NIFTY option-chain snapshots…</div>
@@ -2342,7 +2325,8 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="preview-content">Awaiting option snapshots…</div>
  </section>
  </section>
-</div>
+</section>
+<details class="archive-drawer section" id="nifty-research-archive"><summary>RESEARCH ARCHIVE · REPEATED CONFLUENCE &amp; HISTORICAL DIAGNOSTICS</summary>
 <section class="panel section confluence-panel" id="nifty-confluence-panel">
  <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
  <div class="confluence-grid">
@@ -2352,38 +2336,31 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <article class="confluence-card"><h3>4 · Options Regime</h3><div id="nifty-confluence-options">Waiting for expiry snapshots…</div></article>
  </div>
 </section>
-<section class="grid">
-<div class="panel"><h2>Latest NIFTY 50 Spot</h2><div class="metric" id="nifty-price">—</div><div class="sub" id="nifty-price-time">Completed 15m Yahoo candle</div></div>
-<div class="panel"><h2>Prior Session Close Location</h2><div class="metric" id="nifty-close-location">—</div><div class="sub" id="nifty-session-date">—</div></div>
-<div class="panel"><h2>Value Migration</h2><div class="metric" id="nifty-migration">—</div><div class="sub">Prior completed auction</div></div>
-<div class="panel"><h2>Range Structure</h2><div class="metric" id="nifty-range-structure">—</div><div class="sub">Compared with previous completed session</div></div>
-</section>
-<section class="panel section"><h2>Live Intraday Range vs. Prior Day</h2><div class="levels"><div class="level"><small>Current High</small><b id="nifty-current-high">—</b></div><div class="level"><small>Current Low</small><b id="nifty-current-low">—</b></div><div class="level"><small>Prior Range</small><b id="nifty-prior-range">—</b></div></div><div class="sub" id="nifty-range-status">Read-only completed 15m Yahoo range comparison.</div><div class="sub" id="nifty-range-classification">Live range structure: —</div><div class="sub structure-status" id="nifty-prior-structure-status">Prior structure: —</div></section>
+</details>
 
 <footer>NIFTY 50 Spot · Yahoo Finance ^NSEI · 10-point TPO rows · 70% value area · 09:15–15:30 IST. No OI or BTC data dependency.</footer>
 </section>
 
 <section id="xaut-view" class="section" hidden>
+ <section class="panel section market-group" id="xaut-auction-map"><div class="ladder-heading"><div><h2>AUCTION MAP</h2><div class="sub">XAUTUSD · 1.00 price rows · 70% value area · completed-candle structure.</div></div><span class="pill">PRICE / AMT FIRST</span></div>
  <section class="panel section ladder-card" id="xaut-value-ladder-card" aria-label="XAUTUSD prior and live developing value ladder">
   <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">XAUTUSD · 1.00 price rows · 70% value area · descriptive only</div></div><span class="pill">READ-ONLY</span></div>
   <div class="ladder-metrics" id="xaut-ladder-metrics"></div><div class="ladder-plot" id="xaut-ladder-plot" aria-live="polite"></div>
   <div class="sub ladder-note">TPO profile from completed 30m XAUTUSD candles. No Playbook, directional trigger, or execution logic.</div>
  </section>
- <section class="panel section confluence-panel" id="xaut-confluence-panel">
- <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
- <div class="confluence-grid">
-  <article class="confluence-card"><h3>1 · Auction Location</h3><div id="xaut-confluence-auction">Waiting for completed auction…</div></article>
-  <article class="confluence-card"><h3>2 · Slope & Sub-Session Flow</h3><div id="xaut-confluence-slope">Waiting for 30m indicators…</div></article>
-  <article class="confluence-card"><h3>3 · Futures OI Flow</h3><div id="xaut-confluence-oi">Waiting for aligned OI…</div></article>
-  <article class="confluence-card"><h3>4 · Options Regime</h3><div id="xaut-confluence-options">Waiting for expiry snapshots…</div></article>
- </div>
-</section>
+ 
 <section class="panel section"><h2>SUB-SESSION VALUE PROGRESSION</h2>
   <div class="scroll"><table><thead><tr><th>Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead>
   <tbody id="xaut-subsession-progression"><tr><td colspan="10">Loading completed XAUT candles…</td></tr></tbody></table></div>
   <div class="sub">Prior US Overnight · Asia · Europe · US Cash · 1.00 TPO rows · 70% value area.</div>
  </section>
- <section class="panel section" id="xaut-options-card">
+</section>
+<section class="panel section market-group" id="xaut-evidence-context"><div class="ladder-heading"><div><h2>EVIDENCE &amp; CONTEXT</h2><div class="sub">Price and Futures OI observations first; options OI and volatility are descriptive context only.</div></div><span class="pill">OBSERVATION ONLY</span></div>
+<section class="grid">
+  <div class="panel"><h2>Latest XAUTUSD CMP</h2><div class="metric" id="xaut-price">—</div><div class="sub" id="xaut-price-time">Completed 30m candle</div></div>
+  <div class="panel"><h2>Futures OI</h2><div class="metric" id="xaut-oi">—</div><div class="sub" id="xaut-oi-delta">Δ unavailable</div></div>
+ </section>
+<section class="panel section" id="xaut-options-card">
   <div class="ladder-heading"><div><h2>OPTIONS OI · EXPIRY & STRIKE CONTEXT</h2><div class="sub">Delta India XAUT options · 0.001 XAUT contract multiplier · descriptive context only</div></div><span class="pill">READ-ONLY</span></div>
   <div class="sub" id="xaut-options-status">Waiting for XAUT option-chain snapshots…</div>
   <div class="options-kpis" id="xaut-options-kpis">
@@ -2400,15 +2377,45 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="preview-content">Awaiting option snapshots…</div>
  </section>
  </section>
- <section class="grid">
-  <div class="panel"><h2>Latest XAUTUSD CMP</h2><div class="metric" id="xaut-price">—</div><div class="sub" id="xaut-price-time">Completed 30m candle</div></div>
-  <div class="panel"><h2>Futures OI</h2><div class="metric" id="xaut-oi">—</div><div class="sub" id="xaut-oi-delta">Δ unavailable</div></div>
- </section>
-
+</section>
+<details class="archive-drawer section" id="xaut-research-archive"><summary>RESEARCH ARCHIVE · REPEATED CONFLUENCE &amp; HISTORICAL DIAGNOSTICS</summary>
+<section class="panel section confluence-panel" id="xaut-confluence-panel">
+ <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
+ <div class="confluence-grid">
+  <article class="confluence-card"><h3>1 · Auction Location</h3><div id="xaut-confluence-auction">Waiting for completed auction…</div></article>
+  <article class="confluence-card"><h3>2 · Slope & Sub-Session Flow</h3><div id="xaut-confluence-slope">Waiting for 30m indicators…</div></article>
+  <article class="confluence-card"><h3>3 · Futures OI Flow</h3><div id="xaut-confluence-oi">Waiting for aligned OI…</div></article>
+  <article class="confluence-card"><h3>4 · Options Regime</h3><div id="xaut-confluence-options">Waiting for expiry snapshots…</div></article>
+ </div>
+</section>
+</details>
  <footer>XAUTUSD · Delta India PRICE / OI 30m candles · two nearest active option expiries · read-only observation. No BTC Playbook v1.4 or Options-Gamma v0.1 dependency.</footer>
 </section>
 
 <div id="btc-view">
+<section class="panel section mentor-hero" id="auction-intelligence-panel" aria-label="Auction Intelligence Mentor · BTCUSD independent observer">
+ <div class="shadow-v2-header ladder-heading">
+  <div><h2>AUCTION INTELLIGENCE · MENTOR</h2>
+   <div class="sub">BTCUSD · completed 30m auction observations · descriptive research · no trade instructions or order routing</div>
+  </div><span class="pill">RESEARCH · SHADOW ONLY</span>
+ </div>
+ <div class="shadow-v2-grid" id="aie-kpis">
+  <div class="shadow-v2-card">Waiting for first ledger report…</div>
+ </div>
+ <div class="research-preview">
+  <h3>AUCTION NARRATIVE</h3>
+  <div id="aie-narrative" aria-live="polite">Waiting for the first completed report.</div>
+ </div>
+ <div class="mentor-evidence-grid"><div class="mentor-evidence-item"><h3>OBSERVED EVIDENCE &amp; DATA QUALITY</h3><div class="sub" id="aie-evidence">Evidence and data-quality details will appear here.</div></div><div class="mentor-evidence-item"><h3>ALTERNATIVE HYPOTHESES / COUNTER-EVIDENCE</h3><div class="sub" id="aie-hypotheses">No alternative hypotheses supplied yet.</div></div></div>
+ <details class="research-audit"><summary>Reference engine comparisons · audit detail</summary>
+ <h3>INDEPENDENT READING VS REFERENCE ENGINES</h3>
+ <div class="scroll"><table><thead><tr><th>Reference</th><th>As Of</th><th>Reference State</th><th>Mentor State</th><th>Comparison</th><th>Note</th></tr></thead>
+ <tbody id="aie-disagreements"><tr><td colspan="6">Waiting for first comparison record…</td></tr></tbody></table></div>
+ </details>
+ <div class="sub" id="aie-status">Ledger status: waiting…</div>
+</section>
+
+<section class="panel section market-group" id="btc-auction-map"><div class="ladder-heading"><div><h2>AUCTION MAP</h2><div class="sub">BTCUSD · Prior and developing value, sub-session progression and completed-candle structure.</div></div><span class="pill">PRICE / AMT FIRST</span></div>
 <div class="context-chart-grid btc-context-grid">
 <section class="panel section ladder-card" id="btc-value-ladder-card" aria-label="BTCUSD prior and developing value ladder">
  <div class="ladder-heading"><div><h2>VALUE LADDER · PRIOR VS LIVE DEVELOPING</h2><div class="sub">BTCUSD · Prior VAH/VAL are Playbook v1.4 boundary references only</div></div><span class="pill">READ-ONLY</span></div>
@@ -2420,6 +2427,15 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="scroll"><table><thead><tr><th>Sub-Session</th><th>Candles</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>VAL</th><th>POC</th><th>VAH</th><th>Value Step</th></tr></thead><tbody id="subsession-value-progression"><tr><td colspan="10">Loading today’s completed candles…</td></tr></tbody></table></div>
  <div class="sub" id="live-swing-vs-prior">Live intraday swing vs prior completed auction: awaiting completed candles</div><div class="sub structure-status amber" id="btc-prior-structure-status">PRIOR STRUCTURE UNAVAILABLE</div>
  <div class="sub">Range development only; factual comparison of completed 30m candles, no directional prediction</div>
+</section>
+</div>
+</section>
+<section class="panel section market-group" id="btc-evidence-context"><div class="ladder-heading"><div><h2>EVIDENCE &amp; CONTEXT</h2><div class="sub">Price / AMT → Futures OI → Options. Derivatives are descriptive context, not standalone signals.</div></div><span class="pill">OBSERVATION ONLY</span></div>
+<section class="grid">
+ <div class="panel"><h2>Latest BTC price</h2><div class="metric" id="price">—</div><div class="sub" id="price-time">—</div></div>
+ <div class="panel"><h2>Causal discovery</h2><div class="metric" id="discovery">—</div><div class="sub">Completed 30m closes only</div></div>
+ <div class="panel"><h2>Live OI class</h2><div class="metric" id="oi-class">—</div><div class="sub" id="oi-delta">—</div></div>
+ 
 </section>
 <section class="panel section" id="options-oi-card">
  <div class="ladder-heading"><div><h2>OPTIONS OI · EXPIRY & STRIKE CONTEXT</h2>
@@ -2449,13 +2465,22 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div class="preview-content">Awaiting option snapshots…</div>
  </section>
 </section>
-</div>
-<section class="grid">
- <div class="panel"><h2>Latest BTC price</h2><div class="metric" id="price">—</div><div class="sub" id="price-time">—</div></div>
- <div class="panel"><h2>Causal discovery</h2><div class="metric" id="discovery">—</div><div class="sub">Completed 30m closes only</div></div>
- <div class="panel"><h2>Live OI class</h2><div class="metric" id="oi-class">—</div><div class="sub" id="oi-delta">—</div></div>
- <div class="panel"><h2>Shadow ledger</h2><div class="metric" id="shadow-r">0.0R</div><div class="sub" id="shadow-state">—</div></div>
 </section>
+
+
+
+<details class="archive-drawer section" id="frozen-archive-drawer"><summary>RESEARCH ARCHIVE · PLAYBOOK V2.1 · GAMMA BLAST · LEGACY PANELS</summary>
+<section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.1 ledger">
+ <div class="shadow-v2-header ladder-heading"><div><h2>SHADOW PLAYBOOK V2.1 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
+ <div class="shadow-v2-grid" id="shadow-v2-state-cards"><div class="shadow-v2-card">Loading shadow state…</div></div>
+ <h3>LIVE SHADOW POSITIONS</h3>
+ <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Bars</th><th>Entry UTC</th></tr></thead><tbody id="shadow-v2-open"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
+ <h3>CLOSED SHADOW LEDGER · RECENT 25</h3>
+ <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Exit</th><th>Gross R</th><th>Fee R</th><th>Net R</th><th>Exit</th></tr></thead><tbody id="shadow-v2-closed"><tr><td colspan="9">Loading…</td></tr></tbody></table></div>
+ <div class="sub" id="shadow-v2-status">Shadow ledger status: waiting…</div>
+</section>
+
+<section class="panel section" id="shadow-ledger-summary"><h2>PLAYBOOK SHADOW LEDGER SUMMARY</h2><div class="metric" id="shadow-r">0.0R</div><div class="sub" id="shadow-state">—</div></section>
 <section class="panel section confluence-panel" id="btc-confluence-panel">
  <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
  <div class="confluence-grid">
@@ -2465,7 +2490,6 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <article class="confluence-card"><h3>4 · Options Regime</h3><div id="btc-confluence-options">Waiting for expiry snapshots…</div></article>
  </div>
 </section>
-
 <section class="panel section" id="gamma-blast-v02-shadow-card">
  <div class="ladder-heading"><div><h2>OPTIONS GAMMA BLAST · SHADOW V0.2</h2>
  <div class="sub">BTCUSD · SOURCE BRANCH LEDGER · READ-ONLY · SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS</div></div><span class="pill">READ-ONLY</span></div>
@@ -2478,7 +2502,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <tbody id="gamma-blast-v02-recent"><tr><td colspan="6">Loading V0.2 shadow ledger…</td></tr></tbody></table></div>
 </section>
 
-<details class="archive-drawer section" id="frozen-archive-drawer"><summary>FROZEN ARCHIVE PANELS · GAMMA BLAST & PLAYBOOK V1.4</summary>
+
 <section class="panel section" id="gamma-blast-shadow-card">
  <div class="ladder-heading"><div><h2>OPTIONS GAMMA BLAST · SHADOW v0.1 ($1.00 / ~₹93 RISK)</h2>
  <div class="sub">SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS · 0-DTE debit-ticket research</div></div><span class="pill">READ-ONLY</span></div>
@@ -2951,6 +2975,8 @@ async function refreshAuctionIntelligence(){
    ' · Sequence · '+(dq.sequence_quality||'UNKNOWN')+
    ' · Completed bars in auction · '+(current.completed_bars??'—')+
    ' · Prototype profile · '+(current.developing_profile&&current.developing_profile.method||'not available');
+  const hypotheses=report.hypotheses;
+  document.getElementById('aie-hypotheses').textContent=hypotheses==null?'No alternative hypotheses supplied in this report.':(typeof hypotheses==='string'?hypotheses:JSON.stringify(hypotheses));
   const rows=data.disagreements||[];
   document.getElementById('aie-disagreements').innerHTML=rows.map(row=>
    '<tr><td>'+escHtml(row.reference_engine)+'</td><td>'+escHtml(stamp(row.reference_as_of))+'</td>'+
