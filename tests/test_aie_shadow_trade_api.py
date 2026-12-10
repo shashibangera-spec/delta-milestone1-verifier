@@ -46,7 +46,7 @@ class AIEShadowTradeAPIRouteContractTests(unittest.TestCase):
 
     def test_api04_get_routes_have_auth_dependency(self):
         routes=[r for r in self.router.routes if "GET" in (r.methods or set())]
-        self.assertEqual(len(routes),3)
+        self.assertEqual(len(routes),4)
         self.assertTrue(all(r.dependant.dependencies for r in routes))
 
     def test_api05_router_registration_does_not_open_connections(self):
