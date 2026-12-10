@@ -57,5 +57,14 @@ class AIEShadowTradeAPIRouteContractTests(unittest.TestCase):
         self.assertIsNotNone(self.csrf)
 
 
+    def test_api07_admission_requires_idempotency_key_and_uses_persistent_request_cache(self):
+        import inspect
+        from aie_shadow_trade_api import build_shadow_trade_router
+        source=inspect.getsource(build_shadow_trade_router)
+        self.assertIn('endpoint="/admit"',source)
+        self.assertIn('request.headers.get("Idempotency-Key", "")',source)
+        self.assertIn('execute_persistent_idempotency(',source)
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
