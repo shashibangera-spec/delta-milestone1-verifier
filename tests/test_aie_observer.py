@@ -5,8 +5,9 @@ from types import SimpleNamespace
 from urllib.parse import urlparse
 
 from aie_observer_safety import (
-    LEDGER_ALLOWED_HOSTS, SOURCE_ALLOWED_HOSTS, auction_sequence_accounting,
-    finite_number, stable_candle_fingerprint_rows, validate_actual_identity,
+    LEDGER_ALLOWED_HOSTS, SOURCE_ALLOWED_HOSTS, auction_ready_for_state,
+    auction_sequence_accounting, finite_number, stable_candle_fingerprint_rows,
+    validate_actual_identity,
     validate_dsn_target, validate_rows, valid_ohlc,
 )
 from auction_observer_phase1b import build_tpo_profile, fingerprint_inputs, summarize_session
@@ -104,6 +105,13 @@ class AIEObserverSafetyTests(unittest.TestCase):
             result = auction_sequence_accounting(partial, START, expected_close)
             self.assertFalse(result["sequence_complete"])
             self.assertEqual(result["missing_expected_bars"], 1)
+
+    def test_state_requires_complete_sequence_and_valid_price_ohlc(self):
+        complete = {"sequence_complete": True}
+        incomplete = {"sequence_complete": False}
+        self.assertTrue(auction_ready_for_state(complete, "PASS"))
+        self.assertFalse(auction_ready_for_state(incomplete, "PASS"))
+        self.assertFalse(auction_ready_for_state(complete, "CHECK"))
 
     def test_expected_bar_accounting_detects_duplicate_and_unexpected(self):
         expected_close = START + timedelta(hours=1)
