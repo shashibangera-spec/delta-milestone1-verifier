@@ -250,5 +250,20 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
                     payload={"a":2},operation=lambda:{"status":"WRONG"})
 
 
+    def test_I036_admission_endpoint_is_allowed_by_additive_live_migration(self):
+        migration=Path("migrations/20261211_aie_shadow_trade_admission_idempotency.sql").read_text()
+        self.conn.execute(migration)
+        digest=stable_hash({"review_id":"admission-test"})
+        self.conn.execute(
+            """INSERT INTO auction_intelligence.shadow_trade_requests
+               (endpoint,idempotency_key,request_hash) VALUES('/admit','admit-key',%s)""",
+            (digest,),
+        )
+        row=self.conn.execute(
+            "SELECT endpoint FROM auction_intelligence.shadow_trade_requests WHERE endpoint='/admit' AND idempotency_key='admit-key'"
+        ).fetchone()
+        self.assertEqual(row["endpoint"],"/admit")
+
+
 if __name__=="__main__":
     unittest.main(verbosity=2)
