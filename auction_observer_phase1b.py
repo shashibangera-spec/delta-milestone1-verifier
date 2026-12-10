@@ -35,7 +35,7 @@ from zoneinfo import ZoneInfo
 
 from aie_observer_safety import (
     LEDGER_ALLOWED_HOSTS, PRODUCTION_ALLOWED_HOSTS, SOURCE_ALLOWED_HOSTS,
-    auction_sequence_accounting, finite_number, stable_candle_fingerprint_rows,
+    auction_ready_for_state, auction_sequence_accounting, finite_number, stable_candle_fingerprint_rows,
     validate_actual_identity, validate_dsn_target, validate_rows as _validate_observer_rows,
     valid_ohlc, valid_oi_ohlc,
 )
@@ -677,11 +677,13 @@ def main() -> None:
     auction_sequence = auction_sequence_accounting(
         current_rows, auction_start, expected_close
     )
+    current_price_quality = validate_rows(current_rows)["price_ohlc_quality"]
+    auction_sequence["price_ohlc_quality"] = current_price_quality
     quality["auction_sequence"] = auction_sequence
     quality["latest_candle_freshness"] = freshness
 
     mentor_state = mentor_state_for(current_summary)
-    if not auction_sequence["sequence_complete"]:
+    if not auction_ready_for_state(auction_sequence, current_price_quality):
         mentor_state = "AUCTION_DATA_INCOMPLETE"
     elif freshness == "DATA_DELAYED":
         mentor_state = "DATA_DELAYED"
@@ -712,7 +714,7 @@ def main() -> None:
         "production_comparisons": comparisons,
         "mentor_state": mentor_state,
         "report_status": (
-            "DATA_QUALITY_INCOMPLETE" if not auction_sequence["sequence_complete"]
+            "DATA_QUALITY_INCOMPLETE" if not auction_ready_for_state(auction_sequence, current_price_quality)
             else ("STALE_SOURCE" if freshness == "DATA_DELAYED" else "CURRENT")
         ),
         "narrative": build_narrative(
