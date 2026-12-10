@@ -390,8 +390,13 @@ def build_narrative(session: dict, data_quality: dict, provisional: list[dict]) 
         or data_quality["oi_non_30m_steps"]
         or data_quality["null_price_ohlc_rows"]
         or data_quality["invalid_price_ohlc_rows"]
+        or data_quality.get("invalid_price_numeric_rows", 0)
         or data_quality["null_oi_ohlc_rows"]
         or data_quality["invalid_oi_ohlc_rows"]
+        or data_quality.get("invalid_oi_numeric_rows", 0)
+        or data_quality.get("invalid_volume_rows", 0)
+        or data_quality.get("duplicate_candle_timestamps", 0)
+        or not data_quality.get("auction_sequence", {}).get("sequence_complete", True)
     ):
         parts.append(
             "Data-quality warning: OI alignment, OHLC validity, or candle continuity requires review."
@@ -670,9 +675,16 @@ def main() -> None:
         if latest_close_time is not None and latest_close_time >= expected_close
         else "DATA_DELAYED"
     )
+    auction_sequence = auction_sequence_accounting(
+        current_rows, auction_start, expected_close
+    )
+    quality["auction_sequence"] = auction_sequence
+    quality["latest_candle_freshness"] = freshness
 
     mentor_state = mentor_state_for(current_summary)
-    if freshness == "DATA_DELAYED":
+    if not auction_sequence["sequence_complete"]:
+        mentor_state = "AUCTION_DATA_INCOMPLETE"
+    elif freshness == "DATA_DELAYED":
         mentor_state = "DATA_DELAYED"
 
     report = {
@@ -700,7 +712,10 @@ def main() -> None:
         "provisional_rows_excluded": provisional,
         "production_comparisons": comparisons,
         "mentor_state": mentor_state,
-        "report_status": "STALE_SOURCE" if freshness == "DATA_DELAYED" else "CURRENT",
+        "report_status": (
+            "DATA_QUALITY_INCOMPLETE" if not auction_sequence["sequence_complete"]
+            else ("STALE_SOURCE" if freshness == "DATA_DELAYED" else "CURRENT")
+        ),
         "narrative": build_narrative(
             current_summary, {**quality, "freshness": freshness}, provisional
         ),
