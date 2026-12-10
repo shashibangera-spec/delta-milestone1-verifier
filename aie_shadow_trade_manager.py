@@ -223,6 +223,18 @@ def process_finalized_candle(trade: Mapping[str, Any], candle: Mapping[str, Any]
         result["pending_bars_elapsed"] = elapsed
         plan = trade.get("entry_plan") or {}
         direction = plan.get("direction")
+        # HUMAN_ACTUAL_ENTRY is established only by the authenticated human-entry
+        # endpoint. The worker never substitutes a candle open for a human fill.
+        if trade.get("entry_mode") == "HUMAN_ACTUAL_ENTRY":
+            result["last_processed_candle_open"] = bar["candle_time"].isoformat()
+            if elapsed >= PENDING_ENTRY_MAX_BARS:
+                result["state"] = "EXPIRED"
+                result["expiry_reason"] = "PENDING_ENTRY_4_ELIGIBLE_BARS"
+                events.append({"event_type": "TRADE_EXPIRED", "reason": result["expiry_reason"]})
+            else:
+                events.append({"event_type": "PENDING_BAR_PROCESSED", "bar_number": elapsed,
+                               "entry_mode": "HUMAN_ACTUAL_ENTRY"})
+            return {"trade": result, "events": events, "duplicate": False}
         entry = bar["open"]
         try:
             geometry = validate_risk_geometry(
