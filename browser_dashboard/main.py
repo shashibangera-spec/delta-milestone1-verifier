@@ -144,7 +144,18 @@ def _validated_aie_human_review_database_url() -> str:
 
 def _connect_aie_human_review_writer():
     url=_validated_aie_human_review_database_url()
-    conn=psycopg.connect(url,sslmode="require",row_factory=dict_row)
+    parsed=urlparse(url)
+    hostname=parsed.hostname
+    port=parsed.port or 5432
+    ipv4_results=socket.getaddrinfo(
+        hostname,port,socket.AF_INET,socket.SOCK_STREAM
+    )
+    if not ipv4_results:
+        raise RuntimeError("AIE Neon endpoint did not resolve to an IPv4 address")
+    ipv4_addr=ipv4_results[0][4][0]
+    conn=psycopg.connect(
+        url,hostaddr=ipv4_addr,sslmode="require",row_factory=dict_row
+    )
     try:
         identity=conn.execute("SELECT current_database() db,current_user usr,session_user su").fetchone()
         mode=conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"]
