@@ -2270,3 +2270,18 @@ def test_aie_human_review_writer_resolves_ipv4_and_uses_existing_neon_tls_policy
     assert connect_calls["kwargs"]["row_factory"] is dashboard.dict_row
     assert "current_database()" in connect_calls["queries"][0]
     assert "SHOW transaction_read_only" in connect_calls["queries"][1]
+
+
+def test_shadow_trade_manager_panel_and_approval_admission_retry_are_wired():
+    from browser_dashboard.main import HTML
+    assert 'id="btc-shadow-trade-manager"' in HTML
+    for state in ("APPROVED_NEEDS_ENTRY_PLAN","PENDING_ENTRY","ACTIVE","PAUSED_DATA_GAP",
+                  "CLOSED_TARGET","CLOSED_INVALIDATED","CLOSED_HUMAN","EXPIRED"):
+        assert state in HTML
+    assert "shadow-entry-plan" in HTML
+    assert "SYSTEM_SHADOW_ENTRY" in HTML and "NEXT_ELIGIBLE_30M_BAR_OPEN" in HTML
+    assert "HUMAN_ACTUAL_ENTRY" in HTML and "HUMAN_REPORTED_NOT_BROKER_VERIFIED" in HTML
+    assert "shadow-manual-close" in HTML and "shadow-events-toggle" in HTML
+    assert "Review recorded — trade admission pending" in HTML
+    assert "scenario-admit-retry" in HTML
+    assert "/api/auction-intelligence/shadow-trades/admit" in HTML
