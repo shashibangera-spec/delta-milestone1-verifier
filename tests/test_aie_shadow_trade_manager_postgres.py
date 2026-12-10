@@ -35,7 +35,8 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         conn.close()
 
     def setUp(self):
-        self.conn=self.psycopg.connect(self.dsn,row_factory=self.dict_row,autocommit=True)
+        from psycopg.rows import dict_row
+        self.conn=self.psycopg.connect(self.dsn,row_factory=dict_row,autocommit=True)
         self.conn.execute("TRUNCATE auction_intelligence.shadow_trade_requests,auction_intelligence.shadow_trade_events,auction_intelligence.shadow_trades,auction_intelligence.human_reviews,auction_intelligence.scenario_cards CASCADE")
 
     def tearDown(self):
@@ -207,7 +208,8 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
             first=execute_persistent_idempotency(self.conn,endpoint="/entry",idempotency_key="restart-key",
                 payload={"trade":"x"},operation=lambda:(calls.append(1) or {"status":"ACTIVE"}))
         self.conn.close()
-        self.conn=self.psycopg.connect(self.dsn,row_factory=self.dict_row,autocommit=True)
+        from psycopg.rows import dict_row
+        self.conn=self.psycopg.connect(self.dsn,row_factory=dict_row,autocommit=True)
         with self.conn.transaction():
             again=execute_persistent_idempotency(self.conn,endpoint="/entry",idempotency_key="restart-key",
                 payload={"trade":"x"},operation=lambda:(calls.append(2) or {"status":"WRONG"}))
