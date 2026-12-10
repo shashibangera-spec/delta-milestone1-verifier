@@ -123,3 +123,10 @@ forward return, excursions, and reference target/invalidation touch; no probabil
 The AIE-only schema and narrow role grants are in the manual SQL file
 `migrations/20261210_aie_human_review_scenarios.sql`. This migration and the Render
 human-review connection secret are not applied/configured until separately approved.
+
+
+## AIE Shadow Trade Manager — approved v1.0.0, Phases A–C
+
+The AIE Shadow Trade Manager tracks only explicitly human-approved BTCUSD scenarios. It supports human-reported entries and deterministic system shadow entries, freezes the original risk plan, records an append-only event history, and expires pending entries after four eligible 30m bars or active trades at bar 24. It is strictly `SHADOW_ONLY`: $0 real capital and no broker/order path.
+
+The implementation is being delivered as an isolated PR with offline engine/API code, a manual-only AIE-branch migration artifact, and disposable PostgreSQL tests. CI never connects to Neon and never applies the migration. Historical scenario-card rows retain NULL episode identity; the observer assigns deterministic identity only to newly inserted directional cards. Live AIE schema/role/grant review and any migration, secret provisioning, worker activation, or deployment remain separately gated Phase D. See [docs/AIE_SHADOW_TRADE_MANAGER_SPEC.md](docs/AIE_SHADOW_TRADE_MANAGER_SPEC.md).
