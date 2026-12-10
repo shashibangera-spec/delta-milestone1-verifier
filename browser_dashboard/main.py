@@ -2453,7 +2453,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 .archive-drawer{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:0 14px}.archive-drawer>summary{cursor:pointer;list-style:none;padding:14px 2px;color:var(--muted);font-size:12px;font-weight:750;letter-spacing:.07em}.archive-drawer>summary::-webkit-details-marker{display:none}.archive-drawer>summary:before{content:"＋";display:inline-block;margin-right:9px;color:var(--cyan)}.archive-drawer[open]>summary:before{content:"−"}.archive-drawer>section{margin-top:8px;margin-bottom:14px}.archive-drawer>section:last-of-type{margin-bottom:16px}.shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.shadow-v2-card{min-width:0}.shadow-v2-card strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}.shadow-v2-card .detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere}@media(max-width:767px){.shadow-v2-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.shadow-v2-card{padding:7px 6px}.shadow-v2-card small{font-size:9px;line-height:1.25}.shadow-v2-card strong{font-size:clamp(10px,2.8vw,14px)}.shadow-v2-card .detail{font-size:9px;line-height:1.3}}@media(max-width:390px){.shadow-v2-card{padding:6px 4px}.shadow-v2-card strong{font-size:10px}.shadow-v2-card .detail{font-size:8px}}
 
  .mentor-scenario-section{margin-top:14px}.mentor-scenario-section>h3{margin:0 0 9px;color:var(--cyan);font-size:11px;letter-spacing:.07em}.mentor-scenario-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.mentor-scenario-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-scenario-card h4{margin:0 0 7px;font-size:12px}.mentor-scenario-card .scenario-status{font-size:9px;font-weight:800;letter-spacing:.06em;color:var(--cyan)}.mentor-scenario-card dl{display:grid;grid-template-columns:1fr;gap:7px;margin:9px 0}.mentor-scenario-card dt{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}.mentor-scenario-card dd{margin:2px 0 0;font-size:11px;line-height:1.4;overflow-wrap:anywhere}.mentor-scenario-card .scenario-provenance{border-top:1px solid var(--line);padding-top:7px;color:var(--muted);font-size:10px;line-height:1.45}.mentor-scenario-card .scenario-provenance div{margin:4px 0}.scenario-review-controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}.scenario-review-button{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:#172635;color:var(--text);font-size:10px;font-weight:700;cursor:pointer}.scenario-review-button:disabled{opacity:.42;cursor:not-allowed}.scenario-review-message{flex-basis:100%;font-size:10px;line-height:1.4;color:var(--muted)}@media(max-width:900px){.mentor-scenario-grid{grid-template-columns:1fr}}
- .mentor-hero{border-color:#3b566a;background:linear-gradient(145deg,#142536,#101a27 72%)}.mentor-hero>h2{color:var(--cyan)}.mentor-evidence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.mentor-evidence-item{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-evidence-item h3{margin:0 0 7px;color:var(--muted);font-size:11px;letter-spacing:.06em}.market-group{padding:16px}.market-group>.context-chart-grid{margin-top:0}@media(max-width:650px){.mentor-evidence-grid{grid-template-columns:1fr}.market-group{padding:10px}}
+ .mentor-hero{border-color:#3b566a;background:linear-gradient(145deg,#142536,#101a27 72%)}.mentor-hero>h2{color:var(--cyan)}.mentor-processing-status{margin:-2px 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#101e2c;color:var(--cyan);font-size:11px;font-weight:750;letter-spacing:.035em;line-height:1.5}.mentor-evidence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.mentor-evidence-item{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-evidence-item h3{margin:0 0 7px;color:var(--muted);font-size:11px;letter-spacing:.06em}.market-group{padding:16px}.market-group>.context-chart-grid{margin-top:0}@media(max-width:650px){.mentor-evidence-grid{grid-template-columns:1fr}.market-group{padding:10px}}
 .research-preview{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#0b1420}.research-preview h3{font-size:12px;letter-spacing:.06em;color:var(--cyan);margin:0 0 8px}.research-preview .preview-expiry{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}.research-preview dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.research-preview dl div{min-width:0}.research-preview dt{font-size:10px;color:var(--muted)}.research-preview dd{margin:2px 0 0;font:12px ui-monospace,monospace;overflow-wrap:anywhere}.research-preview .preview-note{font-size:11px;color:var(--muted)}.research-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}.research-kpi{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#111e2d}.research-kpi small{display:block;color:var(--muted);font-size:10px;font-weight:750;letter-spacing:.045em}.research-kpi strong{display:block;margin:7px 0 5px;font:700 clamp(17px,2vw,25px) ui-monospace,monospace;overflow-wrap:anywhere}.research-kpi span{display:block;color:var(--muted);font-size:11px;line-height:1.45;overflow-wrap:anywhere}.research-kpi .research-zone-badge{display:inline-block;width:max-content;margin-top:4px;padding:4px 7px;border-radius:99px;background:#263b36;color:#a7e2c4;font-weight:750}.research-kpi.ceiling .research-zone-badge{background:#40332a;color:#ffd0a5}.research-audit{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.research-audit>summary{cursor:pointer;list-style:none;color:var(--muted);font-size:11px;font-weight:750;letter-spacing:.04em;padding:6px 0}.research-audit>summary::-webkit-details-marker{display:none}.research-audit>summary:before{content:"＋";color:var(--cyan);margin-right:8px}.research-audit[open]>summary:before{content:"−"}.research-audit dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:9px 0}.research-audit dl div{min-width:0}.research-audit dt{font-size:10px;color:var(--muted)}.research-audit dd{margin:3px 0 0;font:11px ui-monospace,monospace;overflow-wrap:anywhere}.research-audit dd div{margin:3px 0}@media(max-width:900px){.research-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:767px){.research-preview dl,.research-audit dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head>
 <body><main>
@@ -2576,6 +2576,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <div class="shadow-v2-grid" id="aie-kpis">
   <div class="shadow-v2-card">Waiting for first ledger report…</div>
  </div>
+ <div class="mentor-processing-status" id="aie-processing-status" aria-live="polite">Waiting for the first report; candle timing is not yet anchored.</div>
  <div class="research-preview">
   <h3>AUCTION NARRATIVE</h3>
   <div id="aie-narrative" aria-live="polite">Waiting for the first completed report.</div>
@@ -3075,6 +3076,42 @@ function fmtGammaEntryTime(value){
  return hhmm(ist)+' IST / '+hhmm(utc)+' UTC';
 }
 
+let latestAieTimingReport=null;
+function buildAieBarTiming(report,nowValue){
+ const reportCloseMs=Date.parse(report&&report.candle_close);
+ const nowMs=nowValue instanceof Date?nowValue.getTime():Date.parse(nowValue);
+ if(!Number.isFinite(reportCloseMs)||!Number.isFinite(nowMs))return null;
+ const intervalMs=30*60*1000;
+ const latestClosedBoundaryMs=Math.floor(nowMs/intervalMs)*intervalMs;
+ const expectedCloseMs=Math.max(reportCloseMs+intervalMs,latestClosedBoundaryMs);
+ const workflowAtMs=expectedCloseMs+16*60*1000;
+ const status=nowMs<expectedCloseMs?'NEXT BAR FORMING':
+  nowMs<workflowAtMs?'AWAITING SCHEDULED EVALUATION':'AWAITING REPORT';
+ return {expectedCloseMs,workflowAtMs,status};
+}
+function aieIstAndUtcStamp(milliseconds){
+ if(!Number.isFinite(milliseconds))return '—';
+ const utc=new Date(milliseconds);
+ const ist=new Date(milliseconds+330*60000);
+ return ist.toISOString().slice(0,16).replace('T',' ')+' IST / '+
+  utc.toISOString().slice(0,16).replace('T',' ')+' UTC';
+}
+function renderAieBarTiming(report,nowValue=new Date()){
+ const timing=buildAieBarTiming(report,nowValue);
+ const node=document.getElementById('aie-processing-status');
+ if(!timing){node.textContent='Candle timing unavailable · report close timestamp is missing or invalid.';return;}
+ const expected=aieIstAndUtcStamp(timing.expectedCloseMs);
+ const workflow=aieIstAndUtcStamp(timing.workflowAtMs);
+ const processed=aieIstAndUtcStamp(Date.parse(report.candle_close));
+ const detail=timing.status==='NEXT BAR FORMING'
+  ? 'Next 30m close is expected at '+expected+'.'
+  : timing.status==='AWAITING SCHEDULED EVALUATION'
+   ? 'The expected close has passed. Scheduled evaluation target: '+workflow+'.'
+   : 'The scheduled target '+workflow+' has passed; waiting for a refreshed immutable report.';
+ node.textContent=timing.status+' · '+detail+' Last processed report close: '+processed+'.';
+}
+setInterval(()=>{if(latestAieTimingReport)renderAieBarTiming(latestAieTimingReport);},30000);
+
 async function refreshAuctionIntelligence(){
  const status=document.getElementById('aie-status');
  try{
@@ -3083,22 +3120,29 @@ async function refreshAuctionIntelligence(){
   if(!response.ok)throw new Error(data.notice||('API '+response.status));
   const report=data.report;
   if(!report){
+   latestAieTimingReport=null;
    document.getElementById('aie-kpis').innerHTML='<div class="shadow-v2-card">No report written yet</div>';
-   document.getElementById('aie-narrative').textContent=data.notice||'Waiting for first report.';
+   document.getElementById('aie-processing-status').textContent='Waiting for the first report; candle timing and workflow target are not yet anchored.';
+    document.getElementById('aie-narrative').textContent=data.notice||'Waiting for first report.';
    document.getElementById('aie-disagreements').innerHTML='<tr><td colspan="6">No comparison records yet</td></tr>';
    status.textContent='Ledger status · '+(data.status||'WAITING');
    return;
   }
   const stamp=v=>v?new Date(v).toISOString().replace('T',' ').slice(0,19)+' UTC':'—';
   const card=(label,value,detail)=>'<article class="ladder-metric shadow-v2-card"><small>'+escHtml(label)+'</small><strong>'+escHtml(value||'—')+'</strong><div class="detail">'+escHtml(detail||'')+'</div></article>';
+  latestAieTimingReport=report;
+  const timing=buildAieBarTiming(report,new Date());
   const live=report.live_freshness||{status:'UNAVAILABLE',age_minutes:null,threshold_minutes:45};
   const liveAge=live.age_minutes===null?'age unavailable':Number(live.age_minutes).toFixed(2)+' minutes old';
   const liveLabel=live.status==='STALE'?'STALE ('+liveAge+')':live.status;
   document.getElementById('aie-kpis').innerHTML=
    card('OBSERVER STATE',report.mentor_state,report.observer_version)+
    card('LIVE FRESHNESS',liveLabel,'CURRENT only when report age ≤ '+live.threshold_minutes+' minutes')+
-   card('LAST COMPLETED BAR',stamp(report.candle_close),'Candle open '+stamp(report.candle_open))+
+   card('LAST PROCESSED BAR',stamp(report.candle_close),'Candle open '+stamp(report.candle_open))+
+   card('LATEST COMPLETED BAR · EXPECTED',timing?aieIstAndUtcStamp(timing.expectedCloseMs):'—','30m clock-derived close; awaiting report confirmation')+
+   card('SCHEDULED WORKFLOW · TARGET',timing?aieIstAndUtcStamp(timing.workflowAtMs):'—','Expected slot · external UTC cron :16 / :46')+
    card('REPORT GENERATED',stamp(report.generated_at),'Source cutoff '+stamp(report.source_cutoff));
+  renderAieBarTiming(report);
   document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
   const dq=report.data_quality||{};
   const evidence=report.evidence||{};
