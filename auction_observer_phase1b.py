@@ -37,7 +37,7 @@ from aie_observer_safety import (
     LEDGER_ALLOWED_HOSTS, PRODUCTION_ALLOWED_HOSTS, SOURCE_ALLOWED_HOSTS,
     auction_sequence_accounting, finite_number, stable_candle_fingerprint_rows,
     validate_actual_identity, validate_dsn_target, validate_rows as _validate_observer_rows,
-    valid_ohlc,
+    valid_ohlc, valid_oi_ohlc,
 )
 
 import psycopg
@@ -274,8 +274,7 @@ def summarize_session(rows: list[dict]) -> dict:
     matched_oi = [
         r for r in valid
         if r.get("oi_id") is not None
-        and finite_number(r.get("oi_open"), nonnegative=True)
-        and finite_number(r.get("oi_close"), nonnegative=True)
+        and valid_oi_ohlc(r)
     ]
     oi_first = as_float(matched_oi[0]["oi_open"]) if matched_oi else None
     oi_last = as_float(matched_oi[-1]["oi_close"]) if matched_oi else None
@@ -655,7 +654,7 @@ def main() -> None:
     if production_dsn:
         try:
             with read_only_connection(production_dsn, allowed_hosts=PRODUCTION_ALLOWED_HOSTS,
-                                      expected_role=urlparse(production_dsn).username) as conn:
+                                      expected_role="amt_dashboard_ro") as conn:
                 comparisons = {
                     "status": "READ_ONLY",
                     "references": fetch_production_comparisons(conn),
