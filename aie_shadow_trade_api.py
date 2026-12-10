@@ -93,10 +93,10 @@ def build_shadow_trade_router(
             risk = (validate_risk_geometry(plan.direction, plan.entry_reference,
                     plan.invalidation_price, plan.target_price)
                     if plan.entry_reference is not None else None)
-            next_open = None
-            if plan.entry_mode == "SYSTEM_SHADOW_ENTRY":
-                from aie_shadow_trade_manager import next_eligible_bar_open
-                next_open = next_eligible_bar_open(trade["approved_at"])
+            from aie_shadow_trade_manager import next_eligible_bar_open
+            # Both modes share the same four eligible-bar pending-entry window.
+            # Only SYSTEM_SHADOW_ENTRY may establish itself from a candle open.
+            next_open = next_eligible_bar_open(trade["approved_at"])
             conn.execute(
                 """UPDATE auction_intelligence.shadow_trades
                    SET state='PENDING_ENTRY',entry_mode=%s,entry_plan=%s::jsonb,
@@ -140,6 +140,8 @@ def build_shadow_trade_router(
                 raise TradeValidationError("ENTRY_AT_MUST_BE_ISO8601") from None
             entry = validate_human_entry(entry_price=payload.get("entry_price"),entry_at=entry_at,
                 approved_at=trade["approved_at"],now=datetime.now(timezone.utc))
+            if entry_at < trade["plan_frozen_at"]:
+                raise TradeValidationError("HUMAN_ENTRY_CANNOT_PRECEDE_ENTRY_PLAN")
             plan=trade["entry_plan"]
             risk=validate_risk_geometry(trade["direction"],__import__("decimal").Decimal(entry["entry_price"]),
                 __import__("decimal").Decimal(str(plan["invalidation_price"])),
