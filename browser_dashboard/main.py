@@ -216,7 +216,7 @@ def _connect_aie_reader():
         raise RuntimeError("AIE Neon endpoint did not resolve to an IPv4 address")
     ipv4_addr = ipv4_results[0][4][0]
     conn = psycopg.connect(
-        url, hostaddr=ipv4_addr, sslmode="verify-full", sslrootcert="system", row_factory=dict_row
+        url, hostaddr=ipv4_addr, sslmode="require", row_factory=dict_row
     )
     try:
         with conn.cursor() as cur:
