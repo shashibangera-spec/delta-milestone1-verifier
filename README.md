@@ -19,7 +19,7 @@ The source/production/AIE branch boundaries are authoritative; do not use the AI
 
 ## Dashboard hosting
 
-The FastAPI browser dashboard in `browser_dashboard/` is hosted on **Render** and auto-deploys from the repository's `main` branch. The former Railway dashboard service is legacy and stopped; it is not an active deployment target. Dashboard changes merged to `main` are deployed by Render. The dashboard reads Neon research data and shadow ledgers; it does not run collectors or write to the database.
+The FastAPI browser dashboard in `browser_dashboard/` is hosted on **Render** and auto-deploys from the repository's `main` branch. The former Railway dashboard service is legacy and stopped; it is not an active deployment target. Dashboard changes merged to `main` are deployed by Render. Market/research views and ledger GETs use read-only connections; the authenticated Mentor review and Shadow Trade Manager POST routes use dedicated least-privilege AIE-only writer roles. The dashboard does not run collectors.
 
 ## NIFTY 50 SPOT options context
 
