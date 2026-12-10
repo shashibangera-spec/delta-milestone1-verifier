@@ -33,6 +33,8 @@ from typing import Any
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
+from aie_shadow_trade_manager import derive_episode_identity
+
 from aie_observer_safety import (
     LEDGER_ALLOWED_HOSTS, PRODUCTION_ALLOWED_HOSTS, SOURCE_ALLOWED_HOSTS,
     auction_ready_for_state, auction_sequence_accounting, finite_number, stable_candle_fingerprint_rows,
@@ -772,11 +774,31 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
             # Persist immutable cards independently and idempotently. Also backfills cards for an
             # already-present report on the next observer pass without mutating that report.
             for card in (current.get("conditional_scenarios") or []):
+                # Episode identity is derived from the first candle in the current
+                # contiguous prefix-location run. Existing/historical rows are never
+                # backfilled: INSERT-only semantics leave their new columns NULL.
+                episode = current.get("location_episode") or {}
+                direction = str(card.get("direction") or "").upper()
+                episode_key = None
+                episode_started_at = None
+                episode_age = episode.get("bar_count")
+                last_open = current.get("last_candle_open")
+                if (direction in {"LONG", "SHORT"} and isinstance(last_open, datetime)
+                        and isinstance(episode_age, int) and episode_age > 0):
+                    episode_started_at = last_open - timedelta(minutes=30 * (episode_age - 1))
+                    episode_identity = derive_episode_identity(
+                        symbol=report["symbol"], scenario_key=card.get("id"),
+                        direction=direction, episode_started_at=episode_started_at,
+                    )
+                    episode_key = episode_identity["episode_key"]
+                    episode_started_at = episode_started_at.astimezone(timezone.utc)
                 conn.execute(
-                    """INSERT INTO auction_intelligence.scenario_cards (report_id,scenario_key,card_payload)
-                       VALUES (%s,%s,%s::jsonb)
+                    """INSERT INTO auction_intelligence.scenario_cards
+                         (report_id,scenario_key,card_payload,episode_key,episode_started_at)
+                       VALUES (%s,%s,%s::jsonb,%s,%s)
                        ON CONFLICT (report_id,scenario_key) DO NOTHING""",
-                    (report_id,card.get("id"),json.dumps(json_safe(card),separators=(",",":"))),
+                    (report_id,card.get("id"),json.dumps(json_safe(card),separators=(",",":")),
+                     episode_key,episode_started_at),
                 )
 
             # V1.7 profile status and V2.0 mode are not yet semantically equivalent
