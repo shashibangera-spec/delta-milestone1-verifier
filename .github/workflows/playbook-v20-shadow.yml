@@ -1,8 +1,7 @@
-name: Shadow Playbook v2.0 multi-asset shadow logger
+name: Manual fallback — Shadow Playbook v2.0
 
 on:
-  schedule:
-    - cron: "7,37 * * * *"
+  # Emergency manual fallback only. Automatic execution belongs to post-collection-evaluators.yml.
   workflow_dispatch:
 
 permissions:

@@ -315,88 +315,23 @@ def test_xaut_collector_modules_are_packaged_for_railway():
     assert "COPY scripts/collect_xaut_options.py ./scripts/collect_xaut_options.py" in content
 
 
-class ShadowV20CollectorHookTests(unittest.TestCase):
-    def _required_env(self):
-        return {
-            "V17_PROD_DATABASE_URL": "postgresql://writer:pw@approved-production/amt_research",
-            "V17_SOURCE_READONLY_DATABASE_URL": "postgresql://ro:pw@approved-source/amt_research",
-            "V17_PROD_TARGET_READONLY_DATABASE_URL": "postgresql://ro:pw@approved-target/amt_research",
-        }
+class LegacyEvaluatorSeparationTests(unittest.TestCase):
+    def test_continuous_collector_does_not_import_or_invoke_playbook(self):
+        import inspect
+        import continuous_collector
 
-    def test_shadow_v20_skips_when_any_required_url_missing(self):
-        import os
-        from unittest.mock import patch
-        from continuous_collector import run_shadow_v20_safely
+        source = inspect.getsource(continuous_collector)
+        self.assertNotIn("run_shadow_v20", source)
+        self.assertNotIn("playbook_v20_shadow_logger", source)
 
-        with patch.dict(os.environ, self._required_env(), clear=False):
-            os.environ.pop("V17_SOURCE_READONLY_DATABASE_URL")
-            called = []
-            result = run_shadow_v20_safely(
-                btc_candles_ready=True, btc_options_ready=True,
-                xaut_collection_ready=True, runner=lambda: called.append(True),
-            )
-        self.assertFalse(result)
-        self.assertEqual(called, [])
+    def test_options_snapshot_writer_only_persists_collection(self):
+        import inspect
+        import options_oi_tracker
 
-    def test_shadow_v20_requires_both_btc_and_xaut_collection_complete(self):
-        from unittest.mock import patch
-        from continuous_collector import run_shadow_v20_safely
-
-        with patch.dict("os.environ", self._required_env(), clear=False):
-            called = []
-            result = run_shadow_v20_safely(
-                btc_candles_ready=True, btc_options_ready=False,
-                xaut_collection_ready=True, runner=lambda: called.append(True),
-            )
-        self.assertFalse(result)
-        self.assertEqual(called, [])
-
-    def test_shadow_v20_uses_production_writer_identity_and_restores_environment(self):
-        import os
-        from unittest.mock import patch
-        from continuous_collector import run_shadow_v20_safely
-
-        with patch.dict(os.environ, self._required_env(), clear=False):
-            os.environ["DATABASE_URL"] = "postgresql://source:pw@source-collector/amt_research"
-            original = dict(os.environ)
-            captured = {}
-
-            def fake_runner():
-                captured.update({
-                    "DATABASE_URL": os.environ["DATABASE_URL"],
-                    "NEON_PROJECT_ID": os.environ["NEON_PROJECT_ID"],
-                    "NEON_BRANCH_ID": os.environ["NEON_BRANCH_ID"],
-                    "V17_SOURCE_BRANCH_ID": os.environ["V17_SOURCE_BRANCH_ID"],
-                    "V17_TARGET_READ_BRANCH_ID": os.environ["V17_TARGET_READ_BRANCH_ID"],
-                    "V17_TARGET_READONLY_DATABASE_URL": os.environ["V17_TARGET_READONLY_DATABASE_URL"],
-                })
-                return {"status": "SUCCESS", "real_capital_usd": 0}
-
-            result = run_shadow_v20_safely(
-                btc_candles_ready=True, btc_options_ready=True,
-                xaut_collection_ready=True, runner=fake_runner,
-            )
-            self.assertTrue(result)
-            self.assertEqual(captured["DATABASE_URL"], self._required_env()["V17_PROD_DATABASE_URL"])
-            self.assertEqual(captured["NEON_BRANCH_ID"], "br-snowy-water-aog0ilqw")
-            self.assertEqual(captured["V17_SOURCE_BRANCH_ID"], "br-lingering-grass-ao07mgrx")
-            self.assertEqual(captured["V17_TARGET_READ_BRANCH_ID"], "br-snowy-water-aog0ilqw")
-            self.assertEqual(captured["V17_TARGET_READONLY_DATABASE_URL"], self._required_env()["V17_PROD_TARGET_READONLY_DATABASE_URL"])
-            self.assertEqual(os.environ["DATABASE_URL"], original["DATABASE_URL"])
-
-    def test_shadow_v20_runner_failure_is_non_fatal_and_logged_as_false(self):
-        from unittest.mock import patch
-        from continuous_collector import run_shadow_v20_safely
-
-        def fail():
-            raise RuntimeError("simulated writer identity error")
-
-        with patch.dict("os.environ", self._required_env(), clear=False):
-            result = run_shadow_v20_safely(
-                btc_candles_ready=True, btc_options_ready=True,
-                xaut_collection_ready=True, runner=fail,
-            )
-        self.assertFalse(result)
+        source = inspect.getsource(options_oi_tracker.collect_options_snapshot)
+        self.assertIn("save_snapshot(conn", source)
+        self.assertNotIn("evaluate_v02", source)
+        self.assertNotIn("gamma_blast_v02", source)
 
 
 class SingleCycleExitCodeTests(unittest.TestCase):
@@ -419,8 +354,7 @@ class SingleCycleExitCodeTests(unittest.TestCase):
              patch.object(cc, "process_cycle", return_value=True), \
              patch.object(cc, "latest_pair_covers", return_value=True), \
              patch.object(cc, "collect_options_safely", return_value=True), \
-             patch.object(cc, "collect_xaut_safely", return_value=True), \
-             patch.object(cc, "run_shadow_v20_safely", return_value=True):
+             patch.object(cc, "collect_xaut_safely", return_value=True):
             self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 0)
 
     def test_one_cycle_returns_one_when_btc_pair_validation_fails(self):
@@ -431,8 +365,7 @@ class SingleCycleExitCodeTests(unittest.TestCase):
         with patch.object(cc.psycopg, "connect", return_value=self._fake_conn()), \
              patch.object(cc, "process_cycle", return_value=False), \
              patch.object(cc, "latest_pair_covers", return_value=False), \
-             patch.object(cc, "collect_xaut_safely", return_value=True), \
-             patch.object(cc, "run_shadow_v20_safely", return_value=False):
+             patch.object(cc, "collect_xaut_safely", return_value=True):
             self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 1)
 
     def test_one_cycle_returns_one_when_due_nifty_collection_fails(self):
@@ -445,7 +378,6 @@ class SingleCycleExitCodeTests(unittest.TestCase):
              patch.object(cc, "latest_pair_covers", return_value=True), \
              patch.object(cc, "collect_options_safely", return_value=True), \
              patch.object(cc, "collect_xaut_safely", return_value=True), \
-             patch.object(cc, "run_shadow_v20_safely", return_value=True), \
              patch.object(cc, "collect_nifty_safely", return_value=False):
             self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 1)
 
