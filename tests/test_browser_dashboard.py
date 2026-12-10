@@ -1275,13 +1275,14 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
 def test_all_asset_tabs_order_value_ladder_subsession_progression_before_options_context():
     from browser_dashboard.main import HTML
 
-    for ladder_id, progression_id, options_id in (
-        ("nifty-value-ladder-card", "nifty-intraday-value-progression", "nifty-options-context-card"),
-        ("xaut-value-ladder-card", "xaut-subsession-progression", "xaut-options-card"),
-        ("btc-value-ladder-card", "subsession-value-progression", "options-oi-card"),
+    for ladder_id, progression_id, evidence_id, options_id in (
+        ("nifty-value-ladder-card", "nifty-intraday-value-progression", "nifty-evidence-context", "nifty-options-context-card"),
+        ("xaut-value-ladder-card", "xaut-subsession-progression", "xaut-evidence-context", "xaut-options-card"),
+        ("btc-value-ladder-card", "subsession-value-progression", "btc-evidence-context", "options-oi-card"),
     ):
         ladder = HTML.index('id="' + ladder_id + '"')
         progression = HTML.index('id="' + progression_id + '"')
+        evidence = HTML.index('id="' + evidence_id + '"')
         options = HTML.index('id="' + options_id + '"')
 
         ladder_close = HTML.index("</section>", ladder)
@@ -1289,8 +1290,7 @@ def test_all_asset_tabs_order_value_ladder_subsession_progression_before_options
         progression_close = HTML.index("</section>", progression)
         options_section = HTML.rindex("<section", progression, options)
         assert ladder < ladder_close < progression_section < progression < progression_close
-        assert progression_close < options_section < options
-        assert HTML[progression_close + len("</section>"):options_section].strip() == ""
+        assert progression_close < evidence < options_section < options
 
     assert ".context-chart-grid{display:grid;" in HTML
     assert "grid-template-columns:minmax(0,45fr) minmax(0,55fr)" not in HTML
