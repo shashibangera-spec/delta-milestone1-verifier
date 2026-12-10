@@ -102,7 +102,7 @@ def _verify_actual_connection(conn, *, allowed_hosts, expected_role: str, read_o
     validate_actual_identity(conn.info, identity, allowed_hosts=allowed_hosts,
                              expected_role=expected_role)
     if read_only:
-        mode = conn.execute("SHOW transaction_read_only").fetchone()[0]
+        mode = conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"]
         if str(mode).lower() not in ("on", "true", "1"):
             raise RuntimeError("AIE_SOURCE_TRANSACTION_NOT_READ_ONLY")
 
