@@ -39,14 +39,15 @@ class AIEObserverSafetyTests(unittest.TestCase):
         )
         validate_dsn_target(good, allowed_hosts=SOURCE_ALLOWED_HOSTS,
                             expected_role="amt_dashboard_ro")
-        for dsn, role, hosts, error in [
-            (good._replace(hostname="wrong.example"), "amt_dashboard_ro",
-             SOURCE_ALLOWED_HOSTS, "HOST_NOT_ALLOWLISTED"),
-            (good._replace(username="postgres"), "amt_dashboard_ro",
-             SOURCE_ALLOWED_HOSTS, "ROLE_MISMATCH"),
-            (good._replace(path="/other"), "amt_dashboard_ro",
-             SOURCE_ALLOWED_HOSTS, "IDENTITY_INVALID"),
-        ]:
+        bad_cases = [
+            (urlparse("postgresql://amt_dashboard_ro:secret@wrong.example/amt_research"),
+             "amt_dashboard_ro", SOURCE_ALLOWED_HOSTS, "HOST_NOT_ALLOWLISTED"),
+            (urlparse("postgresql://postgres:secret@ep-sparkling-queen-aoqgp0mw-pooler.c-2.ap-southeast-1.aws.neon.tech/amt_research"),
+             "amt_dashboard_ro", SOURCE_ALLOWED_HOSTS, "ROLE_MISMATCH"),
+            (urlparse("postgresql://amt_dashboard_ro:secret@ep-sparkling-queen-aoqgp0mw-pooler.c-2.ap-southeast-1.aws.neon.tech/other"),
+             "amt_dashboard_ro", SOURCE_ALLOWED_HOSTS, "IDENTITY_INVALID"),
+        ]
+        for dsn, role, hosts, error in bad_cases:
             with self.assertRaisesRegex(RuntimeError, error):
                 validate_dsn_target(dsn, allowed_hosts=hosts, expected_role=role)
 
