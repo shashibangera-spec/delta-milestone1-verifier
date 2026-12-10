@@ -1,6 +1,6 @@
 # System Architecture — BTC, XAUT and NIFTY Observation Platform
 
-Last reviewed: 2026-12-05
+Last reviewed: 2026-12-10
 
 ## 1. Operating principles
 
@@ -8,52 +8,52 @@ Last reviewed: 2026-12-05
 - All Playbook v2.0 evaluation is shadow-paper only: real capital is fixed at $0, and there is no exchange order-routing path.
 - Strategy decisions are evaluated only after a completed 30-minute candle close.
 - Price Action and AMT are the primary context. Futures OI and options measurements are descriptive confirmation/context, not standalone directional signals.
-- Source collection, profile calculation, shadow logging, dashboard reads, and Supabase backup have separate database roles and explicit branch boundaries.
-- Production migrations are manual. CI compiles and tests code but never applies a Neon or Supabase migration.
+- Source collection, profile calculation, shadow logging, Auction Intelligence evaluation, and dashboard reads have separate responsibilities and explicit Neon branch boundaries.
+- Supabase is outside the active platform: no connection, query, migration, backup, or write is authorized or used.
+- CI is an offline/test gate. It does not apply production database migrations or perform production collection.
 
-## 2. Cloud topology and source-of-truth boundaries
+## 2. Current cloud topology and source-of-truth boundaries
 
-### Neon
+### Runtime and orchestration
 
-Project: old-surf-34279165  
-Database: amt_research
+| Component | Current responsibility | Operating boundary |
+|---|---|---|
+| GitHub Actions | Scheduled single-cycle source collection; chained Auction Intelligence observer and Phase 1D evaluation; standalone Playbook shadow workflow; offline CI | Collection is invoked as a bounded workflow run (the collector supports `--once` / `RUN_ONCE=true`). Workflow runs use the approved Neon credentials and branch guards. CI does not run production collection or apply migrations. |
+| Neon | Authoritative market/research data, profiles, shadow ledgers, and AIE report/outcome ledger | Three existing branches have distinct ownership, described below. |
+| Render | Hosts the read-only FastAPI browser dashboard | `market-amt-dashboard` is the dashboard service, auto-deployed from `main`; Render is not the collector or database. |
+| GitHub Actions artifacts | Daily Neon branch dump artifacts | The artifact backup is retained for 30 days. It is a bounded artifact-retention mechanism, not permanent archival. |
+| Supabase | Not part of the active platform | 100% untouched: no connection, query, migration, backup, or write. |
 
-| Branch | Role | Main contents | Access pattern |
+The dashboard is hosted at https://market-amt-dashboard.onrender.com. Its Render service uses `browser_dashboard/Dockerfile` and reads Neon through read-only credentials. The dashboard does not collect market data or write strategy/collector records. Collector execution is orchestrated by GitHub Actions; there is no active Render collector service.
+
+### Neon project and branch ownership
+
+Project: `amt_research` (project ID `old-surf-34279165`).
+
+| Branch | Authority | Authoritative contents | Access pattern |
 |---|---|---|---|
-| br-lingering-grass-ao07mgrx | Collector/source branch | research.delta_candles, options_oi BTC/XAUT/NIFTY chain snapshots, NIFTY collection telemetry, Gamma Blast shadow ledger | Collectors write; dashboard, Playbook logger and backup use amt_dashboard_ro |
-| br-snowy-water-aog0ilqw | Playbook/profile branch | amt_engine_v17.session_profiles, archived V1.4 shadow ledger, new amt_engine_v20 shadow state/trades/events | V1.7 profile writer and V2 shadow writer write only their designated objects; dashboard and backup read through amt_dashboard_ro |
+| `br-lingering-grass-ao07mgrx` | Source / collector branch | Raw paired 30m BTCUSD and XAUTUSD PRICE/OI candles in `research.delta_candles`; research profiles in `research.amt_auction_daily`; BTC/XAUT/NIFTY options snapshots and Gamma Blast shadow objects in `options_oi.*`; NIFTY collection telemetry | Collectors write only their assigned source objects. Raw BTCUSD/XAUTUSD candles and all `options_oi.*` reads must use this branch. |
+| `br-snowy-water-aog0ilqw` | Production profile / shadow branch | `amt_engine.daily_profiles` for BTCUSD only (V1.7); Playbook shadow state/trades/events for BTCUSD and XAUTUSD; NIFTY 50 SPOT data | Designated profile/shadow writers write their assigned objects; dashboard reads are read-only. Do not infer an XAUTUSD V1.7 persisted profile exists here. |
+| `br-dark-forest-aol90jwa` | Auction Intelligence ledger branch | `auction_intelligence` reports, outcomes, and disagreement/evaluation records | AIE report/outcome ledger only. Although the branch may contain inherited objects from its fork point, it is not a second market-data source. |
 
-The V2 logger reads source candles/options from br-lingering-grass-ao07mgrx and canonical BTC V1.7 profiles from br-snowy-water-aog0ilqw. Both read connections are transaction read-only. V2 writes only amt_engine_v20 on br-snowy-water-aog0ilqw.
+The branches are intentionally not interchangeable. The source branch remains authoritative for raw BTCUSD/XAUTUSD candles and `options_oi.*`; the production branch owns the BTC-only V1.7 persisted profiles, shadow ledgers, and NIFTY data; the AIE branch owns AIE ledger records. No fourth branch or separate database is part of this architecture.
 
-### Supabase legacy archive
+The V2 shadow logger reads source candles/options from the source branch and canonical BTC V1.7 profiles from the production branch using transaction-read-only reader connections. Its shadow writes are confined to the designated Playbook shadow objects on the production branch. AIE source-candle reads use the source branch; AIE ledger reads/writes are confined to the dedicated AIE branch and the approved AIE workflow boundary.
 
-Project: btc-live-db  
-Project ID: kjbspazuvqrflysgihor
-
-The existing public V1.0 archive remains untouched. Its legacy AMT, Futures OI and Options snapshot/derived tables are not used as a new collector target. The new daily backup writes only to a separate private neon_backup schema. No existing V1.0 table is altered or overwritten.
-
-### Railway services
-
-| Service | Responsibility |
-|---|---|
-| btc-v17-v13-browser-dashboard | Browser dashboard, read-only Neon access |
-| delta-amt-research-collector | Continuous BTC/XAUT candle and options collection plus scheduled NIFTY weekday collection |
-
-The dashboard service reads Neon; it does not write strategy or collector records. The collector service writes only to the source branch objects assigned to its collection paths.
-
-## 3. Schedules
+## 3. Workflow and deployment boundaries
 
 All times below are UTC unless IST is explicitly stated.
 
-| Process | Schedule | Notes |
+| Process | Current orchestration | Notes |
 |---|---|---|
-| BTC and XAUT 30m collection | :02 and :32 each hour | Existing continuous collector cadence |
-| SHADOW_V2_0 logger | :07 and :37 each hour | Runs after the collection window; completed bars only |
-| NIFTY 50 Spot collection | Weekdays: 09:16, 09:46, 10:16, 10:46, 11:16, 11:46, 12:16, 12:46, 13:16, 13:46, 14:16, 14:46, 15:16, 15:31, 15:46 IST | Last two slots are 1 minute after cash close and the settled post-close chain |
-| Neon → Supabase rolling backup | 00:15 UTC / 05:45 IST daily | Copies the previous 48 hours |
-| Dashboard refresh | 60 seconds | In-memory query cache TTL is 60 seconds |
+| Single-cycle market collection | GitHub Actions scheduled invocation of the existing bounded collector workflow | BTCUSD/XAUTUSD candle and options collection; NIFTY collection only when a due weekday IST slot is reached. The collector exits after one pass. |
+| Auction Intelligence observer | Chained after the source collection workflow | BTCUSD observer; writes its report to the dedicated AIE ledger branch. |
+| Auction Intelligence Phase 1D | Chained after observer/evaluation prerequisites | Reads finalized source candles and AIE reports; persists horizon outcomes to the AIE ledger branch. Pending horizons are expected until sufficient future bars exist. |
+| Playbook shadow logger | Existing standalone GitHub Actions workflow at :07/:37 UTC | Shadow-only. Do not conflate this with AIE Mentor interpretation or conditional scenarios. |
+| Dashboard | Render auto-deploy from GitHub `main` | Read-only dashboard; request/UI refresh is separate from collection cadence. |
+| Neon artifact backup | Daily GitHub Actions workflow | Neon-only branch artifacts; GitHub artifact retention is 30 days, not permanent storage. |
 
-The NIFTY collector uses the existing continuous Railway worker. The GitHub Actions NIFTY collector workflow is manual-dispatch fallback only; it does not run a competing cron.
+The collector's `--once` / `RUN_ONCE=true` mode performs one bounded pass and exits; it is not a continuously running Render worker. The AIE observer and Phase 1D jobs are workflow steps in the collection/evaluation chain, not separate always-on services. Offline pull-request CI must not dispatch production database-writing workflows merely to test code.
 
 ## 4. SHADOW_V2_0 — multi-regime asset-calibrated playbook
 
@@ -115,7 +115,7 @@ NIFTY is spot-only in the current feed. Its Futures OI confluence card therefore
 
 ## 6. Dashboard synthesis
 
-Each BTCUSD, XAUTUSD and NIFTY 50 Spot tab displays four live bar-close cards:
+The current dashboard includes an independent Auction Intelligence observer panel alongside existing market-context and shadow-research panels. The planned Phase 1 Mentor-first layout is not implemented by this documentation PR; it requires a separate reviewed UI-only change. Each BTCUSD, XAUTUSD and NIFTY 50 Spot tab currently displays four descriptive live bar-close cards:
 
 1. Auction Location — prior VAH/POC/VAL and inside-day balance/stasis vs above-VAH/below-VAL context.
 2. Slope & Sub-Session Flow — 30m EMA19/Wilder ATR20 regime and value step.
@@ -126,25 +126,24 @@ The global SHADOW_V2_0 panel shows live shadow positions, recent closed ledger a
 
 Neon dashboard query results are cached in memory for 60 seconds. This reduces duplicate reads from multiple auto-refreshing tabs. The Neon compute auto-suspend setting is not managed by this repository; verify the 60-second setting manually in the Neon Console.
 
-## 7. Daily Neon → Supabase rolling backup
+## 7. Backup and archival boundary
 
-The daily 00:15 UTC workflow reads the last 48 hours from the collector branch and Playbook branch using branch-pinned amt_dashboard_ro connections. It stores each complete source row as JSONB in the private Supabase neon_backup.records table with source branch, source schema/table and primary-key identity. UPSERT is idempotent. After a successful copy, rows older than 48 hours are removed from the mirror. Run metadata is written to neon_backup.backup_runs.
+The active backup workflow is Neon-only. It creates compressed branch dump artifacts in GitHub Actions and retains those artifacts for 30 days. This is a recoverability aid with finite retention, not a permanent historical archive. No Supabase destination, credential, schema, or workflow is used.
 
-The backup is a bounded rolling mirror, not a permanent historical archive. It writes only to the private neon_backup schema; public Supabase V1.0 tables remain untouched. The GitHub repository requires a SUPABASE_DB_URL secret pointing to the postgres database of btc-live-db.
+All legacy Neon-to-Supabase backup descriptions and Supabase migration references in the repository are historical context only. They do not describe an active workflow and must not be executed. Supabase remains 100% untouched.
 
 ## 8. Storage and cost controls
 
-- Dashboard read cache: 60 seconds.
-- Neon branch reads use amt_dashboard_ro; the shadow logger writes only three new Playbook objects and the NIFTY collector writes only NIFTY telemetry/chain objects on the source branch.
-- Supabase mirror retention: 48 hours.
-- A read-only estimate of the current 48-hour Neon source payload was approximately 7 MB before JSONB/index overhead. Supabase database size was approximately 325 MB at review time; continue monitoring the Free-tier 500 MB storage ceiling.
-- Verify Neon auto-suspend manually in the Neon Console; no compute setting is changed by this PR.
+- The dashboard is hosted on the Render Free service; collection and AIE evaluation are scheduled through GitHub Actions; Neon is the data platform.
+- GitHub Actions artifact retention is 30 days; artifacts are not a permanent archive.
+- Dashboard Neon query results use an in-memory cache (60-second TTL where configured).
+- Keep the current design within the ₹0/month target: no paid LLM API, no additional database, no additional always-on service. Provider free-tier limits and usage policies can change; this is a target, not a guarantee of indefinite free availability.
+- Neon compute auto-suspend is a provider-side setting and is not changed by repository documentation or CI.
 
 ## 9. Migrations, CI and rollout
 
-Neon migrations included in this PR and applied manually before enabling the relevant services:
+Production Neon schema changes are separate, explicitly reviewed/manual operations. Pull-request CI is an offline/test gate and must not apply migrations, write production Neon data, invoke Supabase, or dispatch production collection solely for testing. Normal scheduled workflows may perform their already-approved collection, shadow-ledger, and AIE-ledger writes within their branch ownership boundaries.
 
-- migrations/20261205_playbook_v20_shadow.sql → amt_research on br-snowy-water-aog0ilqw.
-- migrations/20261205_nifty_collection_telemetry.sql → amt_research on br-lingering-grass-ao07mgrx.
+The active dashboard deployment target is Render service `market-amt-dashboard`, auto-deployed from `main`. There is no active Railway dashboard/collector deployment in the current architecture. Legacy Railway deployment notes elsewhere in the historical changelog describe past states only.
 
-The Supabase migration migrations/20261205_supabase_neon_backup.sql is applied idempotently by the daily backup workflow before each copy. CI must pass before merge. After Neon migrations and merge, verify the SHADOW_V2_0 logger workflow, the dashboard Railway service and the continuous collector Railway service. The NIFTY HTTP 200 + persisted-row smoke test should be performed during the next NSE weekday session; do not create a false “live” snapshot during a weekend/off-session period.
+AIE Phase 1B observer, Phase 1C offline evaluator, and Phase 1D read/persistence adapters have distinct boundaries. The AIE prototype profile method is a research prototype and is not canonical AMT Engine parity. Phase 1D's scheduled persistence is limited to the dedicated AIE ledger branch; it does not change source candles, Playbook ledgers, or Supabase.
