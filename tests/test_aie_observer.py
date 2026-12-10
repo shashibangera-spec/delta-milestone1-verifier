@@ -230,7 +230,7 @@ class AIEObserverSafetyTests(unittest.TestCase):
         profiles = [
             {"available": True, "vah": 150.0, "val": 100.0},
             {"available": True, "vah": 160.0, "val": 100.0},
-            {"available": True, "vah": 160.0, "val": 100.0},
+            {"available": True, "vah": 150.0, "val": 100.0},
         ]
         with patch("auction_observer_phase1b.build_tpo_profile", side_effect=profiles):
             result = location_episode_and_wick_metadata(rows)
@@ -248,7 +248,7 @@ class AIEObserverSafetyTests(unittest.TestCase):
         profiles = [
             {"available": True, "vah": 150.0, "val": 100.0},
             {"available": True, "vah": 160.0, "val": 100.0},
-            {"available": True, "vah": 160.0, "val": 100.0},
+            {"available": True, "vah": 150.0, "val": 100.0},
         ]
         with patch("auction_observer_phase1b.build_tpo_profile", side_effect=profiles):
             result = location_episode_and_wick_metadata(rows)
