@@ -2218,3 +2218,69 @@ def test_aie_human_review_buttons_use_document_delegation_and_resilient_post_fee
     assert "Review not recorded:" in HTML
     assert "window.alert(message.textContent)" in HTML
     assert "Recorded '+result.decision" in HTML
+
+
+def test_aie_human_review_writer_resolves_ipv4_and_uses_existing_neon_tls_policy(monkeypatch):
+    import socket
+    from browser_dashboard import main as dashboard
+
+    url = (
+        "postgresql://aie_human_review_login:secret@"
+        + "ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech"
+        + "/amt_research"
+    )
+    monkeypatch.setenv("AIE_HUMAN_REVIEW_DATABASE_URL", url)
+
+    resolution_calls = []
+    def fake_getaddrinfo(host, port, family, socktype):
+        resolution_calls.append((host, port, family, socktype))
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.43", port))]
+
+    connect_calls = {}
+    class Result:
+        def __init__(self, value):
+            self.value = value
+        def fetchone(self):
+            return self.value
+
+    class Connection:
+        def execute(self, query):
+            connect_calls.setdefault("queries", []).append(query)
+            if "current_database()" in query:
+                return Result({
+                    "db": "amt_research",
+                    "usr": "aie_human_review_login",
+                    "su": "aie_human_review_login",
+                })
+            if query == "SHOW transaction_read_only":
+                return Result({"transaction_read_only": "off"})
+            raise AssertionError("Unexpected query: "+query)
+        def close(self):
+            connect_calls["closed"] = True
+
+    def fake_connect(connection_url, **kwargs):
+        connect_calls["url"] = connection_url
+        connect_calls["kwargs"] = kwargs
+        return Connection()
+
+    monkeypatch.setattr(dashboard.socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(dashboard.psycopg, "connect", fake_connect)
+
+    connection = dashboard._connect_aie_human_review_writer()
+
+    assert connection is not None
+    assert resolution_calls == [
+        (
+            "ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech",
+            5432,
+            socket.AF_INET,
+            socket.SOCK_STREAM,
+        )
+    ]
+    assert connect_calls["url"] == url
+    assert connect_calls["kwargs"]["hostaddr"] == "192.0.2.43"
+    assert connect_calls["kwargs"]["sslmode"] == "require"
+    assert "sslrootcert" not in connect_calls["kwargs"]
+    assert connect_calls["kwargs"]["row_factory"] is dashboard.dict_row
+    assert "current_database()" in connect_calls["queries"][0]
+    assert "SHOW transaction_read_only" in connect_calls["queries"][1]
