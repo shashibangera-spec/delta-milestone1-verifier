@@ -5,7 +5,7 @@ from decimal import Decimal
 from aie_shadow_trade_manager import (
     BAR, TradeValidationError, close_trade_human, derive_episode_identity,
     next_eligible_bar_open, process_finalized_candle, request_fingerprint,
-    stable_hash, validate_candle, validate_human_close, validate_human_entry,
+    stable_hash, execute_persistent_idempotency, validate_candle, validate_human_close, validate_human_entry,
     validate_risk_geometry, EntryPlan,
 )
 
