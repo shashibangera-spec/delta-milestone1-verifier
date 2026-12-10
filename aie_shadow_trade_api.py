@@ -74,82 +74,94 @@ def build_shadow_trade_router(
     @router.post("/api/auction-intelligence/shadow-trades/admit")
     async def admit_approved_review(request: Request,
                                     username: str = Depends(auth_dependency)):
-        """Materialize an existing APPROVE_TRACK_SHADOW review as one trade episode."""
+        """Idempotently materialize one approved review as a shadow trade."""
         csrf_validator(request, username)
         payload = _body(await request.json())
+        key = request.headers.get("Idempotency-Key", "").strip()
+        if not key:
+            raise HTTPException(status_code=400, detail="IDEMPOTENCY_KEY_REQUIRED")
         try:
             review_id = UUID(str(payload.get("review_id")))
         except (ValueError, TypeError, AttributeError):
             raise HTTPException(status_code=422, detail="REVIEW_ID_REQUIRED_AS_UUID")
+
+        def operation(conn):
+            source = conn.execute(
+                """SELECT hr.review_id,hr.scenario_card_id,hr.decision,hr.reviewed_at,
+                          sc.episode_key,sc.card_payload,sc.scenario_key,r.symbol,r.candle_open,
+                          r.evidence #>> '{auction,current,location_episode,bar_count}' AS episode_bar_count
+                   FROM auction_intelligence.human_reviews hr
+                   JOIN auction_intelligence.scenario_cards sc USING (scenario_card_id)
+                   JOIN auction_intelligence.reports r USING (report_id)
+                   WHERE hr.review_id=%s FOR SHARE OF hr,sc""",
+                (review_id,),
+            ).fetchone()
+            if not source:
+                raise HTTPException(status_code=404, detail="HUMAN_REVIEW_NOT_FOUND")
+            if source["decision"] != "APPROVE_TRACK_SHADOW":
+                raise HTTPException(status_code=409, detail="REVIEW_NOT_APPROVED_FOR_SHADOW")
+            if source["symbol"] != "BTCUSD":
+                raise HTTPException(status_code=422, detail="UNSUPPORTED_SYMBOL")
+            direction = str((source["card_payload"] or {}).get("direction", "")).upper()
+            if direction not in {"LONG", "SHORT"}:
+                raise HTTPException(status_code=422, detail="SCENARIO_DIRECTION_NOT_TRADEABLE")
+            episode_key = source["episode_key"]
+            if not episode_key:
+                # Legacy approved cards remain untouched; derive identity only for
+                # the admitted trade from the frozen report's contiguous-prefix age.
+                try:
+                    age = int(source["episode_bar_count"])
+                    if age < 1 or source["candle_open"] is None:
+                        raise ValueError()
+                    started = source["candle_open"] - timedelta(minutes=30 * (age - 1))
+                    episode_key = derive_episode_identity(
+                        symbol=source["symbol"], scenario_key=source["scenario_key"],
+                        direction=direction, episode_started_at=started,
+                    )["episode_key"]
+                except (TypeError, ValueError, TradeValidationError):
+                    raise HTTPException(status_code=409, detail="EPISODE_IDENTITY_NOT_AVAILABLE") from None
+            inserted = conn.execute(
+                """INSERT INTO auction_intelligence.shadow_trades
+                     (scenario_card_id,review_id,episode_key,symbol,direction,state,approved_at)
+                   VALUES (%s,%s,%s,%s,%s,'APPROVED_NEEDS_ENTRY_PLAN',%s)
+                   ON CONFLICT DO NOTHING RETURNING trade_id""",
+                (source["scenario_card_id"], review_id, episode_key,
+                 source["symbol"], direction, source["reviewed_at"]),
+            ).fetchone()
+            duplicate = inserted is None
+            if inserted is None:
+                inserted = conn.execute(
+                    "SELECT trade_id FROM auction_intelligence.shadow_trades WHERE review_id=%s",
+                    (review_id,),
+                ).fetchone()
+                if inserted is None:
+                    raise HTTPException(status_code=409, detail="EPISODE_ALREADY_ADMITTED")
+            trade_id = inserted["trade_id"]
+            event_key = stable_hash({"event": "TRADE_ADMITTED", "review_id": str(review_id)})
+            _event(conn, trade_id, "TRADE_ADMITTED", {
+                "review_id": str(review_id), "scenario_card_id": str(source["scenario_card_id"]),
+                "episode_key": episode_key, "symbol": source["symbol"],
+                "direction": direction, "admitted_by": username,
+            }, event_key)
+            return {"status": "APPROVED_NEEDS_ENTRY_PLAN", "trade_id": str(trade_id),
+                    "review_id": str(review_id), "duplicate": duplicate,
+                    "notice": "SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS"}
+
         try:
             with connect_writer() as conn:
                 with conn.transaction():
-                    source = conn.execute(
-                        """SELECT hr.review_id,hr.scenario_card_id,hr.decision,hr.reviewed_at,
-                                  sc.episode_key,sc.card_payload,sc.scenario_key,r.symbol,r.candle_open,
-                                  r.evidence #>> '{auction,current,location_episode,bar_count}' AS episode_bar_count
-                           FROM auction_intelligence.human_reviews hr
-                           JOIN auction_intelligence.scenario_cards sc USING (scenario_card_id)
-                           JOIN auction_intelligence.reports r USING (report_id)
-                           WHERE hr.review_id=%s FOR SHARE OF hr,sc""",
-                        (review_id,),
-                    ).fetchone()
-                    if not source:
-                        raise HTTPException(status_code=404, detail="HUMAN_REVIEW_NOT_FOUND")
-                    if source["decision"] != "APPROVE_TRACK_SHADOW":
-                        raise HTTPException(status_code=409, detail="REVIEW_NOT_APPROVED_FOR_SHADOW")
-                    if source["symbol"] != "BTCUSD":
-                        raise HTTPException(status_code=422, detail="UNSUPPORTED_SYMBOL")
-                    direction = str((source["card_payload"] or {}).get("direction", "")).upper()
-                    if direction not in {"LONG", "SHORT"}:
-                        raise HTTPException(status_code=422, detail="SCENARIO_DIRECTION_NOT_TRADEABLE")
-                    episode_key = source["episode_key"]
-                    if not episode_key:
-                        # Historical card columns intentionally remain NULL. For an
-                        # explicitly approved legacy review, derive the trade identity
-                        # from the frozen report's contiguous-prefix episode metadata.
-                        try:
-                            age = int(source["episode_bar_count"])
-                            if age < 1 or source["candle_open"] is None:
-                                raise ValueError()
-                            started = source["candle_open"] - timedelta(minutes=30 * (age - 1))
-                            episode_key = derive_episode_identity(
-                                symbol=source["symbol"],scenario_key=source["scenario_key"],
-                                direction=direction,episode_started_at=started,
-                            )["episode_key"]
-                        except (TypeError,ValueError,TradeValidationError):
-                            raise HTTPException(status_code=409, detail="EPISODE_IDENTITY_NOT_AVAILABLE") from None
-                    inserted = conn.execute(
-                        """INSERT INTO auction_intelligence.shadow_trades
-                             (scenario_card_id,review_id,episode_key,symbol,direction,state,approved_at)
-                           VALUES (%s,%s,%s,%s,%s,'APPROVED_NEEDS_ENTRY_PLAN',%s)
-                           ON CONFLICT DO NOTHING
-                           RETURNING trade_id""",
-                        (source["scenario_card_id"],review_id,episode_key,
-                         source["symbol"],direction,source["reviewed_at"]),
-                    ).fetchone()
-                    duplicate = inserted is None
-                    if inserted is None:
-                        inserted = conn.execute(
-                            "SELECT trade_id FROM auction_intelligence.shadow_trades WHERE review_id=%s",
-                            (review_id,),
-                        ).fetchone()
-                        if inserted is None:
-                            raise HTTPException(status_code=409, detail="EPISODE_ALREADY_ADMITTED")
-                    trade_id = inserted["trade_id"]
-                    event_key = stable_hash({"event":"TRADE_ADMITTED","review_id":str(review_id)})
-                    _event(conn,trade_id,"TRADE_ADMITTED",{
-                        "review_id":str(review_id),"scenario_card_id":str(source["scenario_card_id"]),
-                        "episode_key":episode_key,"symbol":source["symbol"],
-                        "direction":direction,"admitted_by":username,
-                    },event_key)
-            return JSONResponse({"status":"APPROVED_NEEDS_ENTRY_PLAN","trade_id":str(trade_id),
-                "review_id":str(review_id),"duplicate":duplicate,
-                "notice":"SHADOW ONLY · $0 REAL CAPITAL · NO ORDERS"})
+                    response = execute_persistent_idempotency(
+                        conn, endpoint="/admit", idempotency_key=key,
+                        payload={"review_id": str(review_id), "reviewer": username},
+                        operation=lambda: operation(conn),
+                    )
+            return JSONResponse(response)
         except HTTPException:
             raise
+        except TradeValidationError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except Exception as exc:
-            raise HTTPException(status_code=503,detail="AIE_SHADOW_TRADE_ADMISSION_UNAVAILABLE") from exc
+            raise HTTPException(status_code=503, detail="AIE_SHADOW_TRADE_ADMISSION_UNAVAILABLE") from exc
 
     @router.post("/api/auction-intelligence/shadow-trades/{trade_id}/entry-plan")
     async def submit_entry_plan(trade_id: UUID, request: Request,
