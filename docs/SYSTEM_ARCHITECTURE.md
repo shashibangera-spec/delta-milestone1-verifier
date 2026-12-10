@@ -80,7 +80,7 @@ The collector's `--once` / `RUN_ONCE=true` mode performs one bounded pass and ex
 
 ### BTCUSD — Candidate B+ with Regimes A, B and C
 
-BTC prior-session profiles come from canonical amt_engine_v17.session_profiles rows with method_version AMT_ENGINE_V1.7 and complete/available status.
+BTC prior-session profiles come from canonical `amt_engine.daily_profiles` rows on the production branch, for BTCUSD only, with AMT Engine V1.7 and complete/available status.
 
 - 1-DTE (expiry_rank 2) 25Δ RR25 is the continuous skew context. Wall confirmation normally uses expiry rank 1 and hands over to rank 2 during 10:00–12:00 UTC, the final two hours before 0-DTE settlement.
 - Regime A — Trap Reclaim: internal slope FLAT; previous close outside prior value and current close reclaims inside; relevant option wall OI is not reducing; 1-DTE RR25 > -10 vol points for LONG and < +10 for SHORT. B+ blocks LONG at RR25 <= -10 and SHORT at RR25 >= +10. Stop is 1 ATR; target is prior POC constrained to 1R–2R; max hold 8 bars.
@@ -90,7 +90,7 @@ BTC prior-session profiles come from canonical amt_engine_v17.session_profiles r
 ### XAUTUSD — Candidate A
 
 - 0-DTE is the primary expiry; no BTC-style 1-DTE wall handover is applied.
-- Prior UTC-day profile is reconstructed only when all 48 completed 30m candles are present, using $1 TPO rows and 70% value area. It is explicitly Python-reconstructed and non-V1.7.
+- Prior UTC-day profile is reconstructed only when all 48 completed 30m candles are present, using `build_tpo_profile(rows, row_size=1.0, value_area_pct=0.70)` in `amt_engine/playbook_v20.py` via the shadow logger. It is explicitly Python-reconstructed and non-V1.7.
 - Candidate A uses the flat-slope prior-value rejection/reclaim and a non-reducing relevant 0-DTE wall.
 - The directional Futures OI alignment is an additional shadow gate: contracting OI (<0) for LONG and expanding OI (>0) for SHORT.
 - Stop is 1 ATR; target is prior POC constrained to 1R–2R; max hold 8 bars.
