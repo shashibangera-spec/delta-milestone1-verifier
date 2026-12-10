@@ -1587,6 +1587,9 @@ def test_retired_shadow_and_legacy_panels_are_removed_from_ui():
         assert f'id="{panel_id}"' not in HTML
     assert "OPTIONS GAMMA BLAST" not in HTML
     assert "Playbook v1.4" not in HTML
+    assert 'id="shadow-v2-panel"' not in HTML
+    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" not in HTML
+    assert "refreshShadowV2" not in HTML
     assert 'id="btc-confluence-panel"' in HTML
     assert "refreshGammaBlast();refreshGammaBlastV02();" not in HTML
     assert "document.getElementById('trades').innerHTML" not in HTML
