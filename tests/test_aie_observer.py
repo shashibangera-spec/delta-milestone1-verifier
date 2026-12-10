@@ -150,6 +150,15 @@ class AIEObserverSafetyTests(unittest.TestCase):
         self.assertEqual(summary["oi_last_close"], 61.0)
         self.assertEqual(summary["oi_observation_end"], rows[2]["candle_time"])
 
+    def test_nonfinite_volume_is_excluded_from_session_volume_metrics(self):
+        summary = summarize_session([
+            row(0, price_volume=float("nan")),
+            row(1, price_volume=float("inf")),
+        ])
+        self.assertIsNone(summary["latest_volume"])
+        self.assertIsNone(summary["prior_20_bar_average_volume"])
+        self.assertIsNone(summary["latest_volume_multiple"])
+
     def test_fingerprint_ignores_retrieval_metadata_but_not_market_values(self):
         first = [row(0)]
         second = [dict(first[0], price_retrieved_at=START + timedelta(hours=5),
