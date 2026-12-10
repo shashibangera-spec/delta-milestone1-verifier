@@ -81,6 +81,10 @@ CREATE TABLE IF NOT EXISTS auction_intelligence.shadow_trades (
   ),
   CHECK ((state IN ('CLOSED_TARGET','CLOSED_INVALIDATED','CLOSED_HUMAN') AND exit_price IS NOT NULL AND exit_at IS NOT NULL)
       OR state NOT IN ('CLOSED_TARGET','CLOSED_INVALIDATED','CLOSED_HUMAN')),
+  CHECK (state <> 'PENDING_ENTRY' OR next_eligible_bar_open IS NOT NULL),
+  CHECK (state <> 'EXPIRED' OR
+         (expiry_reason='PENDING_ENTRY_4_ELIGIBLE_BARS' AND entry_price IS NULL AND pending_bars_elapsed=4) OR
+         (expiry_reason='ACTIVE_24_BAR_LIMIT' AND entry_price IS NOT NULL AND active_bars_elapsed=24)),
   CHECK (entry_price IS NULL OR entry_price > 0),
   CHECK (invalidation_price IS NULL OR invalidation_price > 0),
   CHECK (target_price IS NULL OR target_price > 0),
