@@ -35,9 +35,8 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         conn.close()
 
     def setUp(self):
-        self.conn=self.psycopg.connect(self.dsn,row_factory=self.dict_row)
+        self.conn=self.psycopg.connect(self.dsn,row_factory=self.dict_row,autocommit=True)
         self.conn.execute("TRUNCATE auction_intelligence.shadow_trade_requests,auction_intelligence.shadow_trade_events,auction_intelligence.shadow_trades,auction_intelligence.human_reviews,auction_intelligence.scenario_cards CASCADE")
-        self.conn.commit()
 
     def tearDown(self):
         self.conn.close()
@@ -157,11 +156,9 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         self.conn.execute("INSERT INTO auction_intelligence.shadow_trade_events(trade_id,event_key,event_type) VALUES(%s,%s,'CREATED')",(trade,stable_hash("evt")))
         event=self.conn.execute("SELECT event_id FROM auction_intelligence.shadow_trade_events").fetchone()["event_id"]
         with self.assertRaisesRegex(self.psycopg.Error,"APPEND_ONLY"):
-            with self.conn.transaction():
-                self.conn.execute("UPDATE auction_intelligence.shadow_trade_events SET event_type='MUTATED' WHERE event_id=%s",(event,))
+            self.conn.execute("UPDATE auction_intelligence.shadow_trade_events SET event_type='MUTATED' WHERE event_id=%s",(event,))
         with self.assertRaisesRegex(self.psycopg.Error,"APPEND_ONLY"):
-            with self.conn.transaction():
-                self.conn.execute("DELETE FROM auction_intelligence.shadow_trade_events WHERE event_id=%s",(event,))
+            self.conn.execute("DELETE FROM auction_intelligence.shadow_trade_events WHERE event_id=%s",(event,))
 
     def test_I022_terminal_state_is_immutable(self):
         trade=self.create_trade(state="EXPIRED",entry_mode="SYSTEM_SHADOW_ENTRY",expiry_reason="PENDING_ENTRY_4_ELIGIBLE_BARS",pending_bars=4)
@@ -206,7 +203,7 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
             first=execute_persistent_idempotency(self.conn,endpoint="/entry",idempotency_key="restart-key",
                 payload={"trade":"x"},operation=lambda:(calls.append(1) or {"status":"ACTIVE"}))
         self.conn.close()
-        self.conn=self.psycopg.connect(self.dsn,row_factory=self.dict_row)
+        self.conn=self.psycopg.connect(self.dsn,row_factory=self.dict_row,autocommit=True)
         with self.conn.transaction():
             again=execute_persistent_idempotency(self.conn,endpoint="/entry",idempotency_key="restart-key",
                 payload={"trade":"x"},operation=lambda:(calls.append(2) or {"status":"WRONG"}))
@@ -217,12 +214,10 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
     def test_I031_frozen_plan_and_terminal_trigger_reject_updates(self):
         frozen=self.create_trade(state="PENDING_ENTRY",entry_mode="SYSTEM_SHADOW_ENTRY")
         with self.assertRaisesRegex(self.psycopg.Error,"FROZEN_PLAN_IMMUTABLE"):
-            with self.conn.transaction():
-                self.conn.execute("UPDATE auction_intelligence.shadow_trades SET target_price=111 WHERE trade_id=%s",(frozen,))
+            self.conn.execute("UPDATE auction_intelligence.shadow_trades SET target_price=111 WHERE trade_id=%s",(frozen,))
         terminal=self.create_trade(state="EXPIRED",entry_mode="SYSTEM_SHADOW_ENTRY",expiry_reason="PENDING_ENTRY_4_ELIGIBLE_BARS",pending_bars=4)
         with self.assertRaisesRegex(self.psycopg.Error,"TERMINAL_STATE_IMMUTABLE"):
-            with self.conn.transaction():
-                self.conn.execute("UPDATE auction_intelligence.shadow_trades SET updated_at=now() WHERE trade_id=%s",(terminal,))
+            self.conn.execute("UPDATE auction_intelligence.shadow_trades SET updated_at=now() WHERE trade_id=%s",(terminal,))
 
     def test_I032_event_foreign_key_requires_trade(self):
         with self.assertRaises(self.psycopg.Error):
