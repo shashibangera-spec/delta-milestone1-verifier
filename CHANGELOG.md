@@ -186,3 +186,13 @@
 - Clarify that daily Neon branch dumps are GitHub Actions artifacts with 30-day retention, not a permanent archive.
 - Mark all Neon-to-Supabase backup/migration material as historical only. Supabase remains 100% untouched; Draft PR #110 remains open and unmerged.
 - Documentation-only change: no Python, collector, workflow, dashboard, Neon schema/data/permissions, Supabase, or deployment changes.
+
+
+## AIE Shadow Trade Manager v1.0.0 — Phases A–C (PR work)
+
+- Commit the approved shadow-trade manager specification and add deterministic BTCUSD episode identity to newly inserted observer scenario cards; historical rows remain NULL and are not backfilled.
+- Add an offline lifecycle engine with human-reported and system-shadow entry modes, risk geometry validation, deterministic eligible-bar timing, four-bar pending expiry, 24-active-bar expiry, data-gap handling, conservative same-candle stop/target ambiguity, and terminal-state rules.
+- Add authenticated entry-plan, human-entry, and human-close APIs with a dedicated AIE writer boundary, read-only GET routes, append-only event records, and persistent request-hash/cached-response idempotency across restarts.
+- Add a manual-only AIE migration target with a split pending/active EXPIRED constraint, frozen-plan/terminal-state BEFORE UPDATE guard, append-only event BEFORE UPDATE OR DELETE guard, and request idempotency table.
+- Add U001–U050 offline tests and I001–I035 disposable PostgreSQL tests; run existing AIE observer, Phase 1D, and dashboard regression suites in pull-request CI.
+- CI does not connect to Neon or apply migrations. No live AIE/source/production Neon branch, secret, Supabase object, Draft PR #110, or deployment is changed. Phase D remains separately gated.

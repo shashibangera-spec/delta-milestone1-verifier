@@ -33,6 +33,8 @@ from typing import Any
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
+from aie_shadow_trade_manager import derive_episode_identity
+
 from aie_observer_safety import (
     LEDGER_ALLOWED_HOSTS, PRODUCTION_ALLOWED_HOSTS, SOURCE_ALLOWED_HOSTS,
     auction_ready_for_state, auction_sequence_accounting, finite_number, stable_candle_fingerprint_rows,
@@ -771,13 +773,51 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
 
             # Persist immutable cards independently and idempotently. Also backfills cards for an
             # already-present report on the next observer pass without mutating that report.
+            # Phase A-C code may be deployed before Phase D applies the additive columns;
+            # retain the legacy insert until both columns exist, without failing the observer.
+            episode_columns_ready = conn.execute("""
+                SELECT count(*) = 2 AS ready
+                FROM information_schema.columns
+                WHERE table_schema='auction_intelligence'
+                  AND table_name='scenario_cards'
+                  AND column_name IN ('episode_key','episode_started_at')
+            """).fetchone()["ready"]
             for card in (current.get("conditional_scenarios") or []):
-                conn.execute(
-                    """INSERT INTO auction_intelligence.scenario_cards (report_id,scenario_key,card_payload)
-                       VALUES (%s,%s,%s::jsonb)
-                       ON CONFLICT (report_id,scenario_key) DO NOTHING""",
-                    (report_id,card.get("id"),json.dumps(json_safe(card),separators=(",",":"))),
-                )
+                # Episode identity is derived from the first candle in the current
+                # contiguous prefix-location run. Existing/historical rows are never
+                # backfilled: INSERT-only semantics leave their new columns NULL.
+                episode = current.get("location_episode") or {}
+                direction = str(card.get("direction") or "").upper()
+                episode_key = None
+                episode_started_at = None
+                episode_age = episode.get("bar_count")
+                last_open = current.get("last_candle_open")
+                if (report["symbol"] == "BTCUSD" and direction in {"LONG", "SHORT"}
+                        and isinstance(last_open, datetime)
+                        and isinstance(episode_age, int) and episode_age > 0):
+                    episode_started_at = last_open - timedelta(minutes=30 * (episode_age - 1))
+                    episode_identity = derive_episode_identity(
+                        symbol=report["symbol"], scenario_key=card.get("id"),
+                        direction=direction, episode_started_at=episode_started_at,
+                    )
+                    episode_key = episode_identity["episode_key"]
+                    episode_started_at = episode_started_at.astimezone(timezone.utc)
+                if episode_columns_ready:
+                    conn.execute(
+                        """INSERT INTO auction_intelligence.scenario_cards
+                             (report_id,scenario_key,card_payload,episode_key,episode_started_at)
+                           VALUES (%s,%s,%s::jsonb,%s,%s)
+                           ON CONFLICT (report_id,scenario_key) DO NOTHING""",
+                        (report_id,card.get("id"),json.dumps(json_safe(card),separators=(",",":")),
+                         episode_key,episode_started_at),
+                    )
+                else:
+                    conn.execute(
+                        """INSERT INTO auction_intelligence.scenario_cards (report_id,scenario_key,card_payload)
+                           VALUES (%s,%s,%s::jsonb)
+                           ON CONFLICT (report_id,scenario_key) DO NOTHING""",
+                        (report_id,card.get("id"),json.dumps(json_safe(card),separators=(",",":"))),
+                    )
 
             # V1.7 profile status and V2.0 mode are not yet semantically equivalent
             # to the mentor's independent auction-location state. Preserve them as

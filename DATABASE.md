@@ -180,3 +180,12 @@ probabilities, or execution claims. Resolved rows are immutable; pending/insuffi
 follow the existing Phase 1D status progression.
 
 No SQL was executed. Source/production Neon branches and Supabase remain untouched.
+
+
+## AIE Shadow Trade Manager — Phase A–C migration target (not applied)
+
+The approved target specification is [docs/AIE_SHADOW_TRADE_MANAGER_SPEC.md](docs/AIE_SHADOW_TRADE_MANAGER_SPEC.md). The SQL artifact is `migrations/20261211_aie_shadow_trade_manager.sql`, targeting only `amt_research` on AIE branch `br-dark-forest-aol90jwa`, schema `auction_intelligence`. It adds nullable deterministic episode identity to newly observed scenario cards and defines the proposed `shadow_trades`, append-only `shadow_trade_events`, and durable `shadow_trade_requests` objects.
+
+The trade table separates pending-entry expiry (NULL entry price/time, `PENDING_ENTRY_4_ELIGIBLE_BARS`) from active-trade expiry (entry price/time required, `ACTIVE_24_BAR_LIMIT`). A database BEFORE UPDATE trigger freezes the admitted plan and terminal states; a BEFORE UPDATE OR DELETE trigger enforces event append-only behavior. API idempotency stores a request hash and cached JSON response transactionally.
+
+**This migration is an artifact only. It has not been applied.** No live branch has been connected to or changed by Phase A–C. No roles, grants, passwords, production secrets, worker activation, or deployment changes are included. Phase D must first verify actual live schema types, role catalog and memberships, ownership, existing grants, and migration conventions, then obtain separate approval before any live operation. CI uses a disposable PostgreSQL service only. The Source and Production branches, Supabase, and Draft PR #110 remain untouched.
