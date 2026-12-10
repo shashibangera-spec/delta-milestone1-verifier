@@ -2275,6 +2275,9 @@ def test_aie_human_review_writer_resolves_ipv4_and_uses_existing_neon_tls_policy
 def test_shadow_trade_manager_panel_and_approval_admission_retry_are_wired():
     from browser_dashboard.main import HTML
     assert 'id="btc-shadow-trade-manager"' in HTML
+    assert 'id="shadow-trade-pending-reviews"' in HTML
+    assert "shadow-admit-review" in HTML
+    assert "/api/auction-intelligence/shadow-trades/pending-reviews" in HTML
     for state in ("APPROVED_NEEDS_ENTRY_PLAN","PENDING_ENTRY","ACTIVE","PAUSED_DATA_GAP",
                   "CLOSED_TARGET","CLOSED_INVALIDATED","CLOSED_HUMAN","EXPIRED"):
         assert state in HTML
