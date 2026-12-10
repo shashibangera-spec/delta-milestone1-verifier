@@ -13,6 +13,7 @@ on:
       - 'tests/test_aie_shadow_trade_api.py'
       - 'tests/test_aie_shadow_trade_worker.py'
       - 'migrations/20261211_aie_shadow_trade_manager.sql'
+      - 'migrations/20261211_aie_shadow_trade_admission_idempotency.sql'
       - '.github/workflows/aie-phase1d-offline-tests.yml'
 
 permissions:
