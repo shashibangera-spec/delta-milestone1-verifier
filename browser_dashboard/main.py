@@ -2415,7 +2415,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 .oi-chart-svg .oi-cmp-text{font-size:14px!important;font-weight:850!important}
 .oi-chart-svg .oi-axis-label{font-size:11px!important}
  .confluence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.confluence-card{min-width:0;padding:13px;border:1px solid var(--line);border-radius:10px;background:#0e1723}.confluence-card h3{margin:0 0 8px;color:var(--muted);font-size:11px;letter-spacing:.06em;text-transform:uppercase}.confluence-card .primary{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700}.confluence-card .secondary{margin-top:7px;color:var(--muted);font-size:11px;line-height:1.55;overflow-wrap:anywhere}.status-pill{display:inline-flex;align-items:center;flex-shrink:0;border:1px solid currentColor;border-radius:999px;padding:2px 8px;font-size:9px;line-height:1.5;letter-spacing:.06em;font-weight:800}.status-pill.green{color:var(--green);background:#123d30}.status-pill.red{color:var(--red);background:#48252c}.status-pill.amber{color:var(--amber);background:#3a2d13}.status-pill.cyan{color:var(--cyan);background:#123541}.status-pill.neutral{color:var(--muted);background:#172232}@media(max-width:650px){.confluence-grid{grid-template-columns:1fr}.confluence-card{padding:10px}}
-.archive-drawer{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:0 14px}.archive-drawer>summary{cursor:pointer;list-style:none;padding:14px 2px;color:var(--muted);font-size:12px;font-weight:750;letter-spacing:.07em}.archive-drawer>summary::-webkit-details-marker{display:none}.archive-drawer>summary:before{content:"＋";display:inline-block;margin-right:9px;color:var(--cyan)}.archive-drawer[open]>summary:before{content:"−"}.archive-drawer>section{margin-top:8px;margin-bottom:14px}.archive-drawer>section:last-of-type{margin-bottom:16px}.shadow-v2-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.shadow-v2-header h2{margin:0 0 3px}.shadow-v2-badge{white-space:nowrap;flex-shrink:0}.shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0 0 14px}.shadow-v2-card{min-width:0}.shadow-v2-card strong{display:block;font:650 clamp(14px,1.5vw,20px) ui-monospace,monospace;margin-top:3px;overflow-wrap:anywhere}.shadow-v2-card .detail{font-size:11px;color:var(--muted);overflow-wrap:anywhere}@media(max-width:767px){.shadow-v2-header{gap:6px}.shadow-v2-header h2{font-size:11px}.shadow-v2-header .sub{font-size:10px}.shadow-v2-badge{font-size:9px;padding:4px 6px}.shadow-v2-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.shadow-v2-card{padding:7px 6px}.shadow-v2-card small{font-size:9px;line-height:1.25}.shadow-v2-card strong{font-size:clamp(10px,2.8vw,14px)}.shadow-v2-card .detail{font-size:9px;line-height:1.3}}@media(max-width:390px){.shadow-v2-card{padding:6px 4px}.shadow-v2-card strong{font-size:10px}.shadow-v2-card .detail{font-size:8px}}
+.archive-drawer{margin-top:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:0 14px}.archive-drawer>summary{cursor:pointer;list-style:none;padding:14px 2px;color:var(--muted);font-size:12px;font-weight:750;letter-spacing:.07em}.archive-drawer>summary::-webkit-details-marker{display:none}.archive-drawer>summary:before{content:"＋";display:inline-block;margin-right:9px;color:var(--cyan)}.archive-drawer[open]>summary:before{content:"−"}.archive-drawer>section{margin-top:8px;margin-bottom:14px}.archive-drawer>section:last-of-type{margin-bottom:16px}
 
  .mentor-scenario-section{margin-top:14px}.mentor-scenario-section>h3{margin:0 0 9px;color:var(--cyan);font-size:11px;letter-spacing:.07em}.mentor-scenario-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.mentor-scenario-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-scenario-card h4{margin:0 0 7px;font-size:12px}.mentor-scenario-card .scenario-status{font-size:9px;font-weight:800;letter-spacing:.06em;color:var(--cyan)}.mentor-scenario-card dl{display:grid;grid-template-columns:1fr;gap:7px;margin:9px 0}.mentor-scenario-card dt{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}.mentor-scenario-card dd{margin:2px 0 0;font-size:11px;line-height:1.4;overflow-wrap:anywhere}.mentor-scenario-card .scenario-provenance{border-top:1px solid var(--line);padding-top:7px;color:var(--muted);font-size:10px;line-height:1.45}.mentor-scenario-card .scenario-provenance div{margin:4px 0}.scenario-review-controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}.scenario-review-button{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:#172635;color:var(--text);font-size:10px;font-weight:700;cursor:pointer}.scenario-review-button:disabled{opacity:.42;cursor:not-allowed}.scenario-review-message{flex-basis:100%;font-size:10px;line-height:1.4;color:var(--muted)}@media(max-width:900px){.mentor-scenario-grid{grid-template-columns:1fr}}
  .mentor-hero{border-color:#3b566a;background:linear-gradient(145deg,#142536,#101a27 72%)}.mentor-hero>h2{color:var(--cyan)}.mentor-evidence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.mentor-evidence-item{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-evidence-item h3{margin:0 0 7px;color:var(--muted);font-size:11px;letter-spacing:.06em}.market-group{padding:16px}.market-group>.context-chart-grid{margin-top:0}@media(max-width:650px){.mentor-evidence-grid{grid-template-columns:1fr}.market-group{padding:10px}}
@@ -2614,16 +2614,6 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 
 
 
-<!-- Active shadow research panels; legacy Gamma Blast and V1.4 UI retired. -->
-<section class="panel section" id="shadow-v2-panel" aria-label="Shadow Playbook version 2.0 ledger">
- <div class="shadow-v2-header ladder-heading"><div><h2>SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)</h2><div class="sub">Completed 30m bar-close evaluation · fees + 18% GST in net R · no order routing</div></div><span class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span></div>
- <div class="shadow-v2-grid" id="shadow-v2-state-cards"><div class="shadow-v2-card">Loading shadow state…</div></div>
- <h3>LIVE SHADOW POSITIONS</h3>
- <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Stop</th><th>Target</th><th>Bars</th><th>Entry UTC</th></tr></thead><tbody id="shadow-v2-open"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
- <h3>CLOSED SHADOW LEDGER · RECENT 25</h3>
- <div class="scroll"><table><thead><tr><th>Asset</th><th>Regime</th><th>Side</th><th>Entry</th><th>Exit</th><th>Gross R</th><th>Fee R</th><th>Net R</th><th>Exit</th></tr></thead><tbody id="shadow-v2-closed"><tr><td colspan="9">Loading…</td></tr></tbody></table></div>
- <div class="sub" id="shadow-v2-status">Shadow ledger status: waiting…</div>
-</section>
 <section class="panel section confluence-panel" id="btc-confluence-panel">
  <div class="ladder-heading"><div><h2>LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M</h2><div class="sub">Completed candles only · descriptive context, not trade instructions</div></div><span class="pill">OBSERVATION</span></div>
  <div class="confluence-grid">
@@ -2691,8 +2681,6 @@ function selectMarket(market){
  activeMarket=market;
  document.getElementById('auction-intelligence-panel').hidden=market!=='btc';
  if(market==='btc')refreshAuctionIntelligence();
- document.getElementById('shadow-v2-panel').hidden=market==='nifty';
- refreshShadowV2();
  document.getElementById('btc-view').hidden=market!=='btc';
  document.getElementById('nifty-view').hidden=market!=='nifty';
  document.getElementById('xaut-view').hidden=market!=='xaut';
@@ -3169,36 +3157,6 @@ async function refreshAuctionIntelligence(){
  }
 }
 
-async function refreshShadowV2(){
- const panel=document.getElementById('shadow-v2-panel');
- const status=document.getElementById('shadow-v2-status');
- if(activeMarket==='nifty'){panel.hidden=true;return;}
- panel.hidden=false;
- const symbol=activeMarket==='xaut'?'XAUTUSD':'BTCUSD';
- try{
-  const response=await fetch('/api/shadow-v2',{cache:'no-store'});
-  if(!response.ok)throw new Error('API '+response.status);
-  const data=await response.json();
-  if(activeMarket==='nifty'){panel.hidden=true;return;}
-  const n=v=>v===null||v===undefined?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
-  const state=(data.states||[]).find(x=>x.symbol===symbol);
-  const total=(data.totals||[]).find(x=>x.symbol===symbol);
-  const trades=Number(total&&total.trades||0), wins=Number(total&&total.wins||0);
-  const netR=Number(total&&total.cumulative_net_r||0);
-  const winRate=trades?((wins/trades)*100).toFixed(1)+'%':'0.0%';
-  const processed=state&&state.last_processed_candle_open?new Date(state.last_processed_candle_open).toISOString().replace('T',' ').slice(0,16)+' UTC':'Awaiting first completed bar';
-  const assetStatus=state?'Asset-specific status · state loaded':'Asset-specific status · awaiting state';
-  document.getElementById('shadow-v2-state-cards').innerHTML=
-   '<article class="ladder-metric shadow-v2-card"><small>NET CUMULATIVE R</small><strong>'+netR.toFixed(2)+'R</strong><div class="detail">Fees + 18% GST deducted</div></article>'+
-   '<article class="ladder-metric shadow-v2-card"><small>WIN RATE · CLOSED TRADES</small><strong>'+winRate+' · '+trades+' trades</strong><div class="detail">'+assetStatus+'</div></article>'+
-   '<article class="ladder-metric shadow-v2-card"><small>LAST EVALUATED BAR</small><strong>'+escHtml(processed)+'</strong><div class="detail">30m bar-close cursor</div></article>';
-  const open=(data.open_positions||[]).filter(t=>t.symbol===symbol);
-  document.getElementById('shadow-v2-open').innerHTML=open.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.stop_price)+'</td><td>'+n(t.target_price)+'</td><td>'+Number(t.bars_held||0)+' / '+Number(t.max_hold_bars||0)+'</td><td>'+escHtml(t.entry_time_utc)+'</td></tr>').join('')||'<tr><td colspan="8">No open '+symbol+' shadow positions</td></tr>';
-  const closed=(data.closed_ledger||[]).filter(t=>t.symbol===symbol);
-  document.getElementById('shadow-v2-closed').innerHTML=closed.map(t=>'<tr><td>'+escHtml(t.symbol)+'</td><td>'+escHtml(t.regime)+'</td><td>'+escHtml(t.side)+'</td><td>'+n(t.entry_price)+'</td><td>'+n(t.exit_price)+'</td><td>'+n(t.gross_r)+'</td><td>'+n(t.fee_r)+'</td><td>'+n(t.net_r)+'</td><td>'+escHtml(t.exit_reason)+'</td></tr>').join('')||'<tr><td colspan="9">No closed '+symbol+' shadow trades yet</td></tr>';
-  status.textContent=data.status==='NOT_INITIALIZED'?'V2.0 database migration pending · '+data.notice:(data.notice||'$0 REAL CAPITAL · SHADOW ONLY · NO ORDERS')+' · '+symbol+' · '+open.length+' open positions · '+closed.length+' recent closed rows';
- }catch(e){status.textContent='Shadow V2.0 unavailable: '+e.message+' · $0 REAL CAPITAL · NO ORDERS';}
-}
 async function refreshGammaBlast(){
  const status=document.getElementById('gamma-blast-active');
  try{
@@ -3246,7 +3204,7 @@ async function refreshGammaBlastV02(){
 }
 async function refresh(){
  const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);refreshAuctionIntelligence();refreshOptionsOi();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
+ const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);refreshAuctionIntelligence();refreshOptionsOi();const l=d.live||{},sh=d.shadow||{};
  renderValueLadder('btc',d.value_ladder);
  setText('asof','UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19));
  const px=l.price||{};setText('price',fmt(px.close_value));
@@ -3291,7 +3249,6 @@ const REFRESH_INTERVAL_MS=60000;
 let refreshTimer=null;
 function refreshActiveMarket(){
  if(document.hidden)return;
- refreshShadowV2();
  if(activeMarket==='btc'){refresh().catch(()=>{});refreshAuctionIntelligence();}
  else if(activeMarket==='xaut')refreshXaut().catch(()=>{});
  else refreshNifty().catch(()=>{});
