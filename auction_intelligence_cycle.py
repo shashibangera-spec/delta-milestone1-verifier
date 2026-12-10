@@ -25,6 +25,10 @@ from aie_phase1d import (
 
 AIE_LEDGER_READONLY_ROLE = "aie_dashboard_reader"
 AIE_LEDGER_WRITER_ROLE = "aie_report_writer"
+AIE_LEDGER_ALLOWED_HOSTS = frozenset({
+    "ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech",
+    "ep-quiet-fire-aonmrr31.c-2.ap-southeast-1.aws.neon.tech",
+})
 
 
 def _required_dsn(name: str, expected_role: str, allowed_hosts=None) -> str:
@@ -48,10 +52,12 @@ def evaluate_pending_outcomes(now_utc=None) -> dict:
         SOURCE_ALLOWED_HOSTS,
     )
     ledger_read_dsn = _required_dsn(
-        "AIE_LEDGER_READONLY_DATABASE_URL", AIE_LEDGER_READONLY_ROLE
+        "AIE_LEDGER_READONLY_DATABASE_URL", AIE_LEDGER_READONLY_ROLE,
+        AIE_LEDGER_ALLOWED_HOSTS,
     )
     ledger_write_dsn = _required_dsn(
-        "AIE_LEDGER_DATABASE_URL", AIE_LEDGER_WRITER_ROLE
+        "AIE_LEDGER_DATABASE_URL", AIE_LEDGER_WRITER_ROLE,
+        AIE_LEDGER_ALLOWED_HOSTS,
     )
 
     read_host = urlparse(ledger_read_dsn).hostname
