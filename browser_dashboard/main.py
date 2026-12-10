@@ -2974,9 +2974,14 @@ async function refreshAuctionIntelligence(){
    ' · Price OHLC · '+(dq.price_ohlc_quality||'UNKNOWN')+
    ' · Sequence · '+(dq.sequence_quality||'UNKNOWN')+
    ' · Completed bars in auction · '+(current.completed_bars??'—')+
+   ' · Location episode · '+((current.location_episode&&current.location_episode.label)||'Unavailable')+
+   ' · Episode state · '+((current.location_episode&&current.location_episode.state)||'Unavailable')+
+   ' · Intrabar boundary wick · '+((current.intrabar_boundary_wick_interaction&&current.intrabar_boundary_wick_interaction.tags||[]).join(', ')||'No classified interaction')+
+   ' · Wick reference · '+((current.intrabar_boundary_wick_interaction&&current.intrabar_boundary_wick_interaction.reference)||'Unavailable')+
    ' · Prototype profile · '+(current.developing_profile&&current.developing_profile.method||'not available');
   const hypotheses=report.hypotheses;
-  document.getElementById('aie-hypotheses').textContent=hypotheses==null?'No alternative hypotheses supplied in this report.':(typeof hypotheses==='string'?hypotheses:JSON.stringify(hypotheses));
+  const noHypotheses=hypotheses==null||(Array.isArray(hypotheses)&&hypotheses.length===0)||(typeof hypotheses==='string'&&!hypotheses.trim());
+  document.getElementById('aie-hypotheses').textContent=noHypotheses?'None recorded':(typeof hypotheses==='string'?hypotheses:JSON.stringify(hypotheses));
   const rows=data.disagreements||[];
   document.getElementById('aie-disagreements').innerHTML=rows.map(row=>
    '<tr><td>'+escHtml(row.reference_engine)+'</td><td>'+escHtml(stamp(row.reference_as_of))+'</td>'+

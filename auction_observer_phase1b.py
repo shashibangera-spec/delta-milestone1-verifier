@@ -251,6 +251,78 @@ def build_tpo_profile(rows: list[dict], row_size: float, value_area_pct: float) 
     }
 
 
+def _location_for_close(close: float | None, profile: dict) -> str:
+    if close is None or not profile.get("available"):
+        return "UNAVAILABLE"
+    if close > profile["vah"]:
+        return "ABOVE_DEVELOPING_VALUE"
+    if close < profile["val"]:
+        return "BELOW_DEVELOPING_VALUE"
+    return "WITHIN_DEVELOPING_VALUE"
+
+
+def location_episode_and_wick_metadata(rows: list[dict]) -> dict:
+    """Add observational metadata using unchanged prefix TPO calculations.
+
+    The latest wick is tested against the prior completed-prefix profile so the
+    current candle cannot move the boundary used to classify its own interaction.
+    """
+    valid = [item for item in rows if valid_ohlc(item)]
+    if not valid:
+        return {
+            "location_episode": {"state": "UNAVAILABLE", "bar_count": None, "label": "Unavailable"},
+            "intrabar_boundary_wick_interaction": {"status": "UNAVAILABLE", "tags": []},
+        }
+
+    prefix_states = []
+    for index, item in enumerate(valid):
+        profile = build_tpo_profile(valid[:index + 1], TPO_ROW_SIZE, VALUE_AREA_PCT)
+        prefix_states.append(_location_for_close(as_float(item.get("price_close")), profile))
+
+    current_state = prefix_states[-1]
+    age = 0
+    if current_state != "UNAVAILABLE":
+        for state in reversed(prefix_states):
+            if state != current_state:
+                break
+            age += 1
+    episode = {
+        "state": current_state,
+        "bar_count": age or None,
+        "label": f"Bar #{age}" if age else "Unavailable",
+        "basis": "CONTIGUOUS_PREFIX_LOCATION_STATE",
+    }
+
+    wick = {"status": "UNAVAILABLE", "tags": []}
+    if len(valid) >= 2:
+        prior_profile = build_tpo_profile(valid[:-1], TPO_ROW_SIZE, VALUE_AREA_PCT)
+        if prior_profile.get("available"):
+            latest = valid[-1]
+            previous_close = as_float(valid[-2].get("price_close"))
+            close = as_float(latest.get("price_close"))
+            high = as_float(latest.get("price_high"))
+            low = as_float(latest.get("price_low"))
+            vah, val = float(prior_profile["vah"]), float(prior_profile["val"])
+            tags = []
+            if previous_close is not None and low is not None and close is not None and previous_close > vah and low <= vah and close > vah:
+                tags.append("VAH_RETEST_HELD")
+            if previous_close is not None and high is not None and close is not None and previous_close < val and high >= val and close < val:
+                tags.append("VAL_RETEST_HELD")
+            if ((high is not None and close is not None and high > vah and close <= vah)
+                    or (low is not None and close is not None and low < val and close >= val)):
+                tags.append("FAILED_BREAKOUT_WICK")
+            wick = {
+                "status": "AVAILABLE",
+                "reference": "PREVIOUS_COMPLETED_PREFIX",
+                "vah": vah,
+                "val": val,
+                "high_pierced_vah": high is not None and high > vah,
+                "low_pierced_val": low is not None and low < val,
+                "tags": tags,
+            }
+    return {"location_episode": episode, "intrabar_boundary_wick_interaction": wick}
+
+
 def summarize_session(rows: list[dict]) -> dict:
     if not rows:
         return {"available": False, "reason": "NO_COMPLETED_CANDLES"}
@@ -312,9 +384,12 @@ def summarize_session(rows: list[dict]) -> dict:
         else:
             location = "WITHIN_DEVELOPING_VALUE"
 
+    observational_metadata = location_episode_and_wick_metadata(valid)
+
     return {
         "available": True,
         "completed_bars": len(valid),
+        **observational_metadata,
         "first_candle_open": first["candle_time"],
         "last_candle_open": last["candle_time"],
         "last_candle_close_time": last["candle_time"] + timedelta(minutes=30),

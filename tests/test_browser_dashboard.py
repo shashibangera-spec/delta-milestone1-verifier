@@ -1650,7 +1650,11 @@ def test_phase1_mentor_first_hierarchy_and_btc_scope_are_explicit():
     assert "BTCUSD · completed 30m auction observations" in HTML
     assert 'id="aie-hypotheses"' in HTML
     assert "ALTERNATIVE HYPOTHESES / COUNTER-EVIDENCE" in HTML
-    assert "No alternative hypotheses supplied in this report." in HTML
+    assert "None recorded" in HTML
+    assert "None recorded" in HTML
+    assert "Array.isArray(hypotheses)" in HTML
+    assert "location_episode" in HTML
+    assert "intrabar_boundary_wick_interaction" in HTML
 
 
 def test_phase1_market_sections_follow_auction_map_then_evidence_context_order():
