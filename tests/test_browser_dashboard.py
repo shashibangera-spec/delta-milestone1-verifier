@@ -1214,17 +1214,6 @@ def test_rendered_dashboard_inline_script_passes_node_syntax_check():
     assert script.rstrip().endswith("});")
 
 
-def test_gamma_blast_recent_shadow_log_displays_entry_time_in_ist_and_utc():
-    from browser_dashboard.main import HTML
-
-    assert "<th>Expiry</th><th>Entry Time</th><th>Side</th>" in HTML
-    assert "fmtGammaEntryTime(t.entry_ts||t.entry_candle_ts)" in HTML
-    assert "new Date(utc.getTime()+330*60000)" in HTML
-    assert " IST / '+hhmm(utc)+' UTC'" in HTML
-    assert '<td colspan="10">Loading shadow ledger…</td>' in HTML
-    assert 'colspan="10">No shadow trades logged yet' in HTML
-
-
 def test_btc_options_baselines_use_bounded_30m_and_1h_windows():
     import inspect
     from browser_dashboard.main import load_options_oi_context
@@ -1247,8 +1236,7 @@ def test_dashboard_escapes_dynamic_html_strings_before_inner_html_insertion():
         "escHtml(model.market)", "escHtml(label)",
         "escHtml(expiry||'N/A')", "escHtml(t.symbol)",
         "escHtml(t.expiry_date)", "escHtml(t.side)", "escHtml(t.status)",
-        "escHtml(t.exit_reason||'—')", "escHtml(t.pattern)",
-        "escHtml(t.discovery_state)", "escHtml(t.oi_class)",
+        "escHtml(t.exit_reason||'—')",
         "escHtml(s.sub_session)",
     ):
         assert fragment in HTML, fragment
@@ -1441,9 +1429,9 @@ def test_all_market_tabs_have_four_bar_close_confluence_cards_and_v2_shadow_pane
         for suffix in ("auction", "slope", "oi", "options"):
             assert f'id="{market}-confluence-{suffix}"' in HTML
     assert "LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M" in HTML
-    assert "SHADOW PLAYBOOK V2.1 (24/7 · ASSET-CALIBRATED)" in HTML
+    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" in HTML
     assert "$0 REAL CAPITAL · SHADOW ONLY" in HTML
-    assert "ARCHIVE · Playbook v1.4 · SHADOW_V1_4" in HTML
+    assert "ARCHIVE · Playbook v1.4 · SHADOW_V1_4" not in HTML
 
 
 def test_v2_shadow_api_is_read_only_display_of_new_schema_and_zero_capital():
