@@ -344,23 +344,20 @@ def test_btc_prior_structure_status_has_dedicated_nifty_style_pill_renderer():
     assert "liveNode.innerHTML=" not in HTML
 
 
-def test_dashboard_identifies_v14_shadow_mode_and_ledger():
+def test_v14_legacy_ledger_is_hidden_from_ui_but_historical_source_is_preserved():
     from browser_dashboard.main import HTML, load_overview
-    assert "Playbook v1.4" in HTML
-    assert "SHADOW_V1_4" in HTML
+    assert "Playbook v1.4" not in HTML
+    assert "SHADOW_V1_4" not in HTML
+    assert 'id="trades"' not in HTML
     assert "playbook_v14_shadow_trades" in __import__("inspect").getsource(load_overview)
 
 
-def test_playbook_v14_shadow_table_displays_entry_and_exit_times_in_ist_and_utc():
+def test_playbook_v14_legacy_table_is_not_rendered():
     from browser_dashboard.main import HTML
 
-    assert "<th>Session</th><th>Entry Time</th>" in HTML
-    assert "<th>OI class</th><th>Exit Time</th><th>Exit</th>" in HTML
-    assert "fmtGammaEntryTime(t.entry_time_utc)" in HTML
-    assert "fmtGammaEntryTime(t.exit_candle_close)" in HTML
-    assert " IST / '+hhmm(utc)+' UTC'" in HTML
-    assert '<td colspan="13">Loading…</td>' in HTML
-    assert 'colspan="13">No shadow trades logged yet' in HTML
+    assert 'id="trades"' not in HTML
+    assert "<th>OI class</th><th>Exit Time</th><th>Exit</th>" not in HTML
+    assert "ARCHIVE · Playbook v1.4" not in HTML
 
 
 def test_nifty_intraday_value_progression_uses_three_completed_bracket_windows():
@@ -1623,18 +1620,18 @@ def test_v2_shadow_playbook_header_and_three_kpi_cards_match_value_ladder_grid()
 
 
 
-def test_frozen_archive_drawer_is_closed_by_default_and_preserves_existing_ids_and_labels():
+def test_retired_gamma_and_v14_panels_are_removed_and_v20_is_active():
     from browser_dashboard.main import HTML
 
-    assert '<details class="archive-drawer section" id="frozen-archive-drawer">' in HTML
-    assert '<details class="archive-drawer section" id="frozen-archive-drawer" open' not in HTML
-    assert 'id="gamma-blast-shadow-card"' in HTML
-    assert 'id="gamma-blast-kpis"' in HTML
-    assert 'id="gamma-blast-active"' in HTML
-    assert 'id="gamma-blast-recent"' in HTML
-    assert 'id="trades"' in HTML
-    assert 'OPTIONS GAMMA BLAST · SHADOW v0.1' in HTML
-    assert 'ARCHIVE · Playbook v1.4 · SHADOW_V1_4' in HTML
+    assert 'id="frozen-archive-drawer"' not in HTML
+    for panel_id in ("gamma-blast-shadow-card", "gamma-blast-v02-shadow-card",
+                     "gamma-blast-kpis", "gamma-blast-v02-kpis", "trades"):
+        assert f'id="{panel_id}"' not in HTML
+    assert "OPTIONS GAMMA BLAST" not in HTML
+    assert "Playbook v1.4" not in HTML
+    assert 'id="shadow-v2-panel"' in HTML
+    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" in HTML
+    assert 'id="btc-confluence-panel"' in HTML
 
 
 def test_phase1_mentor_first_hierarchy_and_btc_scope_are_explicit():
@@ -1644,8 +1641,8 @@ def test_phase1_mentor_first_hierarchy_and_btc_scope_are_explicit():
     mentor = HTML.index('id="auction-intelligence-panel"')
     auction_map = HTML.index('id="btc-auction-map"')
     evidence = HTML.index('id="btc-evidence-context"')
-    archive = HTML.index('id="frozen-archive-drawer"')
-    assert btc_view < mentor < auction_map < evidence < archive
+    shadow_v2 = HTML.index('id="shadow-v2-panel"')
+    assert btc_view < mentor < auction_map < evidence < shadow_v2
     assert "AUCTION INTELLIGENCE · MENTOR" in HTML
     assert "BTCUSD · completed 30m auction observations" in HTML
     assert 'id="aie-hypotheses"' in HTML
@@ -1671,19 +1668,18 @@ def test_phase1_market_sections_follow_auction_map_then_evidence_context_order()
     assert "Price / AMT → Futures OI → Options" in HTML
 
 
-def test_phase1_research_archive_contains_shadow_and_legacy_panels_but_stays_collapsed():
+def test_shadow_v20_and_confluence_are_active_not_legacy_archive():
     from browser_dashboard.main import HTML
 
-    archive = HTML.index('<details class="archive-drawer section" id="frozen-archive-drawer">')
-    assert '<details class="archive-drawer section" id="frozen-archive-drawer" open' not in HTML
-    for panel_id in (
-        "shadow-v2-panel", "gamma-blast-v02-shadow-card", "gamma-blast-shadow-card",
-        "btc-confluence-panel", "shadow-ledger-summary", "trades",
-    ):
-        assert HTML.index(f'id="{panel_id}"') > archive
-    assert "RESEARCH ARCHIVE · PLAYBOOK V2.1 · GAMMA BLAST · LEGACY PANELS" in HTML
-    assert "OPTIONS GAMMA BLAST · SHADOW V0.2" in HTML
-    assert "SHADOW PLAYBOOK V2.1 (24/7 · ASSET-CALIBRATED)" in HTML
+    shadow_v2 = HTML.index('id="shadow-v2-panel"')
+    confluence = HTML.index('id="btc-confluence-panel"')
+    evidence = HTML.index('id="btc-evidence-context"')
+    assert evidence < shadow_v2 < confluence
+    assert 'id="frozen-archive-drawer"' not in HTML
+    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" in HTML
+    assert "RESEARCH ARCHIVE · PLAYBOOK V2.1 · GAMMA BLAST · LEGACY PANELS" not in HTML
+    assert "OPTIONS GAMMA BLAST" not in HTML
+    assert "Playbook v1.4" not in HTML
 
 
 def test_confluence_synthesis_uses_responsive_two_by_two_cards_and_status_pills_for_all_markets():
