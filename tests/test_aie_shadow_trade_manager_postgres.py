@@ -214,10 +214,15 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         self.assertTrue(again["idempotent_replay"])
         self.assertEqual(again["status"],"ACTIVE")
 
-    def test_I031_terminal_trigger_blocks_any_update_after_expiry(self):
-        trade=self.create_trade(state="EXPIRED",entry_mode="SYSTEM_SHADOW_ENTRY",expiry_reason="PENDING_ENTRY_4_ELIGIBLE_BARS",pending_bars=4)
+    def test_I031_frozen_plan_and_terminal_trigger_reject_updates(self):
+        frozen=self.create_trade(state="PENDING_ENTRY",entry_mode="SYSTEM_SHADOW_ENTRY")
+        with self.assertRaisesRegex(self.psycopg.Error,"FROZEN_PLAN_IMMUTABLE"):
+            with self.conn.transaction():
+                self.conn.execute("UPDATE auction_intelligence.shadow_trades SET target_price=111 WHERE trade_id=%s",(frozen,))
+        terminal=self.create_trade(state="EXPIRED",entry_mode="SYSTEM_SHADOW_ENTRY",expiry_reason="PENDING_ENTRY_4_ELIGIBLE_BARS",pending_bars=4)
         with self.assertRaisesRegex(self.psycopg.Error,"TERMINAL_STATE_IMMUTABLE"):
-            self.conn.execute("UPDATE auction_intelligence.shadow_trades SET updated_at=now() WHERE trade_id=%s",(trade,))
+            with self.conn.transaction():
+                self.conn.execute("UPDATE auction_intelligence.shadow_trades SET updated_at=now() WHERE trade_id=%s",(terminal,))
 
     def test_I032_event_foreign_key_requires_trade(self):
         with self.assertRaises(self.psycopg.Error):
