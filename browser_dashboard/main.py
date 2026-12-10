@@ -3246,7 +3246,7 @@ async function refreshGammaBlastV02(){
 }
 async function refresh(){
  const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);refreshAuctionIntelligence();refreshOptionsOi();refreshGammaBlast();refreshGammaBlastV02();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
+ const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);refreshAuctionIntelligence();refreshOptionsOi();refreshShadowV2();const l=d.live||{},sh=d.shadow||{};
  renderValueLadder('btc',d.value_ladder);
  setText('asof','UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19));
  const px=l.price||{};setText('price',fmt(px.close_value));
@@ -3285,7 +3285,6 @@ async function refresh(){
  ).join('')||'<tr><td colspan="10">No completed candles available for today</td></tr>';
  const trades=sh.trades||[];const open=trades.filter(t=>t.status==='OPEN').length;const total=trades.filter(t=>t.realized_r!==null).reduce((a,t)=>a+Number(t.realized_r),0);
  const totals=sh.totals||{};setText('shadow-r',Number(totals.realized_r||0).toFixed(2)+'R');const shadowStateNode=document.getElementById('shadow-state');if(shadowStateNode)setText('shadow-state',(shadowStateNode.textContent||'')+' · '+(totals.open_trades||0)+' open · '+(totals.total_trades||0)+' total trades');
- document.getElementById('trades').innerHTML=trades.length?trades.map(t=>'<tr><td>'+escHtml(t.session_date)+'</td><td>'+fmtGammaEntryTime(t.entry_time_utc)+'</td><td>'+escHtml(t.pattern)+'</td><td>'+escHtml(t.side)+'</td><td>'+escHtml(t.status)+'</td><td>'+fmt(t.entry_price)+'</td><td>'+fmt(t.stop_price)+'</td><td>'+fmt(t.target_price)+'</td><td>'+escHtml(t.discovery_state)+'</td><td>'+escHtml(t.oi_class)+'</td><td>'+fmtGammaEntryTime(t.exit_candle_close)+'</td><td>'+escHtml(t.exit_reason||'—')+'</td><td>'+ (t.realized_r===null?'—':Number(t.realized_r).toFixed(2)+'R')+'</td></tr>').join(''):'<tr><td colspan="13">No shadow trades logged yet</td></tr>';
 }
 document.getElementById('tab-btc').addEventListener('click',()=>selectMarket('btc'));document.getElementById('tab-nifty').addEventListener('click',()=>selectMarket('nifty'));document.getElementById('tab-xaut').addEventListener('click',()=>selectMarket('xaut'));
 const REFRESH_INTERVAL_MS=60000;
