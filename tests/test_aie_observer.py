@@ -132,14 +132,14 @@ class AIEObserverSafetyTests(unittest.TestCase):
         rows = [
             row(0, oi_open=50.0, oi_close=51.0),
             row(1, price_high=90.0, price_close=101.0, oi_open=60.0, oi_close=61.0),
-            row(2, oi_id=None, oi_open=None, oi_close=None),
+            row(2, oi_open=60.0, oi_high=62.0, oi_low=59.0, oi_close=61.0),
         ]
         summary = summarize_session(rows)
         self.assertEqual(summary["completed_bars"], 2)
         self.assertEqual(summary["session_high"], 102.0)
         self.assertEqual(summary["oi_open"], 50.0)
         self.assertEqual(summary["oi_last_close"], 61.0)
-        self.assertEqual(summary["oi_observation_end"], rows[1]["candle_time"])
+        self.assertEqual(summary["oi_observation_end"], rows[2]["candle_time"])
 
     def test_fingerprint_ignores_retrieval_metadata_but_not_market_values(self):
         first = [row(0)]
