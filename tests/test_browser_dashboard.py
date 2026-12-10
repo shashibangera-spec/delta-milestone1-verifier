@@ -1616,6 +1616,48 @@ def test_phase1_mentor_first_hierarchy_and_btc_scope_are_explicit():
     assert "intrabar_boundary_wick_interaction" in HTML
 
 
+def test_mentor_candle_processing_timing_matches_30m_close_and_external_cron_slots():
+    import json
+    import subprocess
+    from browser_dashboard.main import HTML
+
+    assert 'id="aie-processing-status"' in HTML
+    assert "LATEST COMPLETED BAR · EXPECTED" in HTML
+    assert "SCHEDULED WORKFLOW · TARGET" in HTML
+    assert "AWAITING SCHEDULED EVALUATION" in HTML
+    start = HTML.index("function buildAieBarTiming(report,nowValue){")
+    opening = HTML.index("{", start)
+    depth = 0
+    closing = None
+    for index in range(opening, len(HTML)):
+        if HTML[index] == "{":
+            depth += 1
+        elif HTML[index] == "}":
+            depth -= 1
+            if depth == 0:
+                closing = index + 1
+                break
+    assert closing is not None
+    helper = HTML[start:closing]
+    harness = r"""
+const vm = require('node:vm');
+const build = vm.runInNewContext('('+__HELPER__+')', {});
+const report = {candle_close:'2026-12-10T19:30:00Z'};
+const before = build(report, new Date('2026-12-10T19:50:00Z'));
+const due = build(report, new Date('2026-12-10T20:10:00Z'));
+const late = build(report, new Date('2026-12-10T20:20:00Z'));
+process.stdout.write(JSON.stringify({before,due,late}));
+""".replace("__HELPER__", json.dumps(helper))
+    result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr or result.stdout
+    payload = json.loads(result.stdout)
+    assert payload["before"]["status"] == "NEXT BAR FORMING"
+    assert payload["due"]["expectedCloseMs"] == 1796932800000
+    assert payload["due"]["workflowAtMs"] == 1796933760000
+    assert payload["due"]["status"] == "AWAITING SCHEDULED EVALUATION"
+    assert payload["late"]["status"] == "AWAITING REPORT"
+
+
 def test_phase1_market_sections_follow_auction_map_then_evidence_context_order():
     from browser_dashboard.main import HTML
 
