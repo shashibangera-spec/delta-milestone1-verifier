@@ -124,7 +124,10 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
 
     def test_I014_pending_expiry_allows_null_entry_fields(self):
         trade=self.create_trade(state="EXPIRED",entry_mode="SYSTEM_SHADOW_ENTRY",expiry_reason="PENDING_ENTRY_4_ELIGIBLE_BARS",pending_bars=4)
-        self.assertIsNone(self.conn.execute("SELECT entry_price FROM auction_intelligence.shadow_trades WHERE trade_id=%s",(trade,)).fetchone()["entry_price"])
+        row=self.conn.execute("SELECT entry_price,entry_at,risk_distance FROM auction_intelligence.shadow_trades WHERE trade_id=%s",(trade,)).fetchone()
+        self.assertIsNone(row["entry_price"])
+        self.assertIsNone(row["entry_at"])
+        self.assertIsNone(row["risk_distance"])
 
     def test_I015_active_expiry_requires_entry_fields(self):
         trade=self.create_trade(state="EXPIRED",entry_mode="SYSTEM_SHADOW_ENTRY",entry_price=100,entry_at=datetime.now(timezone.utc),expiry_reason="ACTIVE_24_BAR_LIMIT",active_bars=24)
