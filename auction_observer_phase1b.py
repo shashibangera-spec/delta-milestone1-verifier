@@ -375,6 +375,7 @@ def build_conditional_scenarios(session: dict, previous: dict, options_walls: di
     profile=session.get("developing_profile") or {}; wick=session.get("intrabar_boundary_wick_interaction") or {}
     episode=session.get("location_episode") or {}; close=as_float(session.get("last_close"))
     vah=as_float(profile.get("vah")); val=as_float(profile.get("val")); poc=as_float((profile.get("poc") or {}).get("low"))
+    wick_vah=as_float(wick.get("vah")); wick_val=as_float(wick.get("val"))
     high=as_float(wick.get("latest_high")); low=as_float(wick.get("latest_low"))
     oi_open=session.get("oi_observation_end"); oi_time=oi_open+timedelta(minutes=30) if isinstance(oi_open,datetime) else None
     seq=data_quality.get("auction_sequence") or {}
@@ -388,10 +389,10 @@ def build_conditional_scenarios(session: dict, previous: dict, options_walls: di
        "detail":f"Matched OI change from auction open {session.get('oi_change_pct_from_open')}%; descriptive context only"},
       {"layer":"Options OI Walls","timestamp":options_walls.get("snapshot_ts"),"status":options_walls.get("status","UNAVAILABLE"),
        "detail":f"Front expiry {options_walls.get('expiry_date')}; call wall {options_walls.get('call_wall')}; put wall {options_walls.get('put_wall')}; unsigned concentration reference only"}]
-    hi_fail=high is not None and vah is not None and close is not None and high>vah and close<=vah
-    lo_fail=low is not None and val is not None and close is not None and low<val and close>=val
+    hi_fail=high is not None and wick_vah is not None and close is not None and high>wick_vah and close<=wick_vah
+    lo_fail=low is not None and wick_val is not None and close is not None and low<wick_val and close>=wick_val
     direction="SHORT" if hi_fail and not lo_fail else "LONG" if lo_fail and not hi_fail else None
-    boundary=vah if direction=="SHORT" else val if direction=="LONG" else None
+    boundary=wick_vah if direction=="SHORT" else wick_val if direction=="LONG" else None
     stop=high if direction=="SHORT" else low if direction=="LONG" else None
     edge=bool(not blocked and "FAILED_BREAKOUT_WICK" in set(wick.get("tags") or []) and direction and boundary is not None and stop is not None)
     state=episode.get("state"); age=episode.get("bar_count")

@@ -301,13 +301,13 @@ class AIEObserverSafetyTests(unittest.TestCase):
         session={"available":True,"last_close":99.0,"last_candle_close_time":START+timedelta(hours=1),
           "price_location":"WITHIN_DEVELOPING_VALUE","developing_profile":{"available":True,"vah":100.0,"val":90.0,"poc":{"low":95.0}},
           "location_episode":{"state":"WITHIN_DEVELOPING_VALUE","bar_count":1},
-          "intrabar_boundary_wick_interaction":{"tags":["FAILED_BREAKOUT_WICK"],"latest_high":102.0,"latest_low":94.0},
+          "intrabar_boundary_wick_interaction":{"tags":["FAILED_BREAKOUT_WICK"],"vah":101.0,"val":90.0,"latest_high":102.0,"latest_low":94.0},
           "oi_last_close":51.0}
         cards=build_conditional_scenarios(session,{},{"status":"UNAVAILABLE"},
           {"auction_sequence":{"sequence_complete":True},"price_ohlc_quality":"PASS"},"CURRENT")
         self.assertEqual(cards[0]["status"],"CONDITIONAL")
         self.assertEqual(cards[0]["direction"],"SHORT")
-        self.assertIn("100.0",cards[0]["entry_reference"])
+        self.assertIn("101.0",cards[0]["entry_reference"])
         self.assertIn("102.0",cards[0]["hard_stop_invalidation"])
         self.assertIn("95.0",cards[0]["target"])
         self.assertEqual(cards[2]["status"],"NOT_PRIMARY")
