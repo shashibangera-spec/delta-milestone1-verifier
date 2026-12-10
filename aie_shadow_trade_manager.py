@@ -65,10 +65,10 @@ def stable_hash(value: Any) -> str:
 def next_eligible_bar_open(approved_at: datetime) -> datetime:
     """First UTC 30m grid open >= approval; exact-boundary approval is eligible now."""
     stamp = aware_utc(approved_at, "approved_at")
-    epoch = int(stamp.timestamp())
-    interval = int(BAR.total_seconds())
-    rounded = ((epoch + interval - 1) // interval) * interval
-    return datetime.fromtimestamp(rounded, timezone.utc)
+    epoch_us = int(stamp.timestamp() * 1_000_000)
+    interval_us = int(BAR.total_seconds() * 1_000_000)
+    rounded_us = ((epoch_us + interval_us - 1) // interval_us) * interval_us
+    return datetime.fromtimestamp(rounded_us / 1_000_000, timezone.utc)
 
 
 def derive_episode_identity(
@@ -306,6 +306,10 @@ def close_trade_human(trade: Mapping[str, Any], *, exit_price: Any, exit_at: dat
     if trade.get("state") not in {"ACTIVE", "PAUSED_DATA_GAP"}:
         raise TradeValidationError("ONLY_ENTERED_TRADE_CAN_BE_CLOSED")
     closure = validate_human_close(exit_price=exit_price, exit_at=exit_at, now=now)
+    if trade.get("entry_at") is not None and aware_utc(exit_at, "exit_at") < aware_utc(
+        trade["entry_at"], "entry_at"
+    ):
+        raise TradeValidationError("HUMAN_EXIT_CANNOT_PRECEDE_ENTRY")
     return {**dict(trade), **closure, "state": "CLOSED_HUMAN",
             "close_reason": str(reason).strip() or "HUMAN_CLOSE"}
 
