@@ -233,6 +233,7 @@ def run_from_environment(*, as_of: datetime | None = None) -> dict:
             if not must_be_readonly and mode not in {"off", "false", "0"}:
                 raise RuntimeError("AIE_WRITER_CONNECTION_MUST_BE_READ_WRITE")
             if must_be_readonly:
+                conn.commit()
                 conn.autocommit = True
             return conn
         except Exception:
