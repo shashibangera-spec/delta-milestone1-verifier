@@ -176,3 +176,121 @@ def run_trade_cycle(writer: Any, trade_ids: Iterable[UUID],
                     break
     return {"trades_processed":processed,"events_written":events_written,
             "data_gaps":gaps,"as_of":now.isoformat(),"shadow_only":True,"real_capital_usd":0}
+
+
+def _validated_database_url(env_name: str, *, expected_host: str, expected_database: str,
+                            expected_role: str | None = None) -> str:
+    import os
+    from urllib.parse import urlparse
+    url = os.environ.get(env_name, "").strip()
+    parsed = urlparse(url)
+    accepted_hosts = {expected_host, expected_host.replace("-pooler.c-", ".c-")}
+    if parsed.scheme not in {"postgres", "postgresql"} or parsed.hostname not in accepted_hosts:
+        raise RuntimeError(f"{env_name}_HOST_OR_SCHEME_MISMATCH")
+    if parsed.path.lstrip("/") != expected_database:
+        raise RuntimeError(f"{env_name}_DATABASE_MISMATCH")
+    if expected_role and parsed.username != expected_role:
+        raise RuntimeError(f"{env_name}_ROLE_MISMATCH")
+    return url
+
+
+def run_from_environment(*, as_of: datetime | None = None) -> dict:
+    """CLI runtime: read-only source, narrowly scoped AIE writer, BTCUSD only."""
+    import os
+    import socket
+    import psycopg
+    from psycopg.rows import dict_row
+
+    source_host = "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech"
+    aie_host = "ep-quiet-fire-aonmrr31.c-2.ap-southeast-1.aws.neon.tech"
+    source_url = _validated_database_url(
+        "V17_SOURCE_READONLY_DATABASE_URL", expected_host=source_host,
+        expected_database="amt_research")
+    writer_url = _validated_database_url(
+        "AIE_SHADOW_TRADE_DATABASE_URL", expected_host=aie_host,
+        expected_database="amt_research", expected_role="aie_shadow_trade_login")
+
+    def connect(url: str, expected_role: str | None, must_be_readonly: bool):
+        parsed = __import__("urllib.parse", fromlist=["urlparse"]).urlparse(url)
+        addresses = socket.getaddrinfo(parsed.hostname, parsed.port or 5432,
+                                       socket.AF_INET, socket.SOCK_STREAM)
+        if not addresses:
+            raise RuntimeError("NEON_ENDPOINT_DID_NOT_RESOLVE_IPV4")
+        conn = psycopg.connect(url, hostaddr=addresses[0][4][0],
+                               sslmode="require", row_factory=dict_row,
+                               connect_timeout=20)
+        try:
+            identity = conn.execute(
+                "SELECT current_database() AS db,current_user AS usr,session_user AS su"
+            ).fetchone()
+            mode = str(conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"]).lower()
+            if identity["db"] != "amt_research" or identity["usr"] != identity["su"]:
+                raise RuntimeError("DATABASE_OR_SESSION_ROLE_IDENTITY_MISMATCH")
+            if expected_role and identity["usr"] != expected_role:
+                raise RuntimeError("DATABASE_ROLE_IDENTITY_MISMATCH")
+            if must_be_readonly and mode not in {"on", "true", "1"}:
+                raise RuntimeError("SOURCE_CONNECTION_MUST_BE_READ_ONLY")
+            if not must_be_readonly and mode not in {"off", "false", "0"}:
+                raise RuntimeError("AIE_WRITER_CONNECTION_MUST_BE_READ_WRITE")
+            if must_be_readonly:
+                conn.commit()
+                conn.autocommit = True
+            return conn
+        except Exception:
+            conn.close()
+            raise
+
+    writer = connect(writer_url, "aie_shadow_trade_login", False)
+    try:
+        # Fail closed if the dedicated role has lost any required grants.
+        grants = writer.execute("""SELECT
+          has_schema_privilege(current_user,'auction_intelligence','USAGE') AS schema_usage,
+          has_table_privilege(current_user,'auction_intelligence.shadow_trades','SELECT') AS trades_select,
+          has_table_privilege(current_user,'auction_intelligence.shadow_trades','UPDATE') AS trades_update,
+          has_table_privilege(current_user,'auction_intelligence.shadow_trade_events','INSERT') AS events_insert,
+          has_table_privilege(current_user,'auction_intelligence.shadow_trade_requests','INSERT') AS requests_insert,
+          has_table_privilege(current_user,'auction_intelligence.shadow_trade_requests','UPDATE') AS requests_update,
+          has_sequence_privilege(current_user,'auction_intelligence.shadow_trade_events_event_id_seq','USAGE') AS events_sequence
+        """).fetchone()
+        if not all(grants.values()):
+            raise RuntimeError("AIE_SHADOW_TRADE_WRITER_GRANTS_INCOMPLETE")
+
+        trade_ids = list_due_trade_ids(writer)
+        writer.commit()
+        def loader(trade: Mapping[str, Any], cutoff: datetime) -> list[dict]:
+            source = connect(source_url, None, True)
+            try:
+                with source.transaction():
+                    rows = load_finalized_source_candles(source, trade, cutoff)
+                return rows
+            finally:
+                source.close()
+
+        result = run_trade_cycle(writer, trade_ids, loader, as_of=as_of)
+        result.update({"writer_role": "aie_shadow_trade_login",
+                       "source_symbol": "BTCUSD", "source_resolution": "30m",
+                       "source_series_type": "PRICE", "shadow_only": True,
+                       "real_capital_usd": 0})
+        return result
+    finally:
+        writer.close()
+
+
+def main() -> int:
+    import argparse
+    import json
+    import os
+    parser = argparse.ArgumentParser(description="Run one BTCUSD AIE shadow-trade lifecycle cycle.")
+    parser.add_argument("--as-of", help="Optional timezone-aware ISO-8601 cutoff; defaults to current UTC.")
+    args = parser.parse_args()
+    if not os.environ.get("AIE_SHADOW_TRADE_DATABASE_URL", "").strip():
+        print("AIE_SHADOW_TRADE_DATABASE_URL is not configured; skipping shadow-trade worker.")
+        return 0
+    cutoff = datetime.fromisoformat(args.as_of.replace("Z", "+00:00")) if args.as_of else None
+    result = run_from_environment(as_of=cutoff)
+    print(json.dumps(result, default=str, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

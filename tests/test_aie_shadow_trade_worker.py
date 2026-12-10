@@ -1,4 +1,6 @@
+import os
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta, timezone
 
 from aie_shadow_trade_worker import FINALIZED_BTC_CANDLES_SQL, _start_at, load_finalized_source_candles
@@ -48,6 +50,21 @@ class AIEShadowTradeWorkerTests(unittest.TestCase):
         reader=FakeReader([])
         self.assertEqual(load_finalized_source_candles(reader,{},BASE),[])
         self.assertEqual(reader.calls,[])
+
+
+    def test_worker08_cli_skips_cleanly_without_writer_secret(self):
+        from aie_shadow_trade_worker import main
+        with patch.dict(os.environ,{"AIE_SHADOW_TRADE_DATABASE_URL":""},clear=False), patch("sys.argv",["aie_shadow_trade_worker.py"]):
+            self.assertEqual(main(),0)
+
+    def test_worker09_database_url_rejects_wrong_branch_host_and_role(self):
+        from aie_shadow_trade_worker import _validated_database_url
+        with patch.dict(os.environ,{"TEST_AIE_URL":"postgresql://wrong:pw@wrong-host/amt_research"},clear=False):
+            with self.assertRaisesRegex(RuntimeError,"HOST_OR_SCHEME_MISMATCH"):
+                _validated_database_url("TEST_AIE_URL",expected_host="ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech",expected_database="amt_research",expected_role="aie_shadow_trade_login")
+        with patch.dict(os.environ,{"TEST_AIE_URL":"postgresql://wrong:pw@ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech/amt_research"},clear=False):
+            with self.assertRaisesRegex(RuntimeError,"ROLE_MISMATCH"):
+                _validated_database_url("TEST_AIE_URL",expected_host="ep-quiet-fire-aonmrr31-pooler.c-2.ap-southeast-1.aws.neon.tech",expected_database="amt_research",expected_role="aie_shadow_trade_login")
 
 
 if __name__=="__main__":

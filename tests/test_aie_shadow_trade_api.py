@@ -34,6 +34,7 @@ class AIEShadowTradeAPIRouteContractTests(unittest.TestCase):
         found={(r.path,tuple(sorted(r.methods or []))) for r in self.router.routes}
         expected={
           ("/api/auction-intelligence/shadow-trades",("GET",)),
+          ("/api/auction-intelligence/shadow-trades/pending-reviews",("GET",)),
           ("/api/auction-intelligence/shadow-trades/{trade_id}",("GET",)),
           ("/api/auction-intelligence/shadow-trades/{trade_id}/events",("GET",))}
         self.assertTrue(expected.issubset(found))
@@ -45,7 +46,7 @@ class AIEShadowTradeAPIRouteContractTests(unittest.TestCase):
 
     def test_api04_get_routes_have_auth_dependency(self):
         routes=[r for r in self.router.routes if "GET" in (r.methods or set())]
-        self.assertEqual(len(routes),3)
+        self.assertEqual(len(routes),4)
         self.assertTrue(all(r.dependant.dependencies for r in routes))
 
     def test_api05_router_registration_does_not_open_connections(self):
@@ -55,6 +56,15 @@ class AIEShadowTradeAPIRouteContractTests(unittest.TestCase):
     def test_api06_router_registration_does_not_invoke_csrf(self):
         # CSRF is invoked per mutation request, not at import/registration time.
         self.assertIsNotNone(self.csrf)
+
+
+    def test_api07_admission_requires_idempotency_key_and_uses_persistent_request_cache(self):
+        import inspect
+        from aie_shadow_trade_api import build_shadow_trade_router
+        source=inspect.getsource(build_shadow_trade_router)
+        self.assertIn('endpoint="/admit"',source)
+        self.assertIn('request.headers.get("Idempotency-Key", "")',source)
+        self.assertIn('execute_persistent_idempotency(',source)
 
 
 if __name__=="__main__":
