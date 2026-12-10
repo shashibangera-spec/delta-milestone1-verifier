@@ -1,3 +1,10 @@
+## AIE Phase 2 PR 5 — Human-in-the-Loop review and scenario grading (2026-12-10)
+- Added dashboard `Approve / Track in Shadow` and `Reject` controls with authenticated POST, signed CSRF validation, idempotency-key replay protection, and one immutable decision per scenario card.
+- Persisted the three scenario cards idempotently on the dedicated AIE ledger branch; no changes to existing immutable report payloads.
+- Added separate Phase 1D `SYSTEM_SCENARIO` and `HUMAN_APPROVED_SCENARIO` outcome cohorts at 2/8/24 completed 30m bars; reviews after the first forward bar close are excluded.
+- Added a manual-only AIE branch migration with narrow reviewer/evaluator/dashboard grants. SQL is presented for explicit approval; no migration or credential provisioning was executed.
+- Outcome measurements are descriptive forward-path metrics only. No probabilities, live orders, or capital use. Source/production Neon branches and Supabase untouched; Draft PR #110 remains open/unmerged.
+
 # Changelog
 
 ## PR #1 verification correction

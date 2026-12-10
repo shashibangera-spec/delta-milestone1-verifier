@@ -106,3 +106,20 @@ The isolated `outcome_evaluator.py` module evaluates BTCUSD report outcomes over
 ## AIE Phase 1D — scheduled outcome evaluation and ledger persistence
 
 The Phase 1D workflow runs after the Auction Intelligence observer. It reads finalized BTCUSD PRICE 30-minute candles from the source branch and eligible AIE reports from the dedicated ledger branch, evaluates the 2/8/24-bar horizons against the original report close and frozen value-area levels, and persists deterministic outcome records to the AIE ledger branch. Reads use transaction-read-only connections; writes are limited to the AIE outcome ledger and preserve resolved-row immutability. Pending horizons remain pending until sufficient future finalized bars are available. This workflow does not write source candles, Playbook shadow ledgers, or Supabase.
+
+
+## AIE Phase 2 PR 5 — human review and scenario grading (manual migration)
+
+The Mentor dashboard presents authenticated `Approve / Track in Shadow` and `Reject`
+controls for active conditional/default scenario cards. Reviews are append-only, per-card
+one-decision records protected by CSRF and request idempotency. Approval means tracking
+the scenario in shadow research only; it never places or authorizes an order.
+
+Phase 1D separately grades system-generated and on-time human-approved scenario cohorts at
+2, 8, and 24 completed 30-minute bars. Reviews after the first forward bar close are excluded
+from the human-approved cohort to avoid hindsight. Measurements are descriptive only:
+forward return, excursions, and reference target/invalidation touch; no probability claims.
+
+The AIE-only schema and narrow role grants are in the manual SQL file
+`migrations/20261210_aie_human_review_scenarios.sql`. This migration and the Render
+human-review connection secret are not applied/configured until separately approved.
