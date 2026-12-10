@@ -273,7 +273,7 @@ def process_finalized_candle(trade: Mapping[str, Any], candle: Mapping[str, Any]
         if bar["candle_time"] != expected:
             result["state"] = "PAUSED_DATA_GAP"
             events.append({"event_type": "DATA_GAP_DETECTED", "candle_time": bar["candle_time"].isoformat()})
-            return {"trade": result, "events": events}
+            return {"trade": result, "events": events, "data_gap": True}
         result["active_bars_elapsed"] = int(trade.get("active_bars_elapsed", 0)) + 1
     else:
         raise TradeValidationError("UNKNOWN_TRADE_STATE")
