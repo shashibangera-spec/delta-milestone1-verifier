@@ -16,10 +16,12 @@ from decimal import Decimal
 from urllib.parse import urlparse
 
 import psycopg
+import certifi
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.responses import HTMLResponse, JSONResponse
 from psycopg.rows import dict_row
+from aie_shadow_trade_api import AIEShadowTradeConnectionError, build_shadow_trade_router
 
 from amt_engine.playbook_v13 import classify_discovery
 from amt_engine.playbook_v20 import slope_context as playbook_slope_context, display_slope_label
@@ -154,7 +156,7 @@ def _connect_aie_human_review_writer():
         raise RuntimeError("AIE Neon endpoint did not resolve to an IPv4 address")
     ipv4_addr=ipv4_results[0][4][0]
     conn=psycopg.connect(
-        url,hostaddr=ipv4_addr,sslmode="require",row_factory=dict_row
+        url,hostaddr=ipv4_addr,sslmode="verify-full",sslrootcert=certifi.where(),row_factory=dict_row
     )
     try:
         identity=conn.execute("SELECT current_database() db,current_user usr,session_user su").fetchone()
@@ -171,17 +173,37 @@ def _connect_aie_human_review_writer():
 
 def _connect_aie_shadow_trade_writer():
     """Open only the dedicated AIE shadow-trade writer; never source/production."""
-    url=os.environ.get("AIE_SHADOW_TRADE_DATABASE_URL","")
-    parsed=urlparse(url)
-    accepted={EXPECTED_AIE_HOST,EXPECTED_AIE_HOST.replace("-pooler.c-",".c-")}
-    if parsed.scheme not in ("postgres","postgresql") or parsed.hostname not in accepted:
-        raise RuntimeError("AIE_SHADOW_TRADE_DATABASE_URL must use the dedicated AIE ledger branch host")
-    if parsed.path.lstrip("/")!="amt_research" or parsed.username!="aie_shadow_trade_login":
-        raise RuntimeError("AIE_SHADOW_TRADE_DATABASE_URL database or role mismatch")
-    results=socket.getaddrinfo(parsed.hostname,parsed.port or 5432,socket.AF_INET,socket.SOCK_STREAM)
-    if not results:
-        raise RuntimeError("AIE Neon endpoint did not resolve to IPv4")
-    conn=psycopg.connect(url,hostaddr=results[0][4][0],sslmode="require",row_factory=dict_row)
+    try:
+        url=os.environ.get("AIE_SHADOW_TRADE_DATABASE_URL","")
+        parsed=urlparse(url)
+        accepted={EXPECTED_AIE_HOST,EXPECTED_AIE_HOST.replace("-pooler.c-",".c-")}
+        if parsed.scheme not in ("postgres","postgresql") or parsed.hostname not in accepted:
+            raise RuntimeError("AIE shadow-trade URL must use the approved AIE branch host")
+        if parsed.path.lstrip("/")!="amt_research" or parsed.username!="aie_shadow_trade_login":
+            raise RuntimeError("AIE shadow-trade URL database or role mismatch")
+        hostname=parsed.hostname
+        port=parsed.port or 5432
+    except Exception as exc:
+        raise AIEShadowTradeConnectionError("URL_VALIDATION",exc) from None
+
+    try:
+        results=socket.getaddrinfo(hostname,port,socket.AF_INET,socket.SOCK_STREAM)
+        if not results:
+            raise RuntimeError("AIE Neon endpoint did not resolve to IPv4")
+        ipv4_addr=results[0][4][0]
+    except Exception as exc:
+        raise AIEShadowTradeConnectionError("DNS_IPV4",exc) from None
+
+    try:
+        # Explicitly use the maintained public CA bundle and verify the hostname.
+        # host remains the Neon DNS name in the URL; hostaddr only pins the IPv4 route.
+        conn=psycopg.connect(
+            url,hostaddr=ipv4_addr,sslmode="verify-full",
+            sslrootcert=certifi.where(),row_factory=dict_row,
+        )
+    except Exception as exc:
+        raise AIEShadowTradeConnectionError("TLS_OR_AUTH",exc) from None
+
     try:
         identity=conn.execute("SELECT current_database() db,current_user usr,session_user su").fetchone()
         readonly=conn.execute("SHOW transaction_read_only").fetchone()["transaction_read_only"]
@@ -190,12 +212,14 @@ def _connect_aie_shadow_trade_writer():
         if str(readonly).lower() not in ("off","false","0"):
             raise RuntimeError("AIE_SHADOW_TRADE_WRITER_READ_ONLY")
         return conn
-    except Exception:
-        conn.close()
-        raise
+    except Exception as exc:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise AIEShadowTradeConnectionError("IDENTITY_CHECK",exc) from None
 
 
-from aie_shadow_trade_api import build_shadow_trade_router
 app.include_router(build_shadow_trade_router(
     connect_writer=_connect_aie_shadow_trade_writer,
     connect_reader=lambda: _connect_aie_reader(),
@@ -313,7 +337,7 @@ def _connect_aie_reader():
         raise RuntimeError("AIE Neon endpoint did not resolve to an IPv4 address")
     ipv4_addr = ipv4_results[0][4][0]
     conn = psycopg.connect(
-        url, hostaddr=ipv4_addr, sslmode="require", row_factory=dict_row
+        url, hostaddr=ipv4_addr, sslmode="verify-full", sslrootcert=certifi.where(), row_factory=dict_row
     )
     try:
         with conn.cursor() as cur:
