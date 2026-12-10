@@ -133,23 +133,14 @@ Synthetic Greeks use Black-76 with an indicative zero-carry parity forward F = K
 
 ## Historical only — retired Neon-to-Supabase backup design (DO NOT EXECUTE)
 
-This section documents an abandoned design and is retained solely for historical context. The workflow is not active. Do not create/use `SUPABASE_DB_URL`, connect to Supabase, apply the referenced migration, or perform any Supabase operation. Supabase remains 100% untouched. The current backup is a Neon-only GitHub Actions artifact workflow with 30-day retention; it does not write to a database destination.
-
-
-Apply migrations/20261205_supabase_neon_backup.sql to the btc-live-db Supabase project. It creates a private neon_backup schema with records and backup_runs only; no public V1.0 table is modified. The daily 00:15 UTC workflow reads the last 48 hours from the collector and Playbook branches using branch-pinned amt_dashboard_ro URLs, then upserts full source-row JSON into the private schema using source branch/table and primary-key identity. It removes mirror rows older than 48 hours after a successful copy, keeping the backup bounded. Required GitHub secret: SUPABASE_DB_URL (direct Postgres connection to the postgres database of project kjbspazuvqrflysgihor).
-
-The manual NIFTY live-smoke workflow requires NIFTY_OPTIONS_DATABASE_URL,
-a source-branch amt_research_owner PostgreSQL URL, plus the existing
-V17_SOURCE_READONLY_DATABASE_URL. It must be dispatched during a weekday
-15:31 or 15:46 IST slot; weekend/off-session runs are intentionally not used
-to create a falsely fresh snapshot.
+This section is retained only as a record of a retired design. It is not an active workflow or migration instruction. Do not create/use `SUPABASE_DB_URL`, connect to Supabase, apply `migrations/20261205_supabase_neon_backup.sql`, or perform any Supabase operation. Supabase remains 100% untouched. The current backup is a Neon-only GitHub Actions artifact workflow with 30-day retention and no database destination.
 
 
 ## PR #120 — approved V2 source endpoint identity
 
 The V2 shadow logger source connection is pinned to source branch `br-lingering-grass-ao07mgrx` and database `amt_research`. Its only accepted source URL hostnames are the explicit direct endpoint `ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech` and pooler endpoint `ep-sparkling-queen-aoqgp0mw-pooler.c-2.ap-southeast-1.aws.neon.tech`. Both retain the existing `amt_dashboard_ro` connected-role/session-role checks and transaction read-only setting. The production writer remains pinned to `br-snowy-water-aog0ilqw`; the target profile read remains separately pinned to that branch and its read-only identity.
 
-Canonical branch placement: source branch contains `research.delta_candles` (PRICE/OI distinguished by `series_type`) and `options_oi.btc_chain_snapshots` / `options_oi.xaut_chain_snapshots`. The production branch contains `amt_engine_v17.session_profiles` and `amt_engine_v20.shadow_state` (plus the V2 event/trade ledgers). Do not assume the source candle relation is mirrored to production.
+Canonical branch placement: source branch contains `research.delta_candles` (PRICE/OI distinguished by `series_type`) and `options_oi.btc_chain_snapshots` / `options_oi.xaut_chain_snapshots`. The production branch contains `amt_engine.daily_profiles` for BTCUSD only and the Playbook V2 shadow state/trade/event ledgers (persisted strategy key `SHADOW_V2_0`). Do not assume the source candle relation is mirrored to production.
 
 No schema, migration, Supabase, or collector data changes are part of the endpoint allowlist fix.
 
