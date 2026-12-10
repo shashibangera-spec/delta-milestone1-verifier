@@ -170,3 +170,12 @@
 - Add a pull-request-only test workflow with a disposable PostgreSQL service. No Neon connections or writes, migrations, scheduled observer behavior, Supabase operations, or Playbook v2.1 integration are introduced.
 
 - Pin Phase 1D source reads to the approved source endpoint allowlist and require the dedicated ledger reader's expected host, database, and role; support both psycopg tuple and mapping row factories.
+
+
+## Phase 0 — current platform documentation reconciliation (2026-12-10)
+- Reconcile the current operating architecture as a ₹0/month target using GitHub Actions for bounded collection/AIE orchestration, Neon as the only active database platform, and Render for the read-only dashboard.
+- Document the distinct Neon source, production, and Auction Intelligence ledger branch responsibilities; explicitly preserve source-branch authority for raw BTCUSD/XAUTUSD candles and all `options_oi.*` tables.
+- Clarify that the dashboard is hosted on Render and collectors are orchestrated by GitHub Actions; legacy Railway references describe historical deployment states only.
+- Clarify that daily Neon branch dumps are GitHub Actions artifacts with 30-day retention, not a permanent archive.
+- Mark all Neon-to-Supabase backup/migration material as historical only. Supabase remains 100% untouched; Draft PR #110 remains open and unmerged.
+- Documentation-only change: no Python, collector, workflow, dashboard, Neon schema/data/permissions, Supabase, or deployment changes.
