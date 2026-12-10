@@ -2,8 +2,20 @@
 
 > **Current operating boundary:** $0 real capital; shadow-only/no order routing. Supabase is 100% untouched and must not be connected to, queried, migrated, or written. Draft PR #110 must remain open and unmerged. Legacy Supabase-backup descriptions below are historical documentation only, not authorization or an active workflow.
 
-Read-only observation and research services for BTC auction structure and the
-separately isolated NIFTY 50 SPOT auction/options context.
+Read-only observation and research services for BTC auction structure, XAUTUSD,
+and the separately isolated NIFTY 50 SPOT auction/options context.
+
+## Current platform topology (authoritative)
+
+- **₹0/month target:** GitHub Actions + Neon + Render free service; no paid LLM API and no additional always-on service. Free-tier availability/limits are provider-controlled, so this is a design target rather than a guarantee.
+- **GitHub Actions:** runs the bounded single-cycle source collector and the chained Auction Intelligence observer/Phase 1D evaluation. The existing Playbook shadow workflow remains separate. Offline CI tests do not dispatch production collection or apply migrations.
+- **Neon:** the only active database platform. Source branch `br-lingering-grass-ao07mgrx` owns raw BTCUSD/XAUTUSD 30m candles, research profiles, and all `options_oi.*`; production branch `br-snowy-water-aog0ilqw` owns BTCUSD-only V1.7 persisted profiles, BTCUSD/XAUTUSD Playbook shadow state/trades, and NIFTY 50 SPOT data; AIE branch `br-dark-forest-aol90jwa` owns AIE reports/outcomes/disagreements.
+- **Render:** hosts only the read-only FastAPI dashboard at https://market-amt-dashboard.onrender.com, auto-deployed from `main` using `browser_dashboard/Dockerfile`. Render does not run the collector.
+- **Backup:** daily Neon-only GitHub Actions artifacts, retained for 30 days. This is not permanent archival.
+- **Supabase:** 100% untouched. No connection, query, migration, backup, or write. Draft PR #110 remains open and unmerged.
+
+The source/production/AIE branch boundaries are authoritative; do not use the AIE branch as a market-data source. The dashboard and all readers must remain read-only. Price Action + AMT lead interpretation; Futures OI and options remain descriptive context, not standalone directional signals.
+
 
 ## Dashboard hosting
 
@@ -15,8 +27,7 @@ The NIFTY suite samples the nearest two NSE expiries and up to 21 ATM-centred
 strikes per expiry, storing CE/PE observations in
 `options_oi.nifty_chain_snapshots`. Summaries are descriptive only. See
 [DATABASE.md](DATABASE.md) for branch identity, migration, permissions,
-retention, and data boundaries. The Railway worker passes its existing `DATABASE_URL`; manual GitHub Actions
-dispatch uses the `NIFTY_OPTIONS_DATABASE_URL` secret. The collector does not
+retention, and data boundaries. The scheduled GitHub Actions collector invocation uses the approved Neon environment; the NIFTY collector uses its designated `NIFTY_OPTIONS_DATABASE_URL` secret where configured. The collector does not
 write BTC, AMT, or Playbook data. The migration is manual and is never run by CI.
 
 ## Playbook Options-Gamma v0.1 shadow research
@@ -29,10 +40,9 @@ The ledger migration is manual and is never run by CI. See DATABASE.md for
 branch identity, permissions, lifecycle accounting, and fee assumptions.
 
 
-## NIFTY Railway collection and canonical spot
+## NIFTY collection and canonical spot
 
-The 24/7 `continuous_collector.py` worker schedules the existing NSE options
-collector at 09:16, 09:46, 10:16, 10:46, 11:16, 11:46, 12:16, 12:46,
+The bounded GitHub Actions collector invocation runs the existing `continuous_collector.py` one-shot path and schedules the NSE options collector at 09:16, 09:46, 10:16, 10:46, 11:16, 11:46, 12:16, 12:46,
 13:16, 13:46, 14:16, 14:46, 15:16, 15:31, and 15:46 IST on weekdays. The
 GitHub Actions workflow remains available for manual `workflow_dispatch`;
 it no longer runs a competing cron. Existing market-hours validation and
