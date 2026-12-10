@@ -11,7 +11,7 @@ from aie_observer_safety import (
     validate_dsn_target, validate_rows, valid_ohlc,
 )
 from auction_observer_phase1b import (
-    _verify_actual_connection, build_tpo_profile, fingerprint_inputs, summarize_session,
+    _verify_actual_connection, build_tpo_profile, fingerprint_inputs, location_episode_and_wick_metadata, summarize_session,
 )
 
 UTC = timezone.utc
@@ -196,6 +196,65 @@ class AIEObserverSafetyTests(unittest.TestCase):
         self.assertEqual(summary["oi_open"], 50.0)
         self.assertEqual(summary["oi_last_close"], 61.0)
         self.assertEqual(summary["oi_observation_end"], rows[2]["candle_time"])
+
+    def test_episode_age_counts_contiguous_prefix_location_state_only(self):
+        from unittest.mock import patch
+        rows = [row(i) for i in range(3)]
+        profiles = [{"available": True, "vah": 150.0, "val": 100.0}] * 4
+        with patch("auction_observer_phase1b.build_tpo_profile", side_effect=profiles):
+            result = location_episode_and_wick_metadata(rows)
+        self.assertEqual(result["location_episode"]["state"], "WITHIN_DEVELOPING_VALUE")
+        self.assertEqual(result["location_episode"]["bar_count"], 3)
+        self.assertEqual(result["location_episode"]["label"], "Bar #3")
+
+    def test_episode_age_restarts_after_location_state_transition(self):
+        from unittest.mock import patch
+        rows = [row(i) for i in range(3)]
+        profiles = [
+            {"available": True, "vah": 100.0, "val": 50.0},
+            {"available": True, "vah": 100.0, "val": 50.0},
+            {"available": True, "vah": 200.0, "val": 50.0},
+            {"available": True, "vah": 200.0, "val": 50.0},
+        ]
+        with patch("auction_observer_phase1b.build_tpo_profile", side_effect=profiles):
+            result = location_episode_and_wick_metadata(rows)
+        self.assertEqual(result["location_episode"]["state"], "WITHIN_DEVELOPING_VALUE")
+        self.assertEqual(result["location_episode"]["bar_count"], 1)
+
+    def test_intrabar_vah_retest_held_uses_previous_prefix_boundary(self):
+        from unittest.mock import patch
+        rows = [
+            row(0, price_close=160.0, price_high=165.0, price_low=155.0),
+            row(1, price_close=155.0, price_high=162.0, price_low=149.0),
+        ]
+        profiles = [
+            {"available": True, "vah": 150.0, "val": 100.0},
+            {"available": True, "vah": 160.0, "val": 100.0},
+            {"available": True, "vah": 160.0, "val": 100.0},
+        ]
+        with patch("auction_observer_phase1b.build_tpo_profile", side_effect=profiles):
+            result = location_episode_and_wick_metadata(rows)
+        wick = result["intrabar_boundary_wick_interaction"]
+        self.assertEqual(wick["reference"], "PREVIOUS_COMPLETED_PREFIX")
+        self.assertEqual(wick["vah"], 150.0)
+        self.assertIn("VAH_RETEST_HELD", wick["tags"])
+
+    def test_failed_breakout_wick_is_observational_only(self):
+        from unittest.mock import patch
+        rows = [
+            row(0, price_close=140.0, price_high=145.0, price_low=135.0),
+            row(1, price_close=148.0, price_high=155.0, price_low=140.0),
+        ]
+        profiles = [
+            {"available": True, "vah": 150.0, "val": 100.0},
+            {"available": True, "vah": 160.0, "val": 100.0},
+            {"available": True, "vah": 160.0, "val": 100.0},
+        ]
+        with patch("auction_observer_phase1b.build_tpo_profile", side_effect=profiles):
+            result = location_episode_and_wick_metadata(rows)
+        self.assertIn("FAILED_BREAKOUT_WICK", result["intrabar_boundary_wick_interaction"]["tags"])
+        self.assertNotIn("entry", result)
+        self.assertNotIn("stop", result)
 
     def test_nonfinite_volume_is_excluded_from_session_volume_metrics(self):
         summary = summarize_session([
