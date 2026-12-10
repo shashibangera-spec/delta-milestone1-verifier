@@ -1937,7 +1937,8 @@ def test_refresh_options_oi_executes_full_render_path_without_reference_errors()
     assert closing is not None
     helper_start = HTML.index("function compactBtcOiStrikeChart(")
     helper_end = HTML.index("\nasync function refreshOptionsOi()", helper_start)
-    function_source = HTML[helper_start:helper_end] + "\n" + HTML[match.start():closing]
+    helper_source = HTML[helper_start:helper_end]
+    function_source = HTML[match.start():closing]
 
     payload = {
         "status": "READY",
@@ -1985,6 +1986,7 @@ const context = {
   Date, Number, Math, String, Object, Array, Promise, Error,
 };
 (async()=>{
+  await vm.runInNewContext(__HELPER__, context);
   await vm.runInNewContext('('+__FUNCTION__+')()', context);
   const status=elements.get('options-oi-status').textContent;
   if(status.includes('unavailable:')) throw new Error(status);
@@ -1995,7 +1997,7 @@ const context = {
   if(renderedChart.includes('· PAIRED 73')) throw new Error('stale SVG paired count remained visible');
   if(!elements.get('options-oi-kpis').innerHTML.includes('25Δ IV Skew')) throw new Error('expiry KPI cards did not render');
 })().catch(error=>{process.stderr.write(error.stack||String(error));process.exit(1);});
-""".replace("__PAYLOAD__", json.dumps(payload)).replace("__FUNCTION__", json.dumps(function_source))
+""".replace("__PAYLOAD__", json.dumps(payload)).replace("__FUNCTION__", json.dumps(function_source)).replace("__HELPER__", json.dumps(helper_source))
     result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr or result.stdout
 
