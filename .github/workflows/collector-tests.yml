@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "continuous_collector.py"
+      - "post_collection_evaluators.py"
+      - ".github/workflows/post-collection-evaluators.yml"
       - "options_oi_tracker.py"
       - "options_oi/**"
       - "amt_engine/playbook_v20.py"

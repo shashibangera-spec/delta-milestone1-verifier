@@ -1,0 +1,50 @@
+name: Post-collection legacy evaluator orchestration
+
+on:
+  workflow_run:
+    workflows: ["Scheduled single-cycle source collector"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+# Share the Playbook concurrency key with the manual rollback workflow so that
+# the canonical and emergency paths can never write the same ledger concurrently.
+concurrency:
+  group: shadow-playbook-v2-production
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GAMMA_V02_DATABASE_URL: ${{ secrets.SOURCE_COLLECTOR_DATABASE_URL }}
+      NEON_BRANCH_ID: br-lingering-grass-ao07mgrx
+      V17_PROD_DATABASE_URL: ${{ secrets.V17_PROD_DATABASE_URL }}
+      V17_SOURCE_READONLY_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+      V17_PROD_TARGET_READONLY_DATABASE_URL: ${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Check out the exact successful collector revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run separated shadow evaluators
+        run: python post_collection_evaluators.py
