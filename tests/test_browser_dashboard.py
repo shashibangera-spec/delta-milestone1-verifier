@@ -1422,14 +1422,16 @@ def test_btc_top_two_gex_walls_include_30m_oi_change_status():
     assert context["snapshot_quality"]["completeness"] == "READY"
 
 
-def test_all_market_tabs_have_four_bar_close_confluence_cards_and_v2_shadow_panel():
+def test_all_market_tabs_have_four_bar_close_confluence_cards_and_v2_panel_is_removed():
     from browser_dashboard.main import HTML
 
     for market in ("btc", "xaut", "nifty"):
         for suffix in ("auction", "slope", "oi", "options"):
             assert f'id="{market}-confluence-{suffix}"' in HTML
     assert "LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M" in HTML
-    assert "$0 REAL CAPITAL · SHADOW ONLY" in HTML
+    assert 'id="shadow-v2-panel"' not in HTML
+    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" not in HTML
+    assert "refreshShadowV2" not in HTML
     assert "ARCHIVE · Playbook v1.4 · SHADOW_V1_4" not in HTML
 
 
