@@ -56,6 +56,8 @@ jobs:
       - name: Run Phase 1D adapter and disposable PostgreSQL persistence tests
         run: python -m unittest discover -s tests -p 'test_aie_phase1d.py' -v
       - name: Run all offline AIE regressions and U001-U050
+        env:
+          TEST_DATABASE_URL: ""
         run: python -m unittest discover -s tests -p 'test_aie_*.py' -v
       - name: Run I001-I035 shadow trade disposable PostgreSQL suite
         run: python -m unittest discover -s tests -p 'test_aie_shadow_trade_manager_postgres.py' -v
