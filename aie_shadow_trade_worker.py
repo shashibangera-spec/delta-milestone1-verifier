@@ -256,6 +256,7 @@ def run_from_environment(*, as_of: datetime | None = None) -> dict:
             raise RuntimeError("AIE_SHADOW_TRADE_WRITER_GRANTS_INCOMPLETE")
 
         trade_ids = list_due_trade_ids(writer)
+        writer.commit()
         def loader(trade: Mapping[str, Any], cutoff: datetime) -> list[dict]:
             source = connect(source_url, None, True)
             try:
