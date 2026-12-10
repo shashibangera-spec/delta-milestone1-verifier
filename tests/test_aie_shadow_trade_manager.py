@@ -143,6 +143,7 @@ class AIEShadowTradeOfflineTests(unittest.TestCase):
 
     def test_U031_offgrid_candle_rejected(self):
         bad=candle();bad["candle_time"]=T0+timedelta(minutes=1)
+        bad["candle_close_time"]=bad["candle_time"]+BAR
         with self.assertRaisesRegex(TradeValidationError,"OFF_30M_GRID"):validate_candle(bad)
 
     def test_U032_wrong_candle_duration_rejected(self):
