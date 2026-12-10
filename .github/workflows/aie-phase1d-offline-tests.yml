@@ -9,6 +9,7 @@ on:
       - 'aie_shadow_trade_manager.py'
       - 'aie_shadow_trade_api.py'
       - 'tests/test_aie_shadow_trade_manager*.py'
+      - 'tests/test_aie_shadow_trade_api.py'
       - 'migrations/20261211_aie_shadow_trade_manager.sql'
       - '.github/workflows/aie-phase1d-offline-tests.yml'
 
@@ -44,8 +45,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install test-only PostgreSQL driver
-        run: python -m pip install "psycopg[binary]==3.2.3"
+      - name: Install test-only PostgreSQL driver and API test dependency
+        run: python -m pip install "psycopg[binary]==3.2.3" "fastapi==0.115.6"
       - name: Compile AIE trade manager, API, observer, and tests
         run: python -m py_compile aie_shadow_trade_manager.py aie_shadow_trade_api.py aie_phase1d.py outcome_evaluator.py auction_observer_phase1b.py browser_dashboard/main.py tests/test_aie_shadow_trade_manager.py tests/test_aie_shadow_trade_manager_postgres.py
       - name: Run Phase 1C evaluator regression tests
