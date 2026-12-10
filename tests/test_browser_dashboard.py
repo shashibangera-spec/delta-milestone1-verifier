@@ -2028,3 +2028,61 @@ def test_aie_dashboard_reader_rejects_production_branch_host(monkeypatch):
     )
     with pytest.raises(RuntimeError, match="dedicated AIE ledger branch"):
         _validated_aie_database_url()
+
+
+def test_aie_reader_resolves_ipv4_and_connects_with_verified_hostname(monkeypatch):
+    import socket
+    from browser_dashboard import main as dashboard
+
+    url = (
+        "postgresql://aie_dashboard_reader:secret@"
+        + EXPECTED_AIE_HOST
+        + "/amt_research"
+    )
+    monkeypatch.setenv("AIE_LEDGER_READONLY_DATABASE_URL", url)
+
+    resolution_calls = []
+    def fake_getaddrinfo(host, port, family, socktype):
+        resolution_calls.append((host, port, family, socktype))
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.42", port))]
+
+    connect_calls = {}
+    class Cursor:
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return False
+        def execute(self, query):
+            connect_calls.setdefault("queries", []).append(query)
+        def fetchone(self):
+            return {
+                "db": "amt_research",
+                "usr": "aie_dashboard_reader",
+                "su": "aie_dashboard_reader",
+            }
+
+    class Connection:
+        def cursor(self):
+            return Cursor()
+        def close(self):
+            connect_calls["closed"] = True
+
+    def fake_connect(connection_url, **kwargs):
+        connect_calls["url"] = connection_url
+        connect_calls["kwargs"] = kwargs
+        return Connection()
+
+    monkeypatch.setattr(dashboard.socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(dashboard.psycopg, "connect", fake_connect)
+
+    connection = dashboard._connect_aie_reader()
+
+    assert connection is not None
+    assert resolution_calls == [
+        (EXPECTED_AIE_HOST, 5432, socket.AF_INET, socket.SOCK_STREAM)
+    ]
+    assert connect_calls["url"] == url
+    assert connect_calls["kwargs"]["hostaddr"] == "192.0.2.42"
+    assert connect_calls["kwargs"]["sslmode"] == "verify-full"
+    assert connect_calls["kwargs"]["row_factory"] is dashboard.dict_row
+    assert "SET TRANSACTION READ ONLY" in connect_calls["queries"]
