@@ -49,11 +49,13 @@ class FakeConnection:
 
 class SourceWriterIdentityTests(unittest.TestCase):
     def test_source_writer_requires_approved_branch_host_database_and_rw_identity(self):
-        read_only_cursor = FakeCursor()
-        read_only_cursor.fetchone = lambda: {"transaction_read_only": "off"}
-        identity_cursor = FakeCursor()
-        identity_cursor.fetchone = lambda: {"db": "amt_research", "usr": "collector", "sess": "collector"}
-        connection = FakeConnection([read_only_cursor, identity_cursor])
+        cursor = FakeCursor()
+        def fetchone():
+            if cursor.sql == "SHOW transaction_read_only":
+                return {"transaction_read_only": "off"}
+            return {"db": "amt_research", "usr": "collector", "sess": "collector"}
+        cursor.fetchone = fetchone
+        connection = FakeConnection([cursor])
         captured = {}
 
         def connector(url, **kwargs):
