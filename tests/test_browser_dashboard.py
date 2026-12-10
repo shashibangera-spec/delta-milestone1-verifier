@@ -2313,6 +2313,7 @@ def test_shadow_pending_reviews_are_limited_to_active_session_or_recent_four_hou
 
 
 def test_btc_open_interest_chart_shows_ten_nearest_strikes_each_side_of_cmp_with_spaced_rows():
+    import json
     import subprocess
     from browser_dashboard.main import HTML
 
@@ -2349,6 +2350,6 @@ if(!cmp||Number(cmp[1])!==376)throw new Error('CMP line is not centered on equal
 if(!result.includes('viewBox="0 0 1000 750"'))throw new Error('SVG height was not compacted');
 if((result.match(/oi-change-text call/g)||[]).length!==21)throw new Error('change badges were not retained for visible rows');
 """
-      .replace("__HELPER__", JSON.stringify(helper));
+    harness = harness.replace("__HELPER__", json.dumps(helper))
     const result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False);
     assert result.returncode == 0, result.stderr or result.stdout
