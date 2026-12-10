@@ -58,7 +58,7 @@ the collector uses the dedicated `NIFTY_OPTIONS_DATABASE_URL` secret.
 
 Expiry settlement is 15:30 IST (10:00 UTC). The collector removes rows where
 `expiry_ts < snapshot_ts - interval '24 hours'` in the save transaction.
-The 24/7 Railway collector schedules the weekday NSE collection slots at
+The bounded GitHub Actions source-collector workflow invokes the existing collector for the weekday NSE collection slots at
 09:16, 09:46, 10:16, 10:46, 11:16, 11:46, 12:16, 12:46, 13:16, 13:46,
 14:16, 14:46, 15:16, and 15:31 IST. The GitHub Actions workflow is retained
 as a manual `workflow_dispatch` fallback and uses the same NSE market-hours guard.
@@ -115,7 +115,7 @@ The XAUT options collector is separate from the BTC options collector and Option
 
 Rollback is manual and requires separate approval. Revoke SELECT and drop only `options_oi.xaut_chain_snapshots`; do not drop the shared `options_oi` schema or any BTC/NIFTY objects.
 
-## SHADOW_V2_0 — isolated multi-asset shadow ledger
+## Playbook V2.1 — isolated multi-asset shadow ledger (persisted strategy key SHADOW_V2_0)
 
 Apply migrations/20261205_playbook_v20_shadow.sql manually to amt_research on Playbook branch br-snowy-water-aog0ilqw. The migration creates only amt_engine_v20.shadow_state, shadow_trades, and shadow_events. V1.4 tables and historical rows are not modified. amt_v17_writer_login receives INSERT/UPDATE access to the v2 shadow objects; amt_dashboard_ro receives SELECT only. Database constraints enforce $0 real capital, SHADOW_ONLY mode, and one open position per asset.
 
@@ -160,6 +160,6 @@ The Phase 1C evaluator is currently a pure offline Python module. It consumes an
 
 ## AIE Phase 1D — read and persistence boundary
 
-The aie_phase1d.py module provides read-only SQL adapters for research.delta_candles on source branch br-lingering-grass-ao07mgrx and auction_intelligence.reports/outcomes on the dedicated AIE ledger branch. Each reader begins with SET TRANSACTION READ ONLY. The source window starts inclusively at the report's original candle_close, is capped at 12 hours (24 subsequent 30-minute bars), and excludes any candle whose interval has not closed by the supplied as_of time.
+The `aie_phase1d.py` workflow adapter reads `research.delta_candles` from source branch `br-lingering-grass-ao07mgrx` and AIE reports/outcomes from the dedicated ledger branch. Each reader begins with `SET TRANSACTION READ ONLY`. The source window starts inclusively at the report's original `candle_close`, is capped at 12 hours (24 subsequent 30-minute bars), and excludes any candle whose interval has not closed by the supplied `as_of` time.
 
-The outcome persistence function is deliberately not connected to any Neon DSN, environment variable, workflow, or application entry point. Its tests create a temporary auction_intelligence.outcomes table in a disposable PostgreSQL service container and exercise the existing unique key (report_id, outcome_name, horizon_bars). No migration or live ledger write is part of Phase 1D. RESOLVED rows are immutable; INSUFFICIENT_DATA may later resolve but cannot be downgraded to PENDING.
+The scheduled Phase 1D workflow persists deterministic horizon results only to `auction_intelligence.outcomes` on the AIE ledger branch. The persistence adapter is tested against disposable PostgreSQL in CI as well as exercised by the approved workflow. RESOLVED rows are immutable; INSUFFICIENT_DATA may later resolve but cannot be downgraded to PENDING. It does not write source candles, Playbook ledgers, or Supabase.
