@@ -2974,9 +2974,10 @@ async function refreshAuctionIntelligence(){
   const auction=evidence.auction||{};
   const current=auction.current||{};
   const scenarioCards=current.conditional_scenarios||[];
+  const provenanceOrder=['Price / AMT','Futures OI','Options OI Walls'];
   const scenarioField=(label,value)=>'<div><dt>'+escHtml(label)+'</dt><dd>'+escHtml(value||'Unavailable')+'</dd></div>';
   document.getElementById('aie-scenarios').innerHTML=scenarioCards.map(item=>{
-   const provenance=(item.evidence_provenance||[]).map(layer=>
+   const provenance=(item.evidence_provenance||[]).slice().sort((a,b)=>provenanceOrder.indexOf(a.layer)-provenanceOrder.indexOf(b.layer)).map(layer=>
     '<div><b>'+escHtml(layer.layer)+'</b> · '+escHtml(layer.status||'UNAVAILABLE')+' · '+escHtml(stamp(layer.timestamp))+'<br>'+escHtml(layer.detail||'')
    ).join('');
    return '<article class="mentor-scenario-card"><h4>'+escHtml(item.title||item.id)+'</h4>'+
