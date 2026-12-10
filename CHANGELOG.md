@@ -204,3 +204,5 @@
 - Add BTCUSD shadow-trade dashboard panel with lifecycle counts, frozen entry-plan controls, system/human entry flows, manual close, and event history.
 - Add identity-validated standalone worker CLI and optional final step in the scheduled single-cycle workflow; the step skips when the dedicated AIE writer secret is absent.
 - Add a manual AIE request-cache endpoint constraint migration for `/admit`; CI validates it on disposable PostgreSQL only. No live schema change or deployment is performed by this PR.
+
+- Adds a read-only queue for already-approved BTCUSD reviews that have not yet been admitted, so historical approvals can be materialized explicitly without changing the review record or inventing an entry.
