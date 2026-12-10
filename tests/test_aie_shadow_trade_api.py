@@ -77,7 +77,7 @@ class AIEShadowTradeSafeDiagnosticsTests(unittest.TestCase):
                 error = AIEShadowTradeConnectionError(stage, ValueError(secret_like_text))
                 with self.assertLogs("aie_shadow_trade_api", level="ERROR") as captured:
                     _log_admission_failure(error.stage, error)
-                output = "\\n".join(captured.output)
+                output = "\n".join(captured.output)
                 self.assertIn("stage=" + stage, output)
                 self.assertIn("exception_class=ValueError", output)
                 self.assertNotIn(secret_like_text, output)
