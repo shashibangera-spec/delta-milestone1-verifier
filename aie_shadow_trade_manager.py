@@ -216,9 +216,10 @@ def process_finalized_candle(trade: Mapping[str, Any], candle: Mapping[str, Any]
         if bar["candle_time"] < eligible:
             return {"trade": result, "events": [], "not_eligible": True}
         if bar["candle_time"] != eligible + BAR * int(trade.get("pending_bars_elapsed", 0)):
-            result["state"] = "PAUSED_DATA_GAP"
+            # Keep the pending state and counter unchanged. The caller must replay
+            # the missing finalized source bars in order before this trade advances.
             events.append({"event_type": "DATA_GAP_DETECTED", "candle_time": bar["candle_time"].isoformat()})
-            return {"trade": result, "events": events}
+            return {"trade": result, "events": events, "data_gap": True}
         elapsed = int(trade.get("pending_bars_elapsed", 0)) + 1
         result["pending_bars_elapsed"] = elapsed
         plan = trade.get("entry_plan") or {}
@@ -265,6 +266,7 @@ def process_finalized_candle(trade: Mapping[str, Any], candle: Mapping[str, Any]
         if bar["candle_time"] != expected:
             return {"trade": result, "events": [], "still_paused": True}
         result["state"] = "ACTIVE"
+        result["active_bars_elapsed"] = int(trade.get("active_bars_elapsed", 0)) + 1
         events.append({"event_type": "DATA_GAP_RECOVERED", "candle_time": bar["candle_time"].isoformat()})
     elif state == "ACTIVE":
         expected = aware_utc(trade["last_processed_candle_open"], "last_processed_candle_open") + BAR
