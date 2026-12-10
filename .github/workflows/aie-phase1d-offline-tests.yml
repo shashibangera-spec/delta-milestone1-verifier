@@ -9,7 +9,7 @@ on:
       - 'aie_shadow_trade_manager.py'
       - 'aie_shadow_trade_api.py'
       - 'browser_dashboard/main.py'
-      - 'requirements.txt'
+      - 'browser_dashboard/requirements.txt'
       - 'aie_shadow_trade_worker.py'
       - 'tests/test_aie_shadow_trade_manager*.py'
       - 'tests/test_aie_shadow_trade_api.py'
