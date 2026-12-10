@@ -2932,10 +2932,11 @@ async function refreshAuctionIntelligence(){
   const stamp=v=>v?new Date(v).toISOString().replace('T',' ').slice(0,19)+' UTC':'—';
   const card=(label,value,detail)=>'<article class="ladder-metric shadow-v2-card"><small>'+escHtml(label)+'</small><strong>'+escHtml(value||'—')+'</strong><div class="detail">'+escHtml(detail||'')+'</div></article>';
   const live=report.live_freshness||{status:'UNAVAILABLE',age_minutes:null,threshold_minutes:45};
-  const liveAge=live.age_minutes===null?'age unavailable':Number(live.age_minutes).toFixed(1)+' minutes old';
+  const liveAge=live.age_minutes===null?'age unavailable':Number(live.age_minutes).toFixed(2)+' minutes old';
+  const liveLabel=live.status==='STALE'?'STALE ('+liveAge+')':live.status;
   document.getElementById('aie-kpis').innerHTML=
    card('OBSERVER STATE',report.mentor_state,report.observer_version)+
-   card('LIVE FRESHNESS',live.status,liveAge+' · CURRENT ≤ '+live.threshold_minutes+'m')+
+   card('LIVE FRESHNESS',liveLabel,'CURRENT only when report age ≤ '+live.threshold_minutes+' minutes')+
    card('LAST COMPLETED BAR',stamp(report.candle_close),'Candle open '+stamp(report.candle_open))+
    card('REPORT GENERATED',stamp(report.generated_at),'Source cutoff '+stamp(report.source_cutoff));
   document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
