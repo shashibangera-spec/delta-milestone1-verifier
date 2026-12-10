@@ -65,10 +65,12 @@ def stable_hash(value: Any) -> str:
 def next_eligible_bar_open(approved_at: datetime) -> datetime:
     """First UTC 30m grid open >= approval; exact-boundary approval is eligible now."""
     stamp = aware_utc(approved_at, "approved_at")
-    epoch_us = int(stamp.timestamp() * 1_000_000)
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    delta = stamp - epoch
+    epoch_us = (delta.days * 86_400 + delta.seconds) * 1_000_000 + delta.microseconds
     interval_us = int(BAR.total_seconds() * 1_000_000)
     rounded_us = ((epoch_us + interval_us - 1) // interval_us) * interval_us
-    return datetime.fromtimestamp(rounded_us / 1_000_000, timezone.utc)
+    return epoch + timedelta(microseconds=rounded_us)
 
 
 def derive_episode_identity(
