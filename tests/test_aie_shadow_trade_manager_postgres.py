@@ -69,10 +69,10 @@ class AIEShadowTradePostgresTests(unittest.TestCase):
         self.assertTrue(self.conn.execute("SELECT to_regclass('auction_intelligence.shadow_trades') AS table_name").fetchone()["table_name"])
 
     def test_I002_migration_creates_append_only_events(self):
-        self.assertTrue(self.conn.execute("SELECT to_regclass('auction_intelligence.shadow_trade_events') AS table_name").fetchone()[0])
+        self.assertTrue(self.conn.execute("SELECT to_regclass('auction_intelligence.shadow_trade_events') AS table_name").fetchone()["table_name"])
 
     def test_I003_migration_creates_request_cache(self):
-        self.assertTrue(self.conn.execute("SELECT to_regclass('auction_intelligence.shadow_trade_requests') AS table_name").fetchone()[0])
+        self.assertTrue(self.conn.execute("SELECT to_regclass('auction_intelligence.shadow_trade_requests') AS table_name").fetchone()["table_name"])
 
     def test_I004_episode_columns_added_nullable_for_history(self):
         row=self.conn.execute("SELECT is_nullable FROM information_schema.columns WHERE table_schema='auction_intelligence' AND table_name='scenario_cards' AND column_name='episode_key'").fetchone()
