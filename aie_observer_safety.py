@@ -68,6 +68,14 @@ def valid_ohlc(row: dict, prefix="price_") -> bool:
     return hi >= max(op, cl) and lo <= min(op, cl) and hi >= lo
 
 
+def valid_oi_ohlc(row: dict) -> bool:
+    keys = ["oi_" + name for name in ("open", "high", "low", "close")]
+    if not all(finite_number(row.get(key), nonnegative=True) for key in keys):
+        return False
+    op, hi, lo, cl = (float(row[key]) for key in keys)
+    return hi >= max(op, cl) and lo <= min(op, cl) and hi >= lo
+
+
 def validate_rows(rows: list[dict]) -> dict:
     missing_oi = null_price = invalid_price = null_oi = invalid_oi = 0
     invalid_price_numeric = invalid_oi_numeric = invalid_volume = 0
