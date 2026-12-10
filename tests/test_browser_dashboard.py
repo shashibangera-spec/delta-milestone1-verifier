@@ -2147,3 +2147,4 @@ def test_auction_intelligence_conditional_scenario_cards_render_all_fields_and_p
     assert "Timestamped Evidence Provenance" in HTML
     assert "Price / AMT" in HTML and "Futures OI" in HTML and "Options OI Walls" in HTML
     assert "SHADOW ONLY" in HTML
+    assert "not certified canonical V1.7 parity" in HTML

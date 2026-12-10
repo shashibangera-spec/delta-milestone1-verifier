@@ -384,7 +384,7 @@ def build_conditional_scenarios(session: dict, previous: dict, options_walls: di
              or seq.get("sequence_complete") is False or price_quality!="PASS" or freshness=="DATA_DELAYED")
     provenance=[
       {"layer":"Price / AMT","timestamp":session.get("last_candle_close_time"),"status":"AVAILABLE" if session.get("last_candle_close_time") and not blocked else "UNAVAILABLE",
-       "detail":f"Close {close}; location {session.get('price_location')}; VAH {vah}; POC {poc}; VAL {val}; episode {episode.get('label','Unavailable')}"},
+       "detail":f"Phase1B profile method {profile.get('method')}; prototype only, not canonical AMT V1.7 parity. Close {close}; location {session.get('price_location')}; VAH {vah}; POC {poc}; VAL {val}; episode {episode.get('label','Unavailable')}"},
       {"layer":"Futures OI","timestamp":oi_time,"status":"AVAILABLE" if session.get("oi_last_close") is not None else "UNAVAILABLE",
        "detail":f"Matched OI change from auction open {session.get('oi_change_pct_from_open')}%; descriptive context only"},
       {"layer":"Options OI Walls","timestamp":options_walls.get("snapshot_ts"),"status":options_walls.get("status","UNAVAILABLE"),
@@ -410,19 +410,19 @@ def build_conditional_scenarios(session: dict, previous: dict, options_walls: di
        "entry_reference":f"{'VAH' if direction=='SHORT' else 'VAL'} {boundary}; reference only, wait for a separately observed retest" if boundary is not None else "Unavailable · no unambiguous boundary reference",
        "hard_stop_invalidation":f"{stop} · invalidate beyond the failed-wick extreme" if stop is not None else "Unavailable · trigger not met",
        "target":f"Developing POC {poc}" if edge else "Unavailable · trigger not met","evidence_provenance":provenance,
-       "qualification":"Conditional research only; no order, execution, probability, or expected-return claim."},
+       "qualification":"Uses provisional Phase1B prototype TPO, not certified canonical AMT V1.7 parity. Conditional research only; no order, execution, probability, or expected-return claim."},
       {"id":"SUSTAINED_ACCEPTANCE","title":"SUSTAINED ACCEPTANCE","status":"CONFLICTED" if conflict else "CONDITIONAL" if acceptance else "NOT_MET",
        "direction":accepted or "UNRESOLVED",
        "trigger":f"{age} consecutive prefix-location bars {state}; completed close {close} remains outside developing value." if acceptance else "Requires at least two consecutive prefix-location bars above or below developing value.",
        "entry_reference":f"{'VAH' if accepted=='LONG' else 'VAL'} {accepted_boundary}; boundary reference only, not a market order" if accepted_boundary is not None else "Unavailable · sustained acceptance not established",
        "hard_stop_invalidation":f"{accepted_boundary} · completed 30m close back through this boundary invalidates acceptance" if acceptance else "Unavailable · sustained acceptance not established",
        "target":f"Prior-session {'high' if accepted=='LONG' else 'low'} {prior_target}" if acceptance and target_ok else "Unavailable · no untested prior-session reference beyond latest close",
-       "evidence_provenance":provenance,"qualification":"Episode age is descriptive; prior-session extreme is a reference, not a forecast."},
+       "evidence_provenance":provenance,"qualification":"Uses provisional Phase1B prototype TPO, not certified canonical AMT V1.7 parity. Episode age and prior-session extreme are references, not a forecast."},
       {"id":"STAND_ASIDE","title":"STAND ASIDE","status":"ACTIVE_DEFAULT" if blocked or (not edge and not acceptance) or conflict else "NOT_PRIMARY",
        "direction":"NONE",
        "trigger":"Default while price/AMT quality is incomplete or stale, evidence is ambiguous, or neither conditional scenario is established." if blocked or (not edge and not acceptance) or conflict else "Retain as fallback if the qualified scenario conditions fail.",
        "entry_reference":"None · no entry reference","hard_stop_invalidation":"None · no position or stop is defined","target":"None · no target is defined",
-       "evidence_provenance":provenance,"qualification":"No trade is proposed. Futures OI and options OI walls are descriptive, never standalone directional triggers."}]
+       "evidence_provenance":provenance,"qualification":"No trade is proposed. Phase1B prototype TPO is not certified canonical AMT V1.7 parity; Futures OI and options OI walls are descriptive, never standalone directional triggers."}]
 
 def summarize_session(rows: list[dict]) -> dict:
     if not rows:

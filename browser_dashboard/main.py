@@ -2409,6 +2409,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  </div>
  <section class="mentor-scenario-section" aria-label="Conditional scenario cards">
   <h3>CONDITIONAL SCENARIOS · RESEARCH ONLY · SHADOW ONLY</h3>
+  <div class="sub">Uses provisional Phase1B prototype TPO · not certified canonical V1.7 parity · references only, no orders</div>
   <div class="mentor-scenario-grid" id="aie-scenarios"><div class="mentor-scenario-card">Waiting for scenario evidence.</div></div>
  </section>
  <div class="mentor-evidence-grid"><div class="mentor-evidence-item"><h3>OBSERVED EVIDENCE &amp; DATA QUALITY</h3><div class="sub" id="aie-evidence">Evidence and data-quality details will appear here.</div></div><div class="mentor-evidence-item"><h3>ALTERNATIVE HYPOTHESES / COUNTER-EVIDENCE</h3><div class="sub" id="aie-hypotheses">No alternative hypotheses supplied yet.</div></div></div>
