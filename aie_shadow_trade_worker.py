@@ -134,6 +134,14 @@ def run_trade_cycle(writer: Any, trade_ids: Iterable[UUID],
                     continue
                 if transition.get("data_gap"):
                     gaps+=1
+                    # Persist PAUSED_DATA_GAP for active trades, but do not advance
+                    # the candle cursor or count this missing-sequence bar as processed.
+                    if transition["trade"]["state"] != trade["state"]:
+                        writer.execute(
+                            "UPDATE auction_intelligence.shadow_trades SET state=%s WHERE trade_id=%s",
+                            (transition["trade"]["state"],trade_id),
+                        )
+                        trade=transition["trade"]
                     # Persist the deterministic gap event without advancing the cursor.
                     for event in transition.get("events",[]):
                         import json
