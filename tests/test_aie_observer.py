@@ -10,7 +10,9 @@ from aie_observer_safety import (
     validate_actual_identity,
     validate_dsn_target, validate_rows, valid_ohlc,
 )
-from auction_observer_phase1b import build_tpo_profile, fingerprint_inputs, summarize_session
+from auction_observer_phase1b import (
+    _verify_actual_connection, build_tpo_profile, fingerprint_inputs, summarize_session,
+)
 
 UTC = timezone.utc
 START = datetime(2026, 12, 10, 0, 0, tzinfo=UTC)
@@ -33,6 +35,51 @@ def row(index=0, **overrides):
 
 
 class AIEObserverSafetyTests(unittest.TestCase):
+    def test_read_only_connection_check_supports_dict_row_mapping(self):
+        class MappingCursor:
+            def __init__(self, value):
+                self.value = value
+
+            def fetchone(self):
+                return self.value
+
+        class MappingConnection:
+            info = SimpleNamespace(
+                dbname="amt_research",
+                user="amt_dashboard_ro",
+                host=next(iter(SOURCE_ALLOWED_HOSTS)),
+            )
+
+            def __init__(self, transaction_mode):
+                self.transaction_mode = transaction_mode
+
+            def execute(self, query):
+                if "current_database()" in query:
+                    return MappingCursor({
+                        "database": "amt_research",
+                        "current_user": "amt_dashboard_ro",
+                        "session_user": "amt_dashboard_ro",
+                    })
+                if query == "SHOW transaction_read_only":
+                    return MappingCursor({
+                        "transaction_read_only": self.transaction_mode,
+                    })
+                raise AssertionError(f"Unexpected SQL in test: {query}")
+
+        _verify_actual_connection(
+            MappingConnection("on"),
+            allowed_hosts=SOURCE_ALLOWED_HOSTS,
+            expected_role="amt_dashboard_ro",
+            read_only=True,
+        )
+        with self.assertRaisesRegex(RuntimeError, "AIE_SOURCE_TRANSACTION_NOT_READ_ONLY"):
+            _verify_actual_connection(
+                MappingConnection("off"),
+                allowed_hosts=SOURCE_ALLOWED_HOSTS,
+                expected_role="amt_dashboard_ro",
+                read_only=True,
+            )
+
     def test_dsn_requires_expected_host_database_and_role(self):
         good = urlparse(
             "postgresql://amt_dashboard_ro:secret@"
