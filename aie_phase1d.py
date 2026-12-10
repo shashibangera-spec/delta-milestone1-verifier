@@ -314,6 +314,14 @@ FROM auction_intelligence.scenario_outcomes WHERE scenario_card_id=%s AND cohort
 """
 
 
+def read_scenario_outcome_candidates(conn: Any, *, expected_host: str, expected_role: str) -> list[dict[str,Any]]:
+    """Read due scenario cohorts only from the explicitly pinned AIE ledger endpoint."""
+    if not expected_host or not expected_role: raise ValueError("LEDGER_ENDPOINT_AND_READONLY_ROLE_REQUIRED")
+    _assert_connection_identity(conn,allowed_hosts={expected_host},expected_role=expected_role)
+    conn.execute("SET TRANSACTION READ ONLY")
+    return _fetchall_as_dicts(conn.execute(SCENARIO_OUTCOME_CANDIDATES_SQL))
+
+
 def _scenario_numeric(value):
     if value is None or isinstance(value,bool): return None
     try: number=float(value)
