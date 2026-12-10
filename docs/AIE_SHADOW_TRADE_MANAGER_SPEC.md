@@ -90,7 +90,7 @@ The database has a BEFORE UPDATE trigger on `shadow_trades` that rejects frozen-
 
 Mutating routes require dashboard authentication, CSRF validation, an `Idempotency-Key` header, and the dedicated AIE shadow-trade writer identity:
 
-- `POST /api/auction-intelligence/shadow-trades/{trade_id}/entry-plan`
+- `POST /api/auction-intelligence/shadow-trades/admit` materializes one approved review as a trade (unique review/episode constraints make retries idempotent).\n- `POST /api/auction-intelligence/shadow-trades/{trade_id}/entry-plan`
 - `POST /api/auction-intelligence/shadow-trades/{trade_id}/entry`
 - `POST /api/auction-intelligence/shadow-trades/{trade_id}/close`
 
@@ -104,7 +104,7 @@ Mutations are transactional: lock the trade, validate current state, apply one t
 
 ## 9. Worker contract
 
-The lifecycle evaluator is deterministic and restart-safe. It consumes finalized BTCUSD 30m candles in chronological order, processes each trade/candle identity at most once, and persists state plus event atomically. The cursor includes candle open and source fingerprint. It must never consume provisional candles, skip gaps, or advance counters on unavailable data.
+The lifecycle evaluator is deterministic and restart-safe. `aie_shadow_trade_worker.py` provides the injected-connection worker adapter and a source query constrained to finalized BTCUSD 30m PRICE candles. It consumes finalized BTCUSD 30m candles in chronological order, processes each trade/candle identity at most once, and persists state plus event atomically. The cursor includes candle open and source fingerprint. It must never consume provisional candles, skip gaps, or advance counters on unavailable data.
 
 The worker is independent of dashboard uptime. The approved operating design is an idempotent step in the existing 30-minute post-collection GitHub Actions pipeline, after collection and Phase 1B/1D evaluators, with optional on-demand sync after a human entry or manual close. No paid Render worker or reliance on Render web-service uptime is introduced. Runtime activation and writer-role provisioning are Phase D, not Phase A–C.
 
