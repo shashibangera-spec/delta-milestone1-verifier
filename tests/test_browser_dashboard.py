@@ -1429,7 +1429,6 @@ def test_all_market_tabs_have_four_bar_close_confluence_cards_and_v2_shadow_pane
         for suffix in ("auction", "slope", "oi", "options"):
             assert f'id="{market}-confluence-{suffix}"' in HTML
     assert "LIVE BAR-CLOSE CONFLUENCE SYNTHESIS · 30M" in HTML
-    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" in HTML
     assert "$0 REAL CAPITAL · SHADOW ONLY" in HTML
     assert "ARCHIVE · Playbook v1.4 · SHADOW_V1_4" not in HTML
 
@@ -1499,18 +1498,6 @@ def test_options_oi_strip_renders_front_and_next_expiry_skew_side_by_side():
     assert "expiryMetrics.find(row=>row.expiry_rank===2)" in HTML
     assert "formatExpirySkew(frontExpirySkew)" in HTML
     assert "formatExpirySkew(nextExpirySkew)" in HTML
-
-
-def test_v2_shadow_panel_is_hidden_on_nifty_and_scoped_to_active_crypto_tab():
-    from browser_dashboard.main import HTML
-
-    assert "document.getElementById('shadow-v2-panel').hidden=market==='nifty'" in HTML
-    assert "if(activeMarket==='nifty'){panel.hidden=true;return;}" in HTML
-    assert "const symbol=activeMarket==='xaut'?'XAUTUSD':'BTCUSD';" in HTML
-    assert "(data.open_positions||[]).filter(t=>t.symbol===symbol)" in HTML
-    assert "(data.closed_ledger||[]).filter(t=>t.symbol===symbol)" in HTML
-    assert "(data.states||[]).find(x=>x.symbol===symbol)" in HTML
-    assert "(data.totals||[]).find(x=>x.symbol===symbol)" in HTML
 
 
 def test_confluence_panels_receive_loaded_overview_data_for_all_tabs():
@@ -1591,24 +1578,7 @@ def test_next_expiry_25_delta_skew_is_computed_from_next_expiry_rows_even_when_f
     assert xaut_next["iv_skew_method"] == "25_DELTA"
     assert xaut_next["iv_skew"] == pytest.approx(-10.0)
 
-def test_v2_shadow_playbook_header_and_three_kpi_cards_match_value_ladder_grid():
-    from browser_dashboard.main import HTML
-
-    assert 'class="shadow-v2-header ladder-heading"' in HTML
-    assert 'class="pill shadow-v2-badge">$0 REAL CAPITAL · SHADOW ONLY</span>' in HTML
-    assert ".shadow-v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))" in HTML
-    assert ".shadow-v2-card{min-width:0}" in HTML
-    assert 'class="ladder-metric shadow-v2-card"><small>NET CUMULATIVE R</small>' in HTML
-    assert 'Fees + 18% GST deducted' in HTML
-    assert 'WIN RATE · CLOSED TRADES' in HTML
-    assert 'Asset-specific status' in HTML
-    assert 'LAST EVALUATED BAR' in HTML
-    assert '30m bar-close cursor' in HTML
-    assert "((wins/trades)*100).toFixed(1)+'%'" in HTML
-
-
-
-def test_retired_gamma_and_v14_panels_are_removed_and_v20_is_active():
+def test_retired_shadow_and_legacy_panels_are_removed_from_ui():
     from browser_dashboard.main import HTML
 
     assert 'id="frozen-archive-drawer"' not in HTML
@@ -1617,8 +1587,6 @@ def test_retired_gamma_and_v14_panels_are_removed_and_v20_is_active():
         assert f'id="{panel_id}"' not in HTML
     assert "OPTIONS GAMMA BLAST" not in HTML
     assert "Playbook v1.4" not in HTML
-    assert 'id="shadow-v2-panel"' in HTML
-    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" in HTML
     assert 'id="btc-confluence-panel"' in HTML
     assert "refreshGammaBlast();refreshGammaBlastV02();" not in HTML
     assert "document.getElementById('trades').innerHTML" not in HTML
@@ -1631,8 +1599,7 @@ def test_phase1_mentor_first_hierarchy_and_btc_scope_are_explicit():
     mentor = HTML.index('id="auction-intelligence-panel"')
     auction_map = HTML.index('id="btc-auction-map"')
     evidence = HTML.index('id="btc-evidence-context"')
-    shadow_v2 = HTML.index('id="shadow-v2-panel"')
-    assert btc_view < mentor < auction_map < evidence < shadow_v2
+    assert btc_view < mentor < auction_map < evidence
     assert "AUCTION INTELLIGENCE · MENTOR" in HTML
     assert "BTCUSD · completed 30m auction observations" in HTML
     assert 'id="aie-hypotheses"' in HTML
@@ -1656,20 +1623,6 @@ def test_phase1_market_sections_follow_auction_map_then_evidence_context_order()
     assert HTML.index('id="price"') < HTML.index('id="options-oi-card"')
     assert "NIFTY 50 SPOT has no Futures OI assumption" in HTML
     assert "Price / AMT → Futures OI → Options" in HTML
-
-
-def test_shadow_v20_and_confluence_are_active_not_legacy_archive():
-    from browser_dashboard.main import HTML
-
-    shadow_v2 = HTML.index('id="shadow-v2-panel"')
-    confluence = HTML.index('id="btc-confluence-panel"')
-    evidence = HTML.index('id="btc-evidence-context"')
-    assert evidence < shadow_v2 < confluence
-    assert 'id="frozen-archive-drawer"' not in HTML
-    assert "SHADOW PLAYBOOK V2.0 (24/7 · ASSET-CALIBRATED)" in HTML
-    assert "RESEARCH ARCHIVE · PLAYBOOK V2.1 · GAMMA BLAST · LEGACY PANELS" not in HTML
-    assert "OPTIONS GAMMA BLAST" not in HTML
-    assert "Playbook v1.4" not in HTML
 
 
 def test_confluence_synthesis_uses_responsive_two_by_two_cards_and_status_pills_for_all_markets():
