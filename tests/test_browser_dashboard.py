@@ -2490,7 +2490,7 @@ def test_aie_observer_does_not_render_legacy_directional_scenario_copy():
     from browser_dashboard.main import HTML
     assert "STRUCTURAL EVENTS · OBSERVATION ONLY" in HTML
     assert "No trade instructions or shadow admissions are generated here." in HTML
-    assert "Shared evidence used across scenarios" in HTML
+    assert "Separate shadow scenario review · legacy human-review workflow" in HTML
     assert "Approve for shadow tracking" in HTML
     assert "Approval does not place an order or use real capital." in HTML
     assert "<summary>Technical references · evidence and qualification</summary>" in HTML
