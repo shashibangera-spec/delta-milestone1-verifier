@@ -476,6 +476,41 @@ def latest_pair_covers(conn, expected_slot):
         return cur.fetchone()["paired_series_count"] == 2
 
 
+def collect_btc_pair_with_retries(expected_slot, baseline, first_write_verified):
+    """Retry bounded one-shot BTC collection until the exact latest closed PRICE/OI pair is persisted."""
+    deadline = time.monotonic() + max(0, MAX_RETRY_SECONDS)
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            with psycopg.connect(DATABASE_URL, connect_timeout=20, row_factory=dict_row) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT current_database() AS db")
+                    current_db = cur.fetchone()["db"]
+                if current_db != "amt_research":
+                    raise RuntimeError(f"Refusing writes: unexpected database {current_db}")
+                first_write_verified = process_cycle(conn, baseline, first_write_verified)
+                pair_ready = latest_pair_covers(conn, expected_slot)
+            if pair_ready:
+                log("single_cycle_btc_pair_ready", attempt=attempt,
+                    expected_candle_open_utc=datetime.fromtimestamp(expected_slot, timezone.utc).isoformat())
+                return True, first_write_verified
+            log("single_cycle_btc_pair_not_ready", attempt=attempt,
+                expected_candle_open_utc=datetime.fromtimestamp(expected_slot, timezone.utc).isoformat())
+        except Exception as exc:
+            log("single_cycle_btc_collection_attempt_error", attempt=attempt, error=str(exc)[:1000])
+
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(max(1, RETRY_SECONDS), remaining))
+
+    log("single_cycle_btc_retry_deadline_missed", attempts=attempt,
+        expected_candle_open_utc=datetime.fromtimestamp(expected_slot, timezone.utc).isoformat(),
+        max_retry_seconds=MAX_RETRY_SECONDS)
+    return False, first_write_verified
+
+
 def run_single_cycle(baseline, first_write_verified, now=None):
     """Execute one bounded BTC/XAUT/NIFTY collection pass; return 0 or 1."""
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -496,26 +531,15 @@ def run_single_cycle(baseline, first_write_verified, now=None):
             weekday_ist=now.astimezone(NIFTY_IST).weekday() < 5,
             current_ist=now.astimezone(NIFTY_IST).isoformat())
 
-    try:
-        with psycopg.connect(DATABASE_URL, connect_timeout=20, row_factory=dict_row) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT current_database() AS db")
-                current_db = cur.fetchone()["db"]
-            if current_db != "amt_research":
-                raise RuntimeError(f"Refusing writes: unexpected database {current_db}")
-            first_write_verified = process_cycle(conn, baseline, first_write_verified)
-            btc_pair_ready = latest_pair_covers(conn, expected_slot)
-        if not btc_pair_ready:
-            log("single_cycle_btc_pair_not_ready",
-                expected_candle_open_utc=datetime.fromtimestamp(expected_slot, timezone.utc).isoformat())
-            cycle_success = False
-        else:
-            btc_options_ready = collect_options_safely(DATABASE_URL)
-            if not btc_options_ready:
-                cycle_success = False
-    except Exception as exc:
-        log("single_cycle_btc_collection_error", error=str(exc)[:1000])
+    btc_pair_ready, first_write_verified = collect_btc_pair_with_retries(
+        expected_slot, baseline, first_write_verified
+    )
+    if not btc_pair_ready:
         cycle_success = False
+    else:
+        btc_options_ready = collect_options_safely(DATABASE_URL)
+        if not btc_options_ready:
+            cycle_success = False
 
     xaut_collection_ready = collect_xaut_safely(DATABASE_URL)
     if not xaut_collection_ready:
