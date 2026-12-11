@@ -114,6 +114,8 @@ class MarketStructureObserverTests(unittest.TestCase):
         self.assertEqual(result["developing_high"]["price"], 98)
         self.assertEqual(result["last_candle_open"], gap_bar["candle_time"].isoformat())
         self.assertEqual(result["last_candle_open"], gap_bar["candle_time"].isoformat())
+        recovered = advance_market_structure([candle(4, 99, 93, 95)], result)
+        self.assertFalse(recovered["data_gap"])
 
     def test_reprocessing_same_or_older_candles_does_not_advance_state(self):
         bars = [candle(0, 100, 95, 98), candle(1, 99, 90, 94)]
