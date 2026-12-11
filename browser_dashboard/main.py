@@ -2479,6 +2479,29 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  .mentor-scenario-section{margin-top:14px}.mentor-scenario-section>h3{margin:0 0 9px;color:var(--cyan);font-size:11px;letter-spacing:.07em}.mentor-scenario-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.mentor-scenario-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-scenario-card.scenario-not-met{opacity:.58;border-color:#263442;background:#0b131d}.mentor-scenario-card.scenario-active-conditional{border:1px solid #36c7d5;box-shadow:0 0 0 1px rgba(54,199,213,.22),0 0 16px rgba(54,199,213,.10)}.mentor-scenario-card h4{margin:0 0 7px;font-size:12px}.mentor-scenario-card .scenario-status{font-size:9px;font-weight:800;letter-spacing:.06em;color:var(--cyan)}.mentor-scenario-card dl{display:grid;grid-template-columns:1fr;gap:7px;margin:9px 0}.mentor-scenario-card dt{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}.mentor-scenario-card dd{margin:2px 0 0;font-size:11px;line-height:1.4;overflow-wrap:anywhere}.mentor-scenario-card .scenario-provenance{border-top:1px solid var(--line);padding-top:7px;color:var(--muted);font-size:10px;line-height:1.45}.mentor-scenario-card .scenario-provenance div{margin:4px 0}.scenario-review-controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}.scenario-review-button{border:1px solid var(--line);border-radius:6px;padding:7px 9px;background:#172635;color:var(--text);font-size:10px;font-weight:700;cursor:pointer}.scenario-review-button:disabled{opacity:.42;cursor:not-allowed}.scenario-review-message{flex-basis:100%;font-size:10px;line-height:1.4;color:var(--muted)}@media(max-width:900px){.mentor-scenario-grid{grid-template-columns:1fr}}
  .mentor-hero{border-color:#3b566a;background:linear-gradient(145deg,#142536,#101a27 72%)}.mentor-hero>h2{color:var(--cyan)}.mentor-processing-status{margin:-2px 0 14px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#101e2c;color:var(--cyan);font-size:11px;font-weight:750;letter-spacing:.035em;line-height:1.5}.mentor-evidence-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}.mentor-evidence-item{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#0e1723}.mentor-evidence-item h3{margin:0 0 7px;color:var(--muted);font-size:11px;letter-spacing:.06em}.market-group{padding:16px}.market-group>.context-chart-grid{margin-top:0}@media(max-width:650px){.mentor-evidence-grid{grid-template-columns:1fr}.market-group{padding:10px}}
 .research-preview{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#0b1420}.research-preview h3{font-size:12px;letter-spacing:.06em;color:var(--cyan);margin:0 0 8px}.research-preview .preview-expiry{border-top:1px solid var(--line);padding-top:9px;margin-top:9px}.research-preview dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:8px 0}.research-preview dl div{min-width:0}.research-preview dt{font-size:10px;color:var(--muted)}.research-preview dd{margin:2px 0 0;font:12px ui-monospace,monospace;overflow-wrap:anywhere}.research-preview .preview-note{font-size:11px;color:var(--muted)}.research-kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}.research-kpi{min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:#111e2d}.research-kpi small{display:block;color:var(--muted);font-size:10px;font-weight:750;letter-spacing:.045em}.research-kpi strong{display:block;margin:7px 0 5px;font:700 clamp(17px,2vw,25px) ui-monospace,monospace;overflow-wrap:anywhere}.research-kpi span{display:block;color:var(--muted);font-size:11px;line-height:1.45;overflow-wrap:anywhere}.research-kpi .research-zone-badge{display:inline-block;width:max-content;margin-top:4px;padding:4px 7px;border-radius:99px;background:#263b36;color:#a7e2c4;font-weight:750}.research-kpi.ceiling .research-zone-badge{background:#40332a;color:#ffd0a5}.research-audit{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.research-audit>summary{cursor:pointer;list-style:none;color:var(--muted);font-size:11px;font-weight:750;letter-spacing:.04em;padding:6px 0}.research-audit>summary::-webkit-details-marker{display:none}.research-audit>summary:before{content:"＋";color:var(--cyan);margin-right:8px}.research-audit[open]>summary:before{content:"−"}.research-audit dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:9px 0}.research-audit dl div{min-width:0}.research-audit dt{font-size:10px;color:var(--muted)}.research-audit dd{margin:3px 0 0;font:11px ui-monospace,monospace;overflow-wrap:anywhere}.research-audit dd div{margin:3px 0}@media(max-width:900px){.research-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:767px){.research-preview dl,.research-audit dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Learner-first AIE mentor presentation; data and scenario rules remain unchanged. */
+.aie-learning-brief{margin:0 0 14px;padding:18px;border:1px solid #36576a;border-radius:12px;background:linear-gradient(135deg,#102638,#101a27 76%)}
+.aie-learning-kicker{font-size:10px;font-weight:850;letter-spacing:.11em;color:var(--cyan);margin-bottom:8px}
+.aie-learning-brief h2{font-size:clamp(18px,2vw,25px);line-height:1.25;margin:0 0 8px;color:var(--text)}
+.aie-learning-brief>p{font-size:13px;line-height:1.65;color:var(--text);margin:0;max-width:1050px}
+.aie-learning-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:14px}
+.aie-learning-grid article{min-width:0;padding:11px;border:1px solid var(--line);border-radius:9px;background:#0b1723}
+.aie-learning-grid small{display:block;color:var(--muted);font-size:9px;font-weight:850;letter-spacing:.08em;margin-bottom:6px}
+.aie-learning-grid strong{display:block;font-size:13px;line-height:1.4;color:var(--text);overflow-wrap:anywhere}
+.aie-learning-grid span{display:block;color:var(--muted);font-size:11px;line-height:1.5;margin-top:5px}
+.aie-learning-caution{margin-top:11px;padding:9px 11px;border-left:3px solid #d6a65a;background:#211d17;color:#e7c994;font-size:10px;line-height:1.5}
+.aie-source-narrative>summary,.aie-shared-evidence>summary{cursor:pointer;color:var(--muted);font-size:11px;font-weight:750;padding:4px 0}
+.aie-shared-evidence{margin-top:12px;padding:11px;border:1px solid var(--line);border-radius:9px;background:#0b1420}
+.aie-shared-evidence #aie-shared-evidence{font-size:11px;line-height:1.6;color:var(--muted);padding-top:8px}
+.mentor-scenario-card .scenario-learning-status{font-size:11px;line-height:1.55;margin:8px 0;color:var(--text)}
+.mentor-scenario-card .scenario-condition{padding:9px 10px;border-radius:7px;background:#132332;font-size:11px;line-height:1.5}
+.mentor-scenario-card .scenario-condition b{display:block;color:var(--cyan);font-size:9px;letter-spacing:.07em;margin-bottom:4px}
+.mentor-scenario-card details{margin-top:9px;border-top:1px solid var(--line);padding-top:8px}
+.mentor-scenario-card details summary{cursor:pointer;color:var(--muted);font-size:10px;font-weight:700}
+.mentor-scenario-card .scenario-review-explainer{font-size:10px;line-height:1.45;color:var(--muted);margin-top:9px}
+@media(max-width:767px){.aie-learning-grid{grid-template-columns:1fr}.aie-learning-brief{padding:13px}.aie-learning-brief>p{font-size:12px}}
+
 </style></head>
 <body><main>
 <header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
@@ -2597,18 +2620,33 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
    <div class="sub">BTCUSD · completed 30m auction observations · descriptive research · no trade instructions or order routing</div>
   </div><span class="pill">RESEARCH · SHADOW ONLY</span>
  </div>
+ <section class="aie-learning-brief" aria-label="AI mentor learning summary">
+  <div class="aie-learning-kicker">MARKET IN ONE MINUTE · LEARN THE AUCTION</div>
+  <h2 id="aie-learning-title">Waiting for the latest completed auction</h2>
+  <p id="aie-learning-summary">The mentor will explain price location, developing value and what evidence is still missing.</p>
+  <div class="aie-learning-grid">
+   <article><small>WHERE IS PRICE?</small><strong id="aie-learning-location">Awaiting evidence</strong><span id="aie-learning-location-detail">Completed 30m close and developing value relationship.</span></article>
+   <article><small>WHAT DOES IT MEAN?</small><strong id="aie-learning-meaning">Not yet assessed</strong><span id="aie-learning-meaning-detail">A location description is not a directional prediction.</span></article>
+   <article><small>WHAT IS THE AI WATCHING?</small><strong id="aie-learning-watch">Awaiting scenario conditions</strong><span id="aie-learning-watch-detail">The next evidence required will appear here.</span></article>
+  </div>
+  <div class="aie-learning-caution" id="aie-learning-caution">Research only. Developing Phase 1B TPO is provisional and is not certified for canonical AMT V1.7 parity.</div>
+ </section>
  <div class="shadow-v2-grid" id="aie-kpis">
   <div class="shadow-v2-card">Waiting for first ledger report…</div>
  </div>
  <div class="mentor-processing-status" id="aie-processing-status" aria-live="polite">Waiting for the first report; candle timing is not yet anchored.</div>
- <div class="research-preview">
-  <h3>AUCTION NARRATIVE</h3>
+ <details class="research-preview aie-source-narrative">
+  <summary>Technical source narrative · original observer text</summary>
   <div id="aie-narrative" aria-live="polite">Waiting for the first completed report.</div>
- </div>
+ </details>
  <section class="mentor-scenario-section" aria-label="Conditional scenario cards">
   <h3>CONDITIONAL SCENARIOS · RESEARCH ONLY · SHADOW ONLY</h3>
-  <div class="sub">Uses provisional Phase1B prototype TPO · not certified canonical V1.7 parity · references only, no orders</div>
+  <div class="sub">Hypotheses being monitored · a scenario is not an active signal or a trade instruction.</div>
   <div class="mentor-scenario-grid" id="aie-scenarios"><div class="mentor-scenario-card">Waiting for scenario evidence.</div></div>
+  <details class="aie-shared-evidence" id="aie-shared-evidence-details">
+   <summary>Shared evidence used across scenarios · timestamps and source notes</summary>
+   <div id="aie-shared-evidence">Waiting for timestamped evidence.</div>
+  </details>
  </section>
  <div class="mentor-evidence-grid"><div class="mentor-evidence-item"><h3>OBSERVED EVIDENCE &amp; DATA QUALITY</h3><div class="sub" id="aie-evidence">Evidence and data-quality details will appear here.</div></div><div class="mentor-evidence-item"><h3>ALTERNATIVE HYPOTHESES / COUNTER-EVIDENCE</h3><div class="sub" id="aie-hypotheses">No alternative hypotheses supplied yet.</div></div></div>
  <details class="research-audit"><summary>Reference engine comparisons · audit detail</summary>
@@ -3200,6 +3238,63 @@ function renderAieBarTiming(report,nowValue=new Date()){
    : 'The scheduled target '+workflow+' has passed; waiting for a refreshed immutable report.';
  node.textContent=timing.status+' · '+detail+' Last processed report close: '+processed+'.';
 }
+function renderAieLearningBrief(report,current){
+ const profile=current.developing_profile||{};
+ const price=Number(current.last_close);
+ const low=Number(current.session_low),high=Number(current.session_high);
+ const state=String(report.mentor_state||'UNAVAILABLE');
+ const stateLabels={
+  PRICE_WITHIN_DEVELOPING_VALUE:'Price is inside developing value',
+  PRICE_ABOVE_DEVELOPING_VALUE:'Price is above developing value',
+  PRICE_BELOW_DEVELOPING_VALUE:'Price is below developing value'
+ };
+ const locationLabels={
+  WITHIN_DEVELOPING_VALUE:'Inside developing value',
+  ABOVE_DEVELOPING_VALUE:'Above developing value',
+  BELOW_DEVELOPING_VALUE:'Below developing value'
+ };
+ const location=locationLabels[current.price_location]||stateLabels[state]||state.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase());
+ const fmt=v=>Number.isFinite(Number(v))?Number(v).toLocaleString('en-US',{maximumFractionDigits:2}):'Unavailable';
+ const poc=profile.poc||{};
+ const pocLow=Number(poc.low),pocHigh=Number(poc.high);
+ const vah=Number(profile.vah),val=Number(profile.val);
+ let pocRelation='POC relationship unavailable';
+ if(Number.isFinite(price)&&Number.isFinite(pocLow)&&Number.isFinite(pocHigh)){
+  pocRelation=price<pocLow?'Latest close is below the developing POC band.':price>pocHigh?'Latest close is above the developing POC band.':'Latest close is within the developing POC band.';
+ }
+ const title=stateLabels[state]||('Current auction state · '+state.replaceAll('_',' '));
+ let meaning='This is a description of where the auction is trading. Location alone does not prove acceptance, rejection or future direction.';
+ if(current.price_location==='WITHIN_DEVELOPING_VALUE'){
+  meaning='Price is trading between the developing value boundaries. The market is currently inside its developing value area; this alone does not establish directional control.';
+ }else if(current.price_location==='ABOVE_DEVELOPING_VALUE'){
+  meaning='Price is currently above the developing value area. A completed close outside value is a location observation; sustained acceptance still needs separate evidence.';
+ }else if(current.price_location==='BELOW_DEVELOPING_VALUE'){
+  meaning='Price is currently below the developing value area. A completed close outside value is a location observation; sustained acceptance still needs separate evidence.';
+ }
+ const pct=Number(current.price_change_pct_from_open);
+ const pctText=Number.isFinite(pct)?' Auction change from open: '+(pct>0?'+':'')+pct.toFixed(2)+'%.':'';
+ const summary=Number.isFinite(price)
+  ?'The latest completed 30-minute candle closed at '+fmt(price)+'. '+meaning+pctText
+  :'The latest completed price observation is unavailable. '+meaning;
+ const profileDetail=Number.isFinite(val)&&Number.isFinite(vah)
+  ?'Developing VAL '+fmt(val)+' · POC '+(Number.isFinite(pocLow)&&Number.isFinite(pocHigh)?fmt(pocLow)+'–'+fmt(pocHigh):'Unavailable')+' · VAH '+fmt(vah)+'. '+pocRelation
+  :'Developing value references are unavailable; no value-area interpretation is shown.';
+ const scenarios=current.conditional_scenarios||[];
+ const unmet=scenarios.filter(x=>x.id!=='STAND_ASIDE'&&x.status!=='CONDITIONAL');
+ const watch=unmet.map(x=>x.title||x.id).filter(Boolean).join(' · ');
+ const watchDetail=unmet.map(x=>(x.title||x.id)+': '+(x.trigger||'required condition unavailable')).join(' ');
+ document.getElementById('aie-learning-title').textContent=title;
+ document.getElementById('aie-learning-summary').textContent=summary;
+ document.getElementById('aie-learning-location').textContent=location;
+ document.getElementById('aie-learning-location-detail').textContent=profileDetail;
+ document.getElementById('aie-learning-meaning').textContent=current.location_episode&&current.location_episode.label||'Current location';
+ document.getElementById('aie-learning-meaning-detail').textContent=meaning;
+ document.getElementById('aie-learning-watch').textContent=watch||'No conditional scenario payload';
+ document.getElementById('aie-learning-watch-detail').textContent=watchDetail||'No next-condition detail is currently available.';
+ const provisional=profile.method&&String(profile.method).includes('prototype');
+ document.getElementById('aie-learning-caution').textContent=(provisional?'Profile caveat: '+profile.method+' is provisional and is not certified for canonical AMT V1.7 parity. ':'Profile methodology status is not specified. ')+
+  'Futures OI and options OI are descriptive context only. No strategy signal, entry, stop-loss or trade instruction is generated.';
+}
 setInterval(()=>{if(latestAieTimingReport)renderAieBarTiming(latestAieTimingReport);},30000);
 
 async function refreshAuctionIntelligence(){
@@ -3235,37 +3330,49 @@ async function refreshAuctionIntelligence(){
   renderAieBarTiming(report);
    await refreshShadowTradeManager();
   document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
+  renderAieLearningBrief(report,current);
   const dq=report.data_quality||{};
   const evidence=report.evidence||{};
   const auction=evidence.auction||{};
   const current=auction.current||{};
   const scenarioCards=current.conditional_scenarios||[];
-  const provenanceOrder=['Price / AMT','Futures OI','Options OI Walls'];
   const persistedScenarioCards=report.scenario_card_records||[];
+  const scenarioStatusCopy=item=>{
+   if(item.status==='NOT_MET')return 'Not established yet. The required condition has not appeared in the completed-bar evidence, so this remains a hypothesis being monitored.';
+   if(item.status==='CONDITIONAL')return 'Conditional research state. Review the evidence and qualification before deciding whether to track it in shadow.';
+   if(item.status==='ACTIVE_DEFAULT')return 'Default research stance. Neither conditional scenario is established, or the evidence is not sufficient. This is not a trade recommendation.';
+   return 'The observer has not supplied a recognised status explanation. Treat this scenario as unresolved.';
+  };
   const scenarioField=(label,value)=>'<div><dt>'+escHtml(label)+'</dt><dd>'+escHtml(value||'Unavailable')+'</dd></div>';
   document.getElementById('aie-scenarios').innerHTML=scenarioCards.map(item=>{
-   const provenance=(item.evidence_provenance||[]).slice().sort((a,b)=>provenanceOrder.indexOf(a.layer)-provenanceOrder.indexOf(b.layer)).map(layer=>
-    '<div><b>'+escHtml(layer.layer)+'</b> · '+escHtml(layer.status||'UNAVAILABLE')+' · '+escHtml(stamp(layer.timestamp))+'<br>'+escHtml(layer.detail||'')
-   ).join('');
    const review=persistedScenarioCards.find(row=>row.scenario_key===item.id)||{};
    const active=['CONDITIONAL','ACTIVE_DEFAULT'].includes(item.status);
    const cardId=review.scenario_card_id||'';
-   const reviewed=review.decision?('Reviewed '+review.decision+' by '+review.reviewer+' · '+stamp(review.reviewed_at)):'';
+   const reviewed=review.decision?('Human review recorded: '+review.decision+' by '+review.reviewer+' · '+stamp(review.reviewed_at)):'No human review recorded.';
    const persistedAdmissionRetry=review.decision==='APPROVE_TRACK_SHADOW'&&review.review_id?
-    '<button type="button" class="scenario-review-button scenario-admit-retry" data-review-id="'+escHtml(review.review_id)+'" data-idempotency-key="'+shadowTradeRequestKey()+'">Retry / confirm shadow admission</button>':'';
+    '<button type="button" class="scenario-review-button scenario-admit-retry" data-review-id="'+escHtml(review.review_id)+'" data-idempotency-key="'+shadowTradeRequestKey()+'">Retry shadow admission</button>':'';
    const reviewControls='<div class="scenario-review-controls">'+
-    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="APPROVE_TRACK_SHADOW" '+(!cardId||!active||review.decision?'disabled':'')+'>Approve / Track in Shadow</button>'+
-    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="REJECT" '+(!cardId||!active||review.decision?'disabled':'')+'>Reject</button>'+
+    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="APPROVE_TRACK_SHADOW" '+(!cardId||!active||review.decision?'disabled':'')+'>Approve for shadow tracking</button>'+
+    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="REJECT" '+(!cardId||!active||review.decision?'disabled':'')+'>Reject for shadow tracking</button>'+
     persistedAdmissionRetry+
-    '<span class="scenario-review-message">'+escHtml(reviewed||(!cardId?'Waiting for approved AIE migration/card persistence.':(!active?'Review controls apply to active conditional/default cards.':'No human review recorded.')) )+'</span></div>';
+    '<span class="scenario-review-message">'+escHtml(reviewed||(!cardId?'Review unavailable until scenario-card persistence is configured.':'No human review recorded.'))+'</span></div>';
    const visualState=item.status==='NOT_MET'?' scenario-not-met':(item.status==='CONDITIONAL'?' scenario-active-conditional':'');
+   const technical='<details><summary>Technical references · evidence and qualification</summary><dl>'+
+    scenarioField('Entry reference',item.entry_reference)+scenarioField('Invalidation reference',item.hard_stop_invalidation)+
+    scenarioField('Target reference',item.target)+'</dl><div class="scenario-provenance">'+escHtml(item.qualification||'Conditional research only.')+'</div></details>';
    return '<article class="mentor-scenario-card'+visualState+'" data-scenario-status="'+escHtml(item.status||'UNAVAILABLE')+'"><h4>'+escHtml(item.title||item.id)+'</h4>'+
-    '<div class="scenario-status">'+escHtml(item.status||'UNAVAILABLE')+' · '+escHtml(item.direction||'UNRESOLVED')+'</div><dl>'+
-    scenarioField('Trigger',item.trigger)+scenarioField('Entry Reference',item.entry_reference)+
-    scenarioField('Hard Stop / Invalidation',item.hard_stop_invalidation)+scenarioField('Target',item.target)+
-    '</dl><div class="scenario-provenance"><b>Timestamped Evidence Provenance</b>'+provenance+'</div>'+
-    '<div class="scenario-provenance">'+escHtml(item.qualification||'Conditional research only.')+'</div>'+reviewControls+'</article>';
+    '<div class="scenario-status">'+escHtml(item.status||'UNAVAILABLE')+' · '+escHtml(item.direction||'UNRESOLVED')+'</div>'+
+    '<p class="scenario-learning-status">'+escHtml(scenarioStatusCopy(item))+'</p>'+
+    '<div class="scenario-condition"><b>WHAT MUST HAPPEN / WHAT THE AI IS WATCHING</b>'+escHtml(item.trigger||'No trigger condition supplied.')+'</div>'+
+    technical+
+    '<div class="scenario-review-explainer">Human review records whether this scenario should enter shadow tracking. Approval does not place an order or use real capital.</div>'+reviewControls+'</article>';
   }).join('')||'<div class="mentor-scenario-card">No scenario payload recorded.</div>';
+  const provenanceOrder=['Price / AMT','Futures OI','Options OI Walls'];
+  const sharedProvenance=(scenarioCards[0]&&scenarioCards[0].evidence_provenance||[])
+   .slice().sort((a,b)=>provenanceOrder.indexOf(a.layer)-provenanceOrder.indexOf(b.layer));
+  document.getElementById('aie-shared-evidence').innerHTML=sharedProvenance.map(layer=>
+   '<div><b>'+escHtml(layer.layer)+'</b> · '+escHtml(layer.status||'UNAVAILABLE')+' · '+escHtml(stamp(layer.timestamp))+'<br>'+escHtml(layer.detail||'')+'</div>'
+  ).join('')||'No shared evidence provenance supplied.';
   // Delegate from the stable document root so clicks survive repeated innerHTML
   // refreshes of the scenario cards. Buttons themselves are recreated every poll.
   document.addEventListener('click',async event=>{
