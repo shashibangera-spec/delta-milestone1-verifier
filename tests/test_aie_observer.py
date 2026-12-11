@@ -11,7 +11,8 @@ from aie_observer_safety import (
     validate_dsn_target, validate_rows, valid_ohlc,
 )
 from auction_observer_phase1b import (
-    _verify_actual_connection, build_tpo_profile, fingerprint_inputs, location_episode_and_wick_metadata, summarize_session,
+    _verify_actual_connection, auction_state_for_locations, build_tpo_profile,
+    fingerprint_inputs, location_episode_and_wick_metadata, summarize_session,
 )
 
 UTC = timezone.utc
@@ -338,6 +339,53 @@ class AIEObserverSafetyTests(unittest.TestCase):
         before = repr(source)
         stable_candle_fingerprint_rows(source)
         self.assertEqual(repr(source), before)
+
+
+class AuctionStateClassificationTests(unittest.TestCase):
+    def test_two_same_side_completed_closes_establish_acceptance(self):
+        result = auction_state_for_locations([
+            "WITHIN_DEVELOPING_VALUE",
+            "BELOW_DEVELOPING_VALUE",
+            "BELOW_DEVELOPING_VALUE",
+        ])
+        self.assertEqual(result["state"], "ACCEPTED_OUTSIDE_VALUE")
+        self.assertEqual(result["completed_closes_outside_value"], 2)
+
+    def test_same_side_closes_separated_by_missing_candle_do_not_establish_acceptance(self):
+        result = auction_state_for_locations(
+            ["BELOW_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"],
+            [START, START + timedelta(hours=1)],
+        )
+        self.assertEqual(result["state"], "EXPLORING_OUTSIDE_VALUE")
+        self.assertEqual(result["completed_closes_outside_value"], 1)
+
+    def test_one_close_outside_value_is_exploration_not_acceptance(self):
+        result = auction_state_for_locations([
+            "WITHIN_DEVELOPING_VALUE", "ABOVE_DEVELOPING_VALUE"
+        ])
+        self.assertEqual(result["state"], "EXPLORING_OUTSIDE_VALUE")
+        self.assertEqual(result["completed_closes_outside_value"], 1)
+
+    def test_opposite_side_closes_do_not_combine_to_create_acceptance(self):
+        result = auction_state_for_locations([
+            "WITHIN_DEVELOPING_VALUE",
+            "ABOVE_DEVELOPING_VALUE",
+            "BELOW_DEVELOPING_VALUE",
+        ])
+        self.assertEqual(result["state"], "EXPLORING_OUTSIDE_VALUE")
+        self.assertEqual(result["completed_closes_outside_value"], 1)
+
+    def test_return_inside_after_outside_is_failed_auction(self):
+        result = auction_state_for_locations([
+            "BELOW_DEVELOPING_VALUE", "WITHIN_DEVELOPING_VALUE"
+        ])
+        self.assertEqual(result["state"], "FAILED_AUCTION_RETURN_TO_VALUE")
+
+    def test_inside_value_without_recent_outside_close_is_balanced(self):
+        result = auction_state_for_locations([
+            "WITHIN_DEVELOPING_VALUE", "WITHIN_DEVELOPING_VALUE"
+        ])
+        self.assertEqual(result["state"], "INSIDE_VALUE_BALANCED")
 
 
 if __name__ == "__main__":

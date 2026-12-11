@@ -332,7 +332,8 @@ def test_live_intraday_swing_is_unavailable_without_current_completed_candles():
 
 def test_dashboard_renders_live_intraday_swing_as_descriptive_visual_aid():
     from browser_dashboard.main import HTML
-    assert "LIVE INTRADAY SWING VS PRIOR DAY" in HTML
+    assert "LIVE RANGE COMPARISON VS PRIOR AUCTION" in HTML
+    assert "NOT CONFIRMED SWING STRUCTURE" in HTML
     assert "factual comparison of completed 30m candles" in HTML
 
 
@@ -1607,7 +1608,7 @@ def test_phase1_mentor_first_hierarchy_and_btc_scope_are_explicit():
     auction_map = HTML.index('id="btc-auction-map"')
     evidence = HTML.index('id="btc-evidence-context"')
     assert btc_view < mentor < auction_map < evidence
-    assert "AUCTION INTELLIGENCE · MENTOR" in HTML
+    assert "BTC AUCTION STATE OBSERVER" in HTML
     assert "BTCUSD · completed 30m auction observations" in HTML
     assert 'id="aie-hypotheses"' in HTML
     assert "ALTERNATIVE HYPOTHESES / COUNTER-EVIDENCE" in HTML
@@ -2130,16 +2131,16 @@ def test_aie_reader_resolves_ipv4_and_uses_existing_neon_tls_policy(monkeypatch)
     assert "SET TRANSACTION READ ONLY" in connect_calls["queries"]
 
 
-def test_auction_intelligence_conditional_scenario_cards_render_all_fields_and_provenance():
+def test_auction_intelligence_panel_renders_observational_structure_not_trade_scenarios():
     from browser_dashboard.main import HTML
     assert 'id="aie-scenarios"' in HTML
-    assert "CONDITIONAL SCENARIOS" in HTML
-    assert "WHAT MUST HAPPEN / WHAT THE AI IS WATCHING" in HTML
-    for label in ("Entry reference","Invalidation reference","Target reference"):
-        assert "scenarioField('"+label+"'" in HTML
+    assert "STRUCTURAL EVENTS · OBSERVATION ONLY" in HTML
+    assert "No trade instructions or shadow admissions are generated here." in HTML
+    assert "CONFIRMED_STRUCTURAL_HIGH" in HTML
+    assert "CONFIRMED_STRUCTURAL_LOW" in HTML
+    assert "No LONG/SHORT call or trade instruction is generated." in HTML
     assert "Shared evidence used across scenarios" in HTML
     assert "Price / AMT" in HTML and "Futures OI" in HTML and "Options OI Walls" in HTML
-    assert "SHADOW ONLY" in HTML
     assert "not certified for canonical AMT V1.7 parity" in HTML
 
 
@@ -2380,8 +2381,9 @@ def test_aie_learner_first_mentor_summary_and_shared_scenario_evidence_are_rende
     ):
         assert element_id in HTML
     assert "function renderAieLearningBrief(report,current)" in HTML
-    assert "Price is trading between the developing value boundaries." in HTML
-    assert "location alone does not establish directional control" in HTML
+    assert "INSIDE_VALUE_BALANCED" in HTML
+    assert "ACCEPTED_OUTSIDE_VALUE" in HTML
+    assert "Market structure is assessed independently from auction location." in HTML
     assert "Profile caveat:" in HTML
 
 
@@ -2415,17 +2417,24 @@ def test_aie_refresh_renders_learner_and_scenarios_without_temporal_dead_zone():
                                    "poc": {"low": 46800, "high": 46850},
                                    "vah": 47050, "val": 46500},
             "location_episode": {"label": "Inside developing value", "state": "WITHIN_DEVELOPING_VALUE"},
-            "conditional_scenarios": [
-                {"id": "EDGE_FADE", "title": "EDGE FADE", "status": "NOT_MET",
-                 "direction": "UNRESOLVED", "trigger": "Requires one failed breakout wick",
-                 "entry_reference": None, "hard_stop_invalidation": None, "target": None,
-                 "evidence_provenance": [{"layer": "Price / AMT", "status": "AVAILABLE",
-                     "timestamp": "2026-12-11T13:00:00Z", "detail": "Prototype profile observation"}]},
-                {"id": "STAND_ASIDE", "title": "STAND ASIDE", "status": "ACTIVE_DEFAULT",
-                 "direction": "NONE", "trigger": "Default while evidence is incomplete",
-                 "entry_reference": None, "hard_stop_invalidation": None, "target": None,
-                 "evidence_provenance": []}
-            ]
+            "auction_state": {"state": "ACCEPTED_OUTSIDE_VALUE",
+                              "latest_location": "BELOW_DEVELOPING_VALUE",
+                              "acceptance_rule": "Two same-side completed closes outside value."},
+            "market_structure": {
+                "condition": "LOWER_HIGHS_LOWER_LOWS",
+                "condition_label": "Lower highs / lower lows",
+                "last_change": "Confirmed structural high 47,000.00.",
+                "next_observation": "Watch for a completed 30m close below the reaction low.",
+                "developing_high": {"price": 47_100},
+                "developing_low": None,
+                "confirmed_highs": [{"price": 47_000}],
+                "confirmed_lows": [{"price": 46_000}],
+                "events": [{"type": "CONFIRMED_STRUCTURAL_HIGH", "price": 47_000,
+                            "confirmation_reason": "Confirmed after a later completed close.",
+                            "confirmation_candle_close": "2026-12-11T13:30:00Z"},
+                           {"type": "CANDIDATE_HIGH_STARTED", "price": 47_100}]
+            },
+            "conditional_scenarios": []
         }}},
         "hypotheses": [], "scenario_card_records": []
     }
@@ -2460,14 +2469,28 @@ Promise.resolve(execution).then(() => {
   const get = id => context.document.getElementById(id);
   if (!get('aie-learning-summary').textContent.includes('46,739.5'))
     throw new Error('learner summary was not populated');
-  if (!get('aie-learning-location').textContent.includes('Inside developing value'))
+  if (!get('aie-learning-location').textContent.includes('Below developing value'))
     throw new Error('learner location was not populated');
+  if (!get('aie-learning-title').textContent.includes('Accepted outside value'))
+    throw new Error('auction state was not populated');
+  if (!get('aie-learning-meaning').textContent.includes('Lower highs / lower lows'))
+    throw new Error('independent market structure was not populated');
+  if (!get('aie-learning-watch').textContent.includes('completed 30m close'))
+    throw new Error('next structural observation was not populated');
+  if (!get('aie-learning-watch-detail').textContent.includes('47,000'))
+    throw new Error('last confirmed high reference was not shown');
+  if (!get('aie-learning-watch-detail').textContent.includes('46,000'))
+    throw new Error('last confirmed low reference was not shown');
   if (!get('aie-learning-caution').textContent.includes('range_overlap_tpo_prototype_v1'))
     throw new Error('prototype caveat was not populated');
-  if (!get('aie-scenarios').innerHTML.includes('EDGE FADE'))
-    throw new Error('conditional scenario card was not rendered');
-  if (!get('aie-shared-evidence').innerHTML.includes('Price / AMT'))
-    throw new Error('shared evidence was not rendered');
+  if (!get('aie-structural-events-list').innerHTML.includes('Confirmed structural high'))
+    throw new Error('structural event was not rendered');
+  if (get('aie-structural-events-list').innerHTML.includes('Developing candidate high'))
+    throw new Error('non-meaningful candidate event was shown in the event feed');
+  if (get('aie-scenarios').innerHTML.includes('EDGE FADE'))
+    throw new Error('legacy directional scenario was still rendered');
+  if (!get('aie-shared-evidence').innerHTML.includes('No shared evidence provenance supplied.'))
+    throw new Error('legacy scenario evidence was not correctly isolated from observer events');
   if (get('aie-status').textContent.includes('unavailable:'))
     throw new Error('refresh entered its error handler: ' + get('aie-status').textContent);
 }).catch(error => { process.stderr.write(error.stack || String(error)); process.exit(1); });
@@ -2478,11 +2501,11 @@ Promise.resolve(execution).then(() => {
     result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr or result.stdout
 
-def test_aie_scenarios_explain_missing_conditions_without_repeating_provenance():
+def test_aie_observer_does_not_render_legacy_directional_scenario_copy():
     from browser_dashboard.main import HTML
-    assert "Not established yet. The required condition has not appeared" in HTML
-    assert "WHAT MUST HAPPEN / WHAT THE AI IS WATCHING" in HTML
-    assert "Shared evidence used across scenarios" in HTML
+    assert "STRUCTURAL EVENTS · OBSERVATION ONLY" in HTML
+    assert "No trade instructions or shadow admissions are generated here." in HTML
+    assert "Separate shadow scenario review · legacy human-review workflow" in HTML
     assert "Approve for shadow tracking" in HTML
     assert "Approval does not place an order or use real capital." in HTML
     assert "<summary>Technical references · evidence and qualification</summary>" in HTML
