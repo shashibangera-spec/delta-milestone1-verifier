@@ -2134,9 +2134,10 @@ def test_auction_intelligence_conditional_scenario_cards_render_all_fields_and_p
     from browser_dashboard.main import HTML
     assert 'id="aie-scenarios"' in HTML
     assert "CONDITIONAL SCENARIOS" in HTML
-    for label in ("Trigger","Entry Reference","Hard Stop / Invalidation","Target"):
+    assert "WHAT MUST HAPPEN / WHAT THE AI IS WATCHING" in HTML
+    for label in ("Entry reference","Invalidation reference","Target reference"):
         assert "scenarioField('"+label+"'" in HTML
-    assert "Timestamped Evidence Provenance" in HTML
+    assert "Shared evidence used across scenarios" in HTML
     assert "Price / AMT" in HTML and "Futures OI" in HTML and "Options OI Walls" in HTML
     assert "SHADOW ONLY" in HTML
     assert "not certified canonical V1.7 parity" in HTML
@@ -2176,7 +2177,7 @@ def test_human_review_writer_url_is_pinned_to_aie_branch_and_dedicated_role(monk
 def test_human_review_dashboard_controls_are_authenticated_csrf_and_idempotency_protected():
     import inspect
     from browser_dashboard.main import HTML, review_auction_scenario, index
-    assert "Approve / Track in Shadow" in HTML
+    assert "Approve for shadow tracking" in HTML
     assert 'data-review-decision="REJECT"' in HTML
     assert "__AIE_CSRF_TOKEN__" in HTML
     source=inspect.getsource(review_auction_scenario)
