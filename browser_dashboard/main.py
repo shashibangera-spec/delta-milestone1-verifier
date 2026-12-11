@@ -3266,7 +3266,7 @@ function renderAieLearningBrief(report,current){
  const title=stateLabels[state]||('Current auction state · '+state.replaceAll('_',' '));
  let meaning='This is a description of where the auction is trading. Location alone does not prove acceptance, rejection or future direction.';
  if(current.price_location==='WITHIN_DEVELOPING_VALUE'){
-  meaning='Price is trading between the developing value boundaries. The market is currently inside its developing value area; this alone does not establish directional control.';
+  meaning='Price is trading between the developing value boundaries. The market is currently inside its developing value area; location alone does not establish directional control.';
  }else if(current.price_location==='ABOVE_DEVELOPING_VALUE'){
   meaning='Price is currently above the developing value area. A completed close outside value is a location observation; sustained acceptance still needs separate evidence.';
  }else if(current.price_location==='BELOW_DEVELOPING_VALUE'){
