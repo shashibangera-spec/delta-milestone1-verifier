@@ -365,7 +365,9 @@ class SingleCycleExitCodeTests(unittest.TestCase):
         with patch.object(cc.psycopg, "connect", return_value=self._fake_conn()), \
              patch.object(cc, "process_cycle", return_value=False), \
              patch.object(cc, "latest_pair_covers", return_value=False), \
-             patch.object(cc, "collect_xaut_safely", return_value=True):
+             patch.object(cc, "collect_xaut_safely", return_value=True), \
+             patch.object(cc.time, "monotonic", side_effect=[0, cc.MAX_RETRY_SECONDS]), \
+             patch.object(cc.time, "sleep"):
             self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 1)
 
     def test_one_shot_btc_pair_retries_until_exact_pair_is_ready(self):
