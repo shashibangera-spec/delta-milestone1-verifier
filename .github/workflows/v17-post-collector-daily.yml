@@ -50,7 +50,8 @@ jobs:
 
           session_date = session_date_for_collector_run(os.environ["COLLECTOR_CREATED_AT"])
           if session_date is None:
-              print("eligible=false" >> os.environ["GITHUB_OUTPUT"])
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("eligible=false\\n")
               print("Collector run is not the 00:02 UTC cycle; V1.7 persistence is skipped.")
           else:
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
