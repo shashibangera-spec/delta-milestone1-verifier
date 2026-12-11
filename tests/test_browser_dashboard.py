@@ -1608,7 +1608,7 @@ def test_phase1_mentor_first_hierarchy_and_btc_scope_are_explicit():
     auction_map = HTML.index('id="btc-auction-map"')
     evidence = HTML.index('id="btc-evidence-context"')
     assert btc_view < mentor < auction_map < evidence
-    assert "AUCTION INTELLIGENCE · MENTOR" in HTML
+    assert "BTC AUCTION STATE OBSERVER" in HTML
     assert "BTCUSD · completed 30m auction observations" in HTML
     assert 'id="aie-hypotheses"' in HTML
     assert "ALTERNATIVE HYPOTHESES / COUNTER-EVIDENCE" in HTML
