@@ -2623,13 +2623,13 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  <section class="aie-learning-brief" id="aie-learning-brief" aria-label="AI mentor learning summary">
   <div class="aie-learning-kicker">CONTINUOUS OBSERVATION · COMPLETED 30M CANDLES</div>
   <h2 id="aie-learning-title">Waiting for the latest completed auction</h2>
-  <p id="aie-learning-summary">The observer tracks auction location, confirmed structure and the next completed-candle evidence.</p>
+  <p id="aie-learning-summary">The latest close is compared with developing value. Earlier outside-value excursions are shown separately from the current state.</p>
   <div class="aie-learning-grid">
    <article><small>WHERE IS PRICE?</small><strong id="aie-learning-location">Awaiting evidence</strong><span id="aie-learning-location-detail">Completed 30m close and developing value relationship.</span></article>
-   <article><small>WHAT DOES IT MEAN?</small><strong id="aie-learning-meaning">Not yet assessed</strong><span id="aie-learning-meaning-detail">A location description is not a directional prediction.</span></article>
-   <article><small>NEXT STRUCTURAL OBSERVATION</small><strong id="aie-learning-watch">Awaiting scenario conditions</strong><span id="aie-learning-watch-detail">The next evidence required will appear here.</span></article>
+   <article><small>WHAT DOES IT MEAN?</small><strong id="aie-learning-meaning">Not yet assessed</strong><span id="aie-learning-meaning-detail">Auction location compares the latest close with developing value; structure compares confirmed swing highs and lows over time.</span></article>
+   <article><small>NEXT STRUCTURAL OBSERVATION</small><strong id="aie-learning-watch">Awaiting scenario conditions</strong><span id="aie-learning-watch-detail">A developing swing remains provisional until its later completed-candle confirmation condition occurs.</span></article>
   </div>
-  <div class="aie-learning-caution" id="aie-learning-caution">Research only. Developing Phase 1B TPO is provisional and is not certified for canonical AMT V1.7 parity.</div>
+  <div class="aie-learning-caution" id="aie-learning-caution">Research only. The developing TPO profile is provisional and is not certified for canonical AMT V1.7 parity.</div>
  </section>
  <div class="shadow-v2-grid" id="aie-kpis">
   <div class="shadow-v2-card">Waiting for first ledger report…</div>
@@ -3255,26 +3255,69 @@ function renderAieLearningBrief(report,current){
   const stateLabels={INSIDE_VALUE_BALANCED:'Inside value · balanced',EXPLORING_OUTSIDE_VALUE:'Exploring outside value',ACCEPTED_OUTSIDE_VALUE:'Accepted outside value',FAILED_AUCTION_RETURN_TO_VALUE:'Failed auction · returned to value',AUCTION_DATA_INCOMPLETE:'Auction data incomplete',DATA_DELAYED:'Source data delayed',UNAVAILABLE:'Auction state unavailable'};
   const locationLabels={WITHIN_DEVELOPING_VALUE:'Inside developing value',ABOVE_DEVELOPING_VALUE:'Above developing value',BELOW_DEVELOPING_VALUE:'Below developing value'};
   const fmt=v=>Number.isFinite(num(v))?num(v).toLocaleString('en-US',{maximumFractionDigits:2}):'Unavailable';
+  const timeLabel=value=>value?String(value).replace('T',' ').replace('Z',' UTC'):'time unavailable';
   const location=locationLabels[auction.latest_location||current.price_location]||'Price location unavailable';
   const reportState=String(report.mentor_state||'');
   const auctionState=stateLabels[reportState]&&['AUCTION_DATA_INCOMPLETE','DATA_DELAYED'].includes(reportState)
    ?stateLabels[reportState]:(stateLabels[auction.state]||'Auction state · '+String(auction.state||'UNAVAILABLE').replaceAll('_',' ').toLowerCase());
   const structureLabel=structure.condition_label||'Overlapping / unclear structure';
-  const meaning='Market structure is assessed independently from auction location. '+structureLabel+'. '+(structure.last_change||'No confirmed structural change recorded.');
   const pct=num(current.price_change_pct_from_open);
   const pctText=Number.isFinite(pct)?' Auction change from open: '+(pct>0?'+':'')+pct.toFixed(2)+'%.':'';
-  const summary=Number.isFinite(price)?'Latest completed 30-minute close: '+fmt(price)+'. '+auctionState+'. '+(auction.acceptance_rule||'Auction acceptance evidence unavailable.')+pctText:'Latest completed price observation unavailable. '+auctionState+'.';
+
+  let auctionExplanation='Auction location is unavailable until a completed close and developing value references are available.';
+  if(auction.latest_location==='WITHIN_DEVELOPING_VALUE'){
+   auctionExplanation='The latest completed close '+fmt(price)+' is between developing VAL '+fmt(profile.val)+' and VAH '+fmt(profile.vah)+'. The current location is inside value; this describes where price is now.';
+  }else if(auction.latest_location==='ABOVE_DEVELOPING_VALUE'||auction.latest_location==='BELOW_DEVELOPING_VALUE'){
+   const side=auction.latest_location==='ABOVE_DEVELOPING_VALUE'?'above':'below';
+   const closes=Number(auction.completed_closes_outside_value||0);
+   auctionExplanation=auction.state==='ACCEPTED_OUTSIDE_VALUE'
+    ?'The latest close is '+side+' developing value. '+closes+' adjacent completed 30-minute closes on the same side meet the observer’s descriptive acceptance condition; this is not a directional prediction.'
+    :'The latest close is '+side+' developing value, but only '+closes+' consecutive completed close(s) are outside. The two-close acceptance condition has not been met.';
+  }else if(auction.state==='FAILED_AUCTION_RETURN_TO_VALUE'){
+   auctionExplanation='The latest completed close has returned inside developing value after the immediately preceding close was outside. The outside attempt did not persist into the latest close.';
+  }else if(auction.state==='INSIDE_VALUE_BALANCED'){
+   auctionExplanation='The latest completed close is inside the developing value area. The current location is balanced.';
+  }
+
+  const episode=auction.latest_outside_episode||{};
+  let episodeExplanation='';
+  if(episode.returned_to_value){
+   const side=episode.side==='BELOW'?'below':'above';
+   episodeExplanation=' Earlier in this auction, '+Number(episode.completed_closes||0)+' consecutive completed close(s) were '+side+' developing value, from '+timeLabel(episode.first_candle_open)+' through '+timeLabel(episode.last_candle_open)+'. Price returned inside value on '+timeLabel(episode.return_candle_open)+'. That is a historical event, not the current location.';
+  }else if(episode.completed_closes){
+   episodeExplanation=' The latest outside-value run contains '+episode.completed_closes+' completed close(s) on the '+String(episode.side||'').toLowerCase()+' side.';
+  }
+  const summary=Number.isFinite(price)?'Latest completed 30-minute close: '+fmt(price)+'. '+auctionState+'. '+auctionExplanation+episodeExplanation+pctText:'Latest completed price observation unavailable. '+auctionState+'.';
+
   const poc=profile.poc||{},val=num(profile.val),vah=num(profile.vah),pocLow=num(poc.low),pocHigh=num(poc.high);
   const profileDetail=Number.isFinite(val)&&Number.isFinite(vah)?'Developing VAL '+fmt(val)+' · POC '+(Number.isFinite(pocLow)&&Number.isFinite(pocHigh)?fmt(pocLow)+'–'+fmt(pocHigh):'Unavailable')+' · VAH '+fmt(vah)+'.':'Developing value references unavailable.';
-  const structureDetail=(structure.last_change||'No confirmed structural change recorded.')+(structure.data_gap?' Candle continuity gap detected; unfinished candidates were cleared.':'');
-  const watch=structure.next_observation||'Wait for completed 30-minute price candles.';
+  let meaning='Market structure is assessed independently from auction location. Auction location compares the latest close with developing value; market structure compares confirmed swing highs and lows over time. ';
+  if(structure.condition==='LOWER_HIGHS_LOWER_LOWS'){
+   meaning+='Confirmed swing highs and confirmed swing lows have both moved lower. Price can still be inside today’s developing value while that broader swing sequence remains lower.';
+  }else if(structure.condition==='HIGHER_HIGHS_HIGHER_LOWS'){
+   meaning+='Confirmed swing highs and confirmed swing lows have both moved higher. Price can still be inside today’s developing value while that broader swing sequence remains higher.';
+  }else{
+   meaning+='These observations can differ because one describes current value location and the other describes the sequence of confirmed swings.';
+  }
+  const structureDetail=meaning+' '+(structure.last_change||'No confirmed structural change recorded.')+(structure.data_gap?' Candle continuity gap detected; unfinished candidates were cleared.':'');
+
+  let watch=structure.next_observation||'Wait for completed 30-minute price candles.';
+  let watchExplanation='These are observation checkpoints based on completed candles, not trade triggers.';
+  const high=structure.developing_high||{},low=structure.developing_low||{};
+  if(high.reaction_reference!==null&&high.reaction_reference!==undefined){
+   watch='Watch for a completed 30m close below reaction low '+fmt(high.reaction_reference)+'.';
+   watchExplanation='The high at '+fmt(high.price)+' is still a candidate. Price then reacted down to '+fmt(high.reaction_reference)+' and recovered only to '+fmt(high.opposing_swing)+'. A later completed 30-minute close below '+fmt(high.reaction_reference)+' is required to confirm that high. If price does not close below it, the candidate remains unconfirmed; that alone does not establish a reversal.';
+  }else if(low.reaction_reference!==null&&low.reaction_reference!==undefined){
+   watch='Watch for a completed 30m close above reaction high '+fmt(low.reaction_reference)+'.';
+   watchExplanation='The low at '+fmt(low.price)+' is still a candidate. Price then reacted up to '+fmt(low.reaction_reference)+' and pulled back only to '+fmt(low.opposing_swing)+'. A later completed 30-minute close above '+fmt(low.reaction_reference)+' is required to confirm that low. If price does not close above it, the candidate remains unconfirmed; that alone does not establish a reversal.';
+  }
   const developing=[];
-  if(structure.developing_high)developing.push('Developing high '+fmt(structure.developing_high.price));
-  if(structure.developing_low)developing.push('Developing low '+fmt(structure.developing_low.price));
+  if(high.price!==undefined)developing.push('Developing high '+fmt(high.price));
+  if(low.price!==undefined)developing.push('Developing low '+fmt(low.price));
   const confirmedHigh=(structure.confirmed_highs||[]).slice(-1)[0];
   const confirmedLow=(structure.confirmed_lows||[]).slice(-1)[0];
   const referenceText='Last confirmed high: '+(confirmedHigh?fmt(confirmedHigh.price):'Unavailable')+' · Last confirmed low: '+(confirmedLow?fmt(confirmedLow.price):'Unavailable')+'.';
-  const watchDetail=(developing.length?developing.join(' · ')+'. ':'')+referenceText;
+  const watchDetail=watchExplanation+' '+(developing.length?developing.join(' · ')+'. ':'')+referenceText;
   document.getElementById('aie-learning-title').textContent=auctionState;
   document.getElementById('aie-learning-summary').textContent=summary;
   document.getElementById('aie-learning-location').textContent=location;
@@ -3284,8 +3327,9 @@ function renderAieLearningBrief(report,current){
   document.getElementById('aie-learning-watch').textContent=watch;
   document.getElementById('aie-learning-watch-detail').textContent=watchDetail;
   const provisional=profile.method&&String(profile.method).includes('prototype');
-  document.getElementById('aie-learning-caution').textContent=(provisional?'Profile caveat: '+profile.method+' is provisional and is not certified for canonical AMT V1.7 parity. ':'Profile methodology status is not specified. ')+'Auction state and market structure are independent observations. Futures OI and Options OI are descriptive context only. No LONG/SHORT call or trade instruction is generated.';
- }
+  document.getElementById('aie-learning-caution').textContent=(provisional?'Profile caveat: '+profile.method+' is provisional and is not certified for canonical AMT V1.7 parity. ':'Profile methodology status is not specified. ')+'Auction state and market structure are separate observations. Futures OI and Options OI are descriptive context only. No LONG/SHORT call or trade instruction is generated.';
+}
+
 
 setInterval(()=>{if(latestAieTimingReport)renderAieBarTiming(latestAieTimingReport);},30000);
 

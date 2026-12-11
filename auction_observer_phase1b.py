@@ -265,34 +265,73 @@ def _location_for_close(close: float | None, profile: dict) -> str:
 
 
 def auction_state_for_locations(prefix_states: list[str], candle_times: list[datetime] | None = None) -> dict:
-    """Classify auction location; acceptance requires adjacent completed 30m candles."""
+    """Classify current auction location and retain the latest outside-value episode."""
     if not prefix_states:
         return {"state": "UNAVAILABLE", "completed_closes_outside_value": 0,
-                "latest_location": "UNAVAILABLE", "previous_location": None}
+                "latest_location": "UNAVAILABLE", "previous_location": None,
+                "latest_outside_episode": None}
     current = prefix_states[-1]
     previous = prefix_states[-2] if len(prefix_states) > 1 else None
-    adjacent_previous = (
-        len(prefix_states) > 1 and (
+
+    def adjacent(left_index: int) -> bool:
+        return (
             candle_times is None
             or (len(candle_times) == len(prefix_states)
-                and candle_times[-1] - candle_times[-2] == timedelta(minutes=30))
+                and candle_times[left_index + 1] - candle_times[left_index] == timedelta(minutes=30))
         )
-    )
-    if current not in {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE", "WITHIN_DEVELOPING_VALUE"}:
+
+    def stamp(index: int | None):
+        if index is None or candle_times is None or len(candle_times) != len(prefix_states):
+            return None
+        value = candle_times[index]
+        return value.isoformat() if value is not None else None
+
+    adjacent_previous = len(prefix_states) > 1 and adjacent(len(prefix_states) - 2)
+    valid_locations = {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE", "WITHIN_DEVELOPING_VALUE"}
+    if current not in valid_locations:
         return {"state": "UNAVAILABLE", "completed_closes_outside_value": 0,
-                "latest_location": current, "previous_location": previous}
+                "latest_location": current, "previous_location": previous,
+                "latest_outside_episode": None}
+
     outside = current if current in {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"} else None
     count = 0
     if outside:
         for index in range(len(prefix_states) - 1, -1, -1):
             if prefix_states[index] != outside:
                 break
-            if count and candle_times is not None and (
-                len(candle_times) != len(prefix_states)
-                or candle_times[index + 1] - candle_times[index] != timedelta(minutes=30)
-            ):
+            if count and not adjacent(index):
                 break
             count += 1
+
+    episode_end = len(prefix_states) - 1 if outside else next(
+        (i for i in range(len(prefix_states) - 1, -1, -1)
+         if prefix_states[i] in {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"}),
+        None,
+    )
+    episode = None
+    if episode_end is not None:
+        episode_side = prefix_states[episode_end]
+        episode_start = episode_end
+        while episode_start > 0 and prefix_states[episode_start - 1] == episode_side and adjacent(episode_start - 1):
+            episode_start -= 1
+        episode_count = episode_end - episode_start + 1
+        return_index = episode_end + 1 if episode_end + 1 < len(prefix_states) else None
+        returned_inside = (
+            current == "WITHIN_DEVELOPING_VALUE"
+            and return_index is not None
+            and prefix_states[return_index] == "WITHIN_DEVELOPING_VALUE"
+            and adjacent(episode_end)
+        )
+        episode = {
+            "side": "ABOVE" if episode_side == "ABOVE_DEVELOPING_VALUE" else "BELOW",
+            "location": episode_side,
+            "completed_closes": episode_count,
+            "first_candle_open": stamp(episode_start),
+            "last_candle_open": stamp(episode_end),
+            "returned_to_value": returned_inside,
+            "return_candle_open": stamp(return_index) if returned_inside else None,
+        }
+
     if current == "WITHIN_DEVELOPING_VALUE" and adjacent_previous and previous in {
         "ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"
     }:
@@ -308,9 +347,9 @@ def auction_state_for_locations(prefix_states: list[str], candle_times: list[dat
         "completed_closes_outside_value": count,
         "latest_location": current,
         "previous_location": previous,
-        "acceptance_rule": "At least two consecutive completed 30m closes outside developing value on the same side; descriptive evidence only.",
+        "acceptance_rule": "Acceptance requires at least two adjacent completed 30m closes outside developing value on the same side; descriptive evidence only.",
+        "latest_outside_episode": episode,
     }
-
 
 def location_episode_and_wick_metadata(rows: list[dict]) -> dict:
     """Add observational metadata using unchanged prefix TPO calculations.
@@ -586,19 +625,70 @@ def build_narrative(session: dict, data_quality: dict, provisional: list[dict]) 
         f"to {session['session_high']:,.2f}, and the latest close is "
         f"{session['last_close']:,.2f}."
     )
-
     change = session.get("price_change_pct_from_open")
     if change is not None:
         parts.append(f"Price is {change:+.2f}% from the auction open.")
 
-    parts.append(
-        "Auction state: " + (session.get("auction_state") or {}).get("state", "UNAVAILABLE")
-        + ". " + str((session.get("auction_state") or {}).get("acceptance_rule", ""))
-    )
+    auction = session.get("auction_state") or {}
+    auction_state = auction.get("state", "UNAVAILABLE")
+    latest_location = auction.get("latest_location", session.get("price_location", "UNAVAILABLE"))
+    if latest_location == "WITHIN_DEVELOPING_VALUE" and auction_state == "FAILED_AUCTION_RETURN_TO_VALUE":
+        parts.append(
+            "Current auction state: failed auction attempt returned inside developing value. "
+            "The latest completed close is back between the developing VAL and VAH after "
+            "the immediately preceding close was outside."
+        )
+    elif latest_location == "WITHIN_DEVELOPING_VALUE":
+        parts.append(
+            "Current auction state: inside developing value. The latest completed close "
+            "is between the developing VAL and VAH, so the current location is balanced; "
+            "this does not describe the sequence of earlier candles."
+        )
+    elif latest_location in {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"}:
+        side = "above" if latest_location == "ABOVE_DEVELOPING_VALUE" else "below"
+        closes = int(auction.get("completed_closes_outside_value") or 0)
+        if auction_state == "ACCEPTED_OUTSIDE_VALUE":
+            parts.append(
+                f"Current auction state: accepted {side} developing value. "
+                f"{closes} adjacent completed 30-minute closes are outside value on the same side. "
+                "Acceptance is descriptive evidence, not a directional prediction."
+            )
+        else:
+            parts.append(
+                f"Current auction state: exploring {side} developing value. "
+                f"Only {closes} consecutive completed close(s) are outside value; "
+                "the two-close acceptance condition has not been met."
+            )
+    else:
+        parts.append(f"Current auction state: {auction_state}.")
+
+    episode = auction.get("latest_outside_episode") or {}
+    if episode.get("returned_to_value"):
+        side = "below" if episode.get("side") == "BELOW" else "above"
+        count = int(episode.get("completed_closes") or 0)
+        parts.append(
+            f"Earlier in this auction, {count} consecutive completed close(s) were {side} "
+            f"developing value, from {episode.get('first_candle_open') or 'an earlier candle'} "
+            f"through {episode.get('last_candle_open') or 'a later candle'}. Price then returned "
+            f"inside value on {episode.get('return_candle_open') or 'the following completed candle'}. "
+            "This is a historical location event; it does not replace the latest inside-value state."
+        )
+    elif episode and episode.get("completed_closes"):
+        parts.append(
+            f"The latest outside-value run contains {episode['completed_closes']} "
+            f"completed close(s) on the {str(episode.get('side', '')).lower()} side."
+        )
+
     structure = session.get("market_structure") or {}
+    structure_label = structure.get("condition_label", "Unavailable")
     parts.append(
-        "Independent market structure: " + str(structure.get("condition_label", "Unavailable"))
-        + ". " + str(structure.get("last_change", "No structural change description available"))
+        "Market structure is a separate observation: it compares confirmed swing highs "
+        "and lows over time, while auction location compares the latest close with "
+        "developing value. Price can therefore be inside value while confirmed swings "
+        f"remain {structure_label.lower()}."
+    )
+    parts.append(
+        str(structure.get("last_change", "No confirmed structural change description available"))
         + " " + str(structure.get("next_observation", ""))
     )
 
@@ -611,14 +701,12 @@ def build_narrative(session: dict, data_quality: dict, provisional: list[dict]) 
             "auction observation; this describes participation change and does "
             "not identify trader direction."
         )
-
     vol_multiple = session.get("latest_volume_multiple")
     if vol_multiple is not None:
         parts.append(
             f"Latest candle volume is {vol_multiple:.2f} times the average "
             "of the preceding available 20 candles."
         )
-
     profile = session.get("developing_profile", {})
     if profile.get("available"):
         parts.append(
@@ -644,27 +732,22 @@ def build_narrative(session: dict, data_quality: dict, provisional: list[dict]) 
         or not data_quality.get("auction_sequence", {}).get("sequence_complete", True)
         or data_quality.get("auction_sequence", {}).get("price_ohlc_quality", "PASS") != "PASS"
     ):
-        parts.append(
-            "Data-quality warning: OI alignment, OHLC validity, or candle continuity requires review."
-        )
+        parts.append("Data-quality warning: OI alignment, OHLC validity, or candle continuity requires review.")
     if data_quality.get("freshness") == "DATA_DELAYED":
         parts.append(
             "FEED WARNING: the latest finalized candle is behind the expected "
             "30-minute close. This report is stale and must not be treated as a fresh update."
         )
-
     if provisional:
         parts.append(
             f"{len(provisional)} provisional source row(s) exist. They are excluded "
             "from the narrative until finalized."
         )
-
     parts.append(
         "Interpretation remains observational: no strategy signal, entry, "
-        "stop-loss or trade instruction is generated in Phase 1B."
+        "stop-loss or trade instruction is generated by this continuous observer."
     )
     return " ".join(parts)
-
 
 def fetch_production_comparisons(conn) -> dict:
     """Read-only references. Their states are retained without forcing shared semantics."""

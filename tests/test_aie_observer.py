@@ -388,5 +388,45 @@ class AuctionStateClassificationTests(unittest.TestCase):
         self.assertEqual(result["state"], "INSIDE_VALUE_BALANCED")
 
 
+class AuctionOutsideEpisodeTests(unittest.TestCase):
+    def test_return_inside_preserves_latest_same_side_outside_episode(self):
+        times = [START + timedelta(minutes=30 * i) for i in range(4)]
+        result = auction_state_for_locations([
+            "WITHIN_DEVELOPING_VALUE",
+            "BELOW_DEVELOPING_VALUE",
+            "BELOW_DEVELOPING_VALUE",
+            "WITHIN_DEVELOPING_VALUE",
+        ], times)
+        self.assertEqual(result["state"], "FAILED_AUCTION_RETURN_TO_VALUE")
+        self.assertEqual(result["completed_closes_outside_value"], 0)
+        self.assertEqual(result["latest_outside_episode"]["side"], "BELOW")
+        self.assertEqual(result["latest_outside_episode"]["completed_closes"], 2)
+        self.assertTrue(result["latest_outside_episode"]["returned_to_value"])
+        self.assertEqual(result["latest_outside_episode"]["first_candle_open"], times[1].isoformat())
+        self.assertEqual(result["latest_outside_episode"]["last_candle_open"], times[2].isoformat())
+        self.assertEqual(result["latest_outside_episode"]["return_candle_open"], times[3].isoformat())
+
+    def test_latest_outside_episode_does_not_bridge_a_missing_candle(self):
+        times = [START, START + timedelta(minutes=30), START + timedelta(hours=1, minutes=30)]
+        result = auction_state_for_locations([
+            "BELOW_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE", "WITHIN_DEVELOPING_VALUE"
+        ], times)
+        episode = result["latest_outside_episode"]
+        self.assertEqual(episode["completed_closes"], 2)
+        self.assertFalse(episode["returned_to_value"])
+
+    def test_current_acceptance_count_remains_separate_from_historical_episode(self):
+        times = [START + timedelta(minutes=30 * i) for i in range(5)]
+        result = auction_state_for_locations([
+            "BELOW_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE",
+            "WITHIN_DEVELOPING_VALUE", "WITHIN_DEVELOPING_VALUE",
+            "WITHIN_DEVELOPING_VALUE",
+        ], times)
+        self.assertEqual(result["state"], "INSIDE_VALUE_BALANCED")
+        self.assertEqual(result["completed_closes_outside_value"], 0)
+        self.assertEqual(result["latest_outside_episode"]["completed_closes"], 2)
+        self.assertTrue(result["latest_outside_episode"]["returned_to_value"])
+
+
 if __name__ == "__main__":
     unittest.main()

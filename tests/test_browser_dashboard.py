@@ -2385,6 +2385,10 @@ def test_aie_learner_first_mentor_summary_and_shared_scenario_evidence_are_rende
     assert "ACCEPTED_OUTSIDE_VALUE" in HTML
     assert "Market structure is assessed independently from auction location." in HTML
     assert "Profile caveat:" in HTML
+    assert "developing TPO profile is provisional" in HTML
+    assert "Developing Phase 1B TPO" not in HTML
+    assert "Earlier outside-value excursions are shown separately" in HTML
+    assert "The latest close is compared with developing value" in HTML
 
 
 
@@ -2425,7 +2429,7 @@ def test_aie_refresh_renders_learner_and_scenarios_without_temporal_dead_zone():
                 "condition_label": "Lower highs / lower lows",
                 "last_change": "Confirmed structural high 47,000.00.",
                 "next_observation": "Watch for a completed 30m close below the reaction low.",
-                "developing_high": {"price": 47_100},
+                "developing_high": {"price": 47_100, "reaction_reference": 46_500, "opposing_swing": 46_800},
                 "developing_low": None,
                 "confirmed_highs": [{"price": 47_000}],
                 "confirmed_lows": [{"price": 46_000}],
@@ -2481,6 +2485,10 @@ Promise.resolve(execution).then(() => {
     throw new Error('last confirmed high reference was not shown');
   if (!get('aie-learning-watch-detail').textContent.includes('46,000'))
     throw new Error('last confirmed low reference was not shown');
+  if (!get('aie-learning-meaning-detail').textContent.includes('inside today’s developing value'))
+    throw new Error('location and structure distinction was not explained');
+  if (!get('aie-learning-watch-detail').textContent.includes('required to confirm that high'))
+    throw new Error('candidate swing confirmation was not explained');
   if (!get('aie-learning-caution').textContent.includes('range_overlap_tpo_prototype_v1'))
     throw new Error('prototype caveat was not populated');
   if (!get('aie-structural-events-list').innerHTML.includes('Confirmed structural high'))
