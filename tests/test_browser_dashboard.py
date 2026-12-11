@@ -2431,7 +2431,8 @@ def test_aie_refresh_renders_learner_and_scenarios_without_temporal_dead_zone():
                 "confirmed_lows": [{"price": 46_000}],
                 "events": [{"type": "CONFIRMED_STRUCTURAL_HIGH", "price": 47_000,
                             "confirmation_reason": "Confirmed after a later completed close.",
-                            "confirmation_candle_close": "2026-12-11T13:30:00Z"}]
+                            "confirmation_candle_close": "2026-12-11T13:30:00Z"},
+                           {"type": "CANDIDATE_HIGH_STARTED", "price": 47_100}]
             },
             "conditional_scenarios": []
         }}},
@@ -2480,6 +2481,8 @@ Promise.resolve(execution).then(() => {
     throw new Error('prototype caveat was not populated');
   if (!get('aie-structural-events-list').innerHTML.includes('Confirmed structural high'))
     throw new Error('structural event was not rendered');
+  if (get('aie-structural-events-list').innerHTML.includes('Developing candidate high'))
+    throw new Error('non-meaningful candidate event was shown in the event feed');
   if (get('aie-scenarios').innerHTML.includes('EDGE FADE'))
     throw new Error('legacy directional scenario was still rendered');
   if (!get('aie-shared-evidence').innerHTML.includes('Price / AMT'))
