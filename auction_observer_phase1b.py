@@ -748,29 +748,6 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
     }
 
     with ledger_connection(os.environ["AIE_LEDGER_DATABASE_URL"]) as conn:
-        with conn.transaction():
-            conn.execute(
-                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
-                (report["symbol"], f"{report['observer_version']}:{candle_open.isoformat()}"),
-            )
-            existing_candle = conn.execute(
-                """
-                SELECT report_id
-                FROM auction_intelligence.reports
-                WHERE symbol=%s AND candle_open=%s AND observer_version=%s
-                ORDER BY generated_at ASC
-                LIMIT 1
-                """,
-                (report["symbol"], candle_open, report["observer_version"]),
-            ).fetchone()
-            if existing_candle:
-                return {
-                    "written": False,
-                    "report_id": existing_candle["report_id"],
-                    "duplicate": True,
-                    "reason": "FIRST_WRITE_PER_CANDLE_IMMUTABLE",
-                    "input_fingerprint": fingerprint,
-                }
         identity = conn.execute("""
             SELECT
                 current_user,
@@ -803,6 +780,28 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
         print(f"AIE_LEDGER_CONNECTION_DIAGNOSTIC: {identity}")
 
         with conn.transaction():
+            conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                (report["symbol"], f"{report['observer_version']}:{candle_open.isoformat()}"),
+            )
+            existing_candle = conn.execute(
+                """
+                SELECT report_id
+                FROM auction_intelligence.reports
+                WHERE symbol=%s AND candle_open=%s AND observer_version=%s
+                ORDER BY generated_at ASC
+                LIMIT 1
+                """,
+                (report["symbol"], candle_open, report["observer_version"]),
+            ).fetchone()
+            if existing_candle:
+                return {
+                    "written": False,
+                    "report_id": existing_candle["report_id"],
+                    "duplicate": True,
+                    "reason": "FIRST_WRITE_PER_CANDLE_IMMUTABLE",
+                    "input_fingerprint": fingerprint,
+                }
             inserted = conn.execute(
                 """
                 INSERT INTO auction_intelligence.reports (
