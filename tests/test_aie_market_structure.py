@@ -161,6 +161,30 @@ class MarketStructureObserverTests(unittest.TestCase):
         recovered = advance_market_structure([candle(4, 99, 93, 95)], result)
         self.assertFalse(recovered["data_gap"])
 
+    def test_gap_clears_candidates_but_preserves_confirmed_swing_references(self):
+        state = empty_market_structure()
+        state.update({
+            "status": "READY",
+            "last_candle_open": (START - timedelta(minutes=30)).isoformat(),
+            "confirmed_highs": [{
+                "price": 110, "timestamp": (START - timedelta(hours=3)).isoformat(),
+                "confirmation_candle_open": (START - timedelta(hours=2)).isoformat(),
+            }],
+            "confirmed_lows": [{
+                "price": 90, "timestamp": (START - timedelta(hours=2)).isoformat(),
+                "confirmation_candle_open": (START - timedelta(hours=1)).isoformat(),
+            }],
+            "developing_high": {"price": 108, "timestamp": (START - timedelta(hours=1)).isoformat()},
+            "developing_low": {"price": 92, "timestamp": (START - timedelta(hours=1)).isoformat()},
+        })
+        result = advance_market_structure([candle(2, 107, 93, 100)], state)
+        self.assertTrue(result["data_gap"])
+        self.assertIsNone(result["developing_high"])
+        self.assertIsNone(result["developing_low"])
+        self.assertEqual(result["confirmed_highs"], state["confirmed_highs"])
+        self.assertEqual(result["confirmed_lows"], state["confirmed_lows"])
+        self.assertTrue(any(event["type"] == "CANDLE_SEQUENCE_GAP" for event in result["events"]))
+
     def test_reprocessing_same_or_older_candles_does_not_advance_state(self):
         bars = [candle(0, 100, 95, 98), candle(1, 99, 90, 94)]
         first = advance_market_structure(bars)
