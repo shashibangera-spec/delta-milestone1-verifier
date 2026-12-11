@@ -351,6 +351,14 @@ class AuctionStateClassificationTests(unittest.TestCase):
         self.assertEqual(result["state"], "ACCEPTED_OUTSIDE_VALUE")
         self.assertEqual(result["completed_closes_outside_value"], 2)
 
+    def test_same_side_closes_separated_by_missing_candle_do_not_establish_acceptance(self):
+        result = auction_state_for_locations(
+            ["BELOW_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"],
+            [START, START + timedelta(hours=1)],
+        )
+        self.assertEqual(result["state"], "EXPLORING_OUTSIDE_VALUE")
+        self.assertEqual(result["completed_closes_outside_value"], 1)
+
     def test_one_close_outside_value_is_exploration_not_acceptance(self):
         result = auction_state_for_locations([
             "WITHIN_DEVELOPING_VALUE", "ABOVE_DEVELOPING_VALUE"
