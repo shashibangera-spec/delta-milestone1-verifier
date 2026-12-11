@@ -3252,11 +3252,13 @@ function renderAieLearningBrief(report,current){
   const structure=current.market_structure||{};
   const num=v=>v===null||v===undefined||v===''?NaN:Number(v);
   const price=num(current.last_close);
-  const stateLabels={INSIDE_VALUE_BALANCED:'Inside value · balanced',EXPLORING_OUTSIDE_VALUE:'Exploring outside value',ACCEPTED_OUTSIDE_VALUE:'Accepted outside value',FAILED_AUCTION_RETURN_TO_VALUE:'Failed auction · returned to value'};
+  const stateLabels={INSIDE_VALUE_BALANCED:'Inside value · balanced',EXPLORING_OUTSIDE_VALUE:'Exploring outside value',ACCEPTED_OUTSIDE_VALUE:'Accepted outside value',FAILED_AUCTION_RETURN_TO_VALUE:'Failed auction · returned to value',AUCTION_DATA_INCOMPLETE:'Auction data incomplete',DATA_DELAYED:'Source data delayed',UNAVAILABLE:'Auction state unavailable'};
   const locationLabels={WITHIN_DEVELOPING_VALUE:'Inside developing value',ABOVE_DEVELOPING_VALUE:'Above developing value',BELOW_DEVELOPING_VALUE:'Below developing value'};
   const fmt=v=>Number.isFinite(num(v))?num(v).toLocaleString('en-US',{maximumFractionDigits:2}):'Unavailable';
   const location=locationLabels[auction.latest_location||current.price_location]||'Price location unavailable';
-  const auctionState=stateLabels[auction.state]||'Auction state · '+String(auction.state||'UNAVAILABLE').replaceAll('_',' ').toLowerCase();
+  const reportState=String(report.mentor_state||'');
+  const auctionState=stateLabels[reportState]&&['AUCTION_DATA_INCOMPLETE','DATA_DELAYED'].includes(reportState)
+   ?stateLabels[reportState]:(stateLabels[auction.state]||'Auction state · '+String(auction.state||'UNAVAILABLE').replaceAll('_',' ').toLowerCase());
   const structureLabel=structure.condition_label||'Overlapping / unclear structure';
   const meaning='Market structure is assessed independently from auction location. '+structureLabel+'. '+(structure.last_change||'No confirmed structural change recorded.');
   const pct=num(current.price_change_pct_from_open);
