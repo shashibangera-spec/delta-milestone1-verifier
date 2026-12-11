@@ -2477,6 +2477,10 @@ Promise.resolve(execution).then(() => {
     throw new Error('independent market structure was not populated');
   if (!get('aie-learning-watch').textContent.includes('completed 30m close'))
     throw new Error('next structural observation was not populated');
+  if (!get('aie-learning-watch-detail').textContent.includes('47,000'))
+    throw new Error('last confirmed high reference was not shown');
+  if (!get('aie-learning-watch-detail').textContent.includes('46,000'))
+    throw new Error('last confirmed low reference was not shown');
   if (!get('aie-learning-caution').textContent.includes('range_overlap_tpo_prototype_v1'))
     throw new Error('prototype caveat was not populated');
   if (!get('aie-structural-events-list').innerHTML.includes('Confirmed structural high'))
