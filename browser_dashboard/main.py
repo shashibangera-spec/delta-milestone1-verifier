@@ -3271,7 +3271,10 @@ function renderAieLearningBrief(report,current){
   const developing=[];
   if(structure.developing_high)developing.push('Developing high '+fmt(structure.developing_high.price));
   if(structure.developing_low)developing.push('Developing low '+fmt(structure.developing_low.price));
-  const watchDetail=(developing.length?developing.join(' · ')+'. ':'')+'Confirmed highs: '+((structure.confirmed_highs||[]).length)+' · Confirmed lows: '+((structure.confirmed_lows||[]).length)+'.';
+  const confirmedHigh=(structure.confirmed_highs||[]).slice(-1)[0];
+  const confirmedLow=(structure.confirmed_lows||[]).slice(-1)[0];
+  const referenceText='Last confirmed high: '+(confirmedHigh?fmt(confirmedHigh.price):'Unavailable')+' · Last confirmed low: '+(confirmedLow?fmt(confirmedLow.price):'Unavailable')+'.';
+  const watchDetail=(developing.length?developing.join(' · ')+'. ':'')+referenceText;
   document.getElementById('aie-learning-title').textContent=auctionState;
   document.getElementById('aie-learning-summary').textContent=summary;
   document.getElementById('aie-learning-location').textContent=location;
