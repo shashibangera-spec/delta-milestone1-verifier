@@ -2640,8 +2640,8 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <div id="aie-narrative" aria-live="polite">Waiting for the first completed report.</div>
  </details>
  <section class="mentor-scenario-section" aria-label="Conditional scenario cards">
-  <h3>CONDITIONAL SCENARIOS · RESEARCH ONLY · SHADOW ONLY</h3>
-  <div class="sub">Hypotheses being monitored · a scenario is not an active signal or a trade instruction.</div>
+  <h3>STRUCTURAL EVENTS · OBSERVATION ONLY</h3>
+  <div class="sub">Confirmed and developing price-structure events from completed 30-minute candles. No trade instructions or shadow admissions are generated here.</div>
   <div class="mentor-scenario-grid" id="aie-scenarios"><div class="mentor-scenario-card">Waiting for scenario evidence.</div></div>
   <details class="aie-shared-evidence" id="aie-shared-evidence-details">
    <summary>Shared evidence used across scenarios · timestamps and source notes</summary>
@@ -3239,63 +3239,41 @@ function renderAieBarTiming(report,nowValue=new Date()){
  node.textContent=timing.status+' · '+detail+' Last processed report close: '+processed+'.';
 }
 function renderAieLearningBrief(report,current){
- const profile=current.developing_profile||{};
- const num=v=>v===null||v===undefined||v===''?NaN:Number(v);
- const price=num(current.last_close);
- const low=num(current.session_low),high=num(current.session_high);
- const state=String(report.mentor_state||'UNAVAILABLE');
- const stateLabels={
-  PRICE_WITHIN_DEVELOPING_VALUE:'Price is inside developing value',
-  PRICE_ABOVE_DEVELOPING_VALUE:'Price is above developing value',
-  PRICE_BELOW_DEVELOPING_VALUE:'Price is below developing value'
- };
- const locationLabels={
-  WITHIN_DEVELOPING_VALUE:'Inside developing value',
-  ABOVE_DEVELOPING_VALUE:'Above developing value',
-  BELOW_DEVELOPING_VALUE:'Below developing value'
- };
- const location=locationLabels[current.price_location]||stateLabels[state]||state.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase());
- const fmt=v=>Number.isFinite(num(v))?num(v).toLocaleString('en-US',{maximumFractionDigits:2}):'Unavailable';
- const poc=profile.poc||{};
- const pocLow=num(poc.low),pocHigh=num(poc.high);
- const vah=num(profile.vah),val=num(profile.val);
- let pocRelation='POC relationship unavailable';
- if(Number.isFinite(price)&&Number.isFinite(pocLow)&&Number.isFinite(pocHigh)){
-  pocRelation=price<pocLow?'Latest close is below the developing POC band.':price>pocHigh?'Latest close is above the developing POC band.':'Latest close is within the developing POC band.';
+  const profile=current.developing_profile||{};
+  const auction=current.auction_state||{};
+  const structure=current.market_structure||{};
+  const num=v=>v===null||v===undefined||v===''?NaN:Number(v);
+  const price=num(current.last_close);
+  const stateLabels={INSIDE_VALUE_BALANCED:'Inside value · balanced',EXPLORING_OUTSIDE_VALUE:'Exploring outside value',ACCEPTED_OUTSIDE_VALUE:'Accepted outside value',FAILED_AUCTION_RETURN_TO_VALUE:'Failed auction · returned to value'};
+  const locationLabels={WITHIN_DEVELOPING_VALUE:'Inside developing value',ABOVE_DEVELOPING_VALUE:'Above developing value',BELOW_DEVELOPING_VALUE:'Below developing value'};
+  const fmt=v=>Number.isFinite(num(v))?num(v).toLocaleString('en-US',{maximumFractionDigits:2}):'Unavailable';
+  const location=locationLabels[auction.latest_location||current.price_location]||'Price location unavailable';
+  const auctionState=stateLabels[auction.state]||'Auction state · '+String(auction.state||'UNAVAILABLE').replaceAll('_',' ').toLowerCase();
+  const structureLabel=structure.condition_label||'Overlapping / unclear structure';
+  const meaning='Market structure is assessed independently from auction location. '+structureLabel+'. '+(structure.last_change||'No confirmed structural change recorded.');
+  const pct=num(current.price_change_pct_from_open);
+  const pctText=Number.isFinite(pct)?' Auction change from open: '+(pct>0?'+':'')+pct.toFixed(2)+'%.':'';
+  const summary=Number.isFinite(price)?'Latest completed 30-minute close: '+fmt(price)+'. '+auctionState+'. '+(auction.acceptance_rule||'Auction acceptance evidence unavailable.')+pctText:'Latest completed price observation unavailable. '+auctionState+'.';
+  const poc=profile.poc||{},val=num(profile.val),vah=num(profile.vah),pocLow=num(poc.low),pocHigh=num(poc.high);
+  const profileDetail=Number.isFinite(val)&&Number.isFinite(vah)?'Developing VAL '+fmt(val)+' · POC '+(Number.isFinite(pocLow)&&Number.isFinite(pocHigh)?fmt(pocLow)+'–'+fmt(pocHigh):'Unavailable')+' · VAH '+fmt(vah)+'.':'Developing value references unavailable.';
+  const structureDetail=(structure.last_change||'No confirmed structural change recorded.')+(structure.data_gap?' Candle continuity gap detected; unfinished candidates were cleared.':'');
+  const watch=structure.next_observation||'Wait for completed 30-minute price candles.';
+  const developing=[];
+  if(structure.developing_high)developing.push('Developing high '+fmt(structure.developing_high.price));
+  if(structure.developing_low)developing.push('Developing low '+fmt(structure.developing_low.price));
+  const watchDetail=(developing.length?developing.join(' · ')+'. ':'')+'Confirmed highs: '+((structure.confirmed_highs||[]).length)+' · Confirmed lows: '+((structure.confirmed_lows||[]).length)+'.';
+  document.getElementById('aie-learning-title').textContent=auctionState;
+  document.getElementById('aie-learning-summary').textContent=summary;
+  document.getElementById('aie-learning-location').textContent=location;
+  document.getElementById('aie-learning-location-detail').textContent=profileDetail;
+  document.getElementById('aie-learning-meaning').textContent=structureLabel;
+  document.getElementById('aie-learning-meaning-detail').textContent=structureDetail;
+  document.getElementById('aie-learning-watch').textContent=watch;
+  document.getElementById('aie-learning-watch-detail').textContent=watchDetail;
+  const provisional=profile.method&&String(profile.method).includes('prototype');
+  document.getElementById('aie-learning-caution').textContent=(provisional?'Profile caveat: '+profile.method+' is provisional and is not certified for canonical AMT V1.7 parity. ':'Profile methodology status is not specified. ')+'Auction state and market structure are independent observations. Futures OI and Options OI are descriptive context only. No LONG/SHORT call or trade instruction is generated.';
  }
- const title=stateLabels[state]||('Current auction state · '+state.replaceAll('_',' '));
- let meaning='This is a description of where the auction is trading. Location alone does not prove acceptance, rejection or future direction.';
- if(current.price_location==='WITHIN_DEVELOPING_VALUE'){
-  meaning='Price is trading between the developing value boundaries. The market is currently inside its developing value area; location alone does not establish directional control.';
- }else if(current.price_location==='ABOVE_DEVELOPING_VALUE'){
-  meaning='Price is currently above the developing value area. A completed close outside value is a location observation; sustained acceptance still needs separate evidence.';
- }else if(current.price_location==='BELOW_DEVELOPING_VALUE'){
-  meaning='Price is currently below the developing value area. A completed close outside value is a location observation; sustained acceptance still needs separate evidence.';
- }
- const pct=num(current.price_change_pct_from_open);
- const pctText=Number.isFinite(pct)?' Auction change from open: '+(pct>0?'+':'')+pct.toFixed(2)+'%.':'';
- const summary=Number.isFinite(price)
-  ?'The latest completed 30-minute candle closed at '+fmt(price)+'. '+meaning+pctText
-  :'The latest completed price observation is unavailable. '+meaning;
- const profileDetail=Number.isFinite(val)&&Number.isFinite(vah)
-  ?'Developing VAL '+fmt(val)+' · POC '+(Number.isFinite(pocLow)&&Number.isFinite(pocHigh)?fmt(pocLow)+'–'+fmt(pocHigh):'Unavailable')+' · VAH '+fmt(vah)+'. '+pocRelation
-  :'Developing value references are unavailable; no value-area interpretation is shown.';
- const scenarios=current.conditional_scenarios||[];
- const unmet=scenarios.filter(x=>x.id!=='STAND_ASIDE'&&x.status!=='CONDITIONAL');
- const watch=unmet.map(x=>x.title||x.id).filter(Boolean).join(' · ');
- const watchDetail=unmet.map(x=>(x.title||x.id)+': '+(x.trigger||'required condition unavailable')).join(' ');
- document.getElementById('aie-learning-title').textContent=title;
- document.getElementById('aie-learning-summary').textContent=summary;
- document.getElementById('aie-learning-location').textContent=location;
- document.getElementById('aie-learning-location-detail').textContent=profileDetail;
- document.getElementById('aie-learning-meaning').textContent=current.location_episode&&current.location_episode.label||'Current location';
- document.getElementById('aie-learning-meaning-detail').textContent=meaning;
- document.getElementById('aie-learning-watch').textContent=watch||'No conditional scenario payload';
- document.getElementById('aie-learning-watch-detail').textContent=watchDetail||'No next-condition detail is currently available.';
- const provisional=profile.method&&String(profile.method).includes('prototype');
- document.getElementById('aie-learning-caution').textContent=(provisional?'Profile caveat: '+profile.method+' is provisional and is not certified for canonical AMT V1.7 parity. ':'Profile methodology status is not specified. ')+
-  'Futures OI and options OI are descriptive context only. No strategy signal, entry, stop-loss or trade instruction is generated.';
-}
+
 setInterval(()=>{if(latestAieTimingReport)renderAieBarTiming(latestAieTimingReport);},30000);
 
 async function refreshAuctionIntelligence(){
@@ -3336,38 +3314,15 @@ async function refreshAuctionIntelligence(){
   await refreshShadowTradeManager();
   document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
   renderAieLearningBrief(report,current);
-  const scenarioCards=current.conditional_scenarios||[];
-  const persistedScenarioCards=report.scenario_card_records||[];
-  const scenarioStatusCopy=item=>{
-   if(item.status==='NOT_MET')return 'Not established yet. The required condition has not appeared in the completed-bar evidence, so this remains a hypothesis being monitored.';
-   if(item.status==='CONDITIONAL')return 'Conditional research state. Review the evidence and qualification before deciding whether to track it in shadow.';
-   if(item.status==='ACTIVE_DEFAULT')return 'Default research stance. Neither conditional scenario is established, or the evidence is not sufficient. This is not a trade recommendation.';
-   return 'The observer has not supplied a recognised status explanation. Treat this scenario as unresolved.';
-  };
-  const scenarioField=(label,value)=>'<div><dt>'+escHtml(label)+'</dt><dd>'+escHtml(value||'Unavailable')+'</dd></div>';
-  document.getElementById('aie-scenarios').innerHTML=scenarioCards.map(item=>{
-   const review=persistedScenarioCards.find(row=>row.scenario_key===item.id)||{};
-   const active=['CONDITIONAL','ACTIVE_DEFAULT'].includes(item.status);
-   const cardId=review.scenario_card_id||'';
-   const reviewed=review.decision?('Human review recorded: '+review.decision+' by '+review.reviewer+' · '+stamp(review.reviewed_at)):'No human review recorded.';
-   const persistedAdmissionRetry=review.decision==='APPROVE_TRACK_SHADOW'&&review.review_id?
-    '<button type="button" class="scenario-review-button scenario-admit-retry" data-review-id="'+escHtml(review.review_id)+'" data-idempotency-key="'+shadowTradeRequestKey()+'">Retry shadow admission</button>':'';
-   const reviewControls='<div class="scenario-review-controls">'+
-    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="APPROVE_TRACK_SHADOW" '+(!cardId||!active||review.decision?'disabled':'')+'>Approve for shadow tracking</button>'+
-    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="REJECT" '+(!cardId||!active||review.decision?'disabled':'')+'>Reject for shadow tracking</button>'+
-    persistedAdmissionRetry+
-    '<span class="scenario-review-message">'+escHtml(reviewed||(!cardId?'Review unavailable until scenario-card persistence is configured.':'No human review recorded.'))+'</span></div>';
-   const visualState=item.status==='NOT_MET'?' scenario-not-met':(item.status==='CONDITIONAL'?' scenario-active-conditional':'');
-   const technical='<details><summary>Technical references · evidence and qualification</summary><dl>'+
-    scenarioField('Entry reference',item.entry_reference)+scenarioField('Invalidation reference',item.hard_stop_invalidation)+
-    scenarioField('Target reference',item.target)+'</dl><div class="scenario-provenance">'+escHtml(item.qualification||'Conditional research only.')+'</div></details>';
-   return '<article class="mentor-scenario-card'+visualState+'" data-scenario-status="'+escHtml(item.status||'UNAVAILABLE')+'"><h4>'+escHtml(item.title||item.id)+'</h4>'+
-    '<div class="scenario-status">'+escHtml(item.status||'UNAVAILABLE')+' · '+escHtml(item.direction||'UNRESOLVED')+'</div>'+
-    '<p class="scenario-learning-status">'+escHtml(scenarioStatusCopy(item))+'</p>'+
-    '<div class="scenario-condition"><b>WHAT MUST HAPPEN / WHAT THE AI IS WATCHING</b>'+escHtml(item.trigger||'No trigger condition supplied.')+'</div>'+
-    technical+
-    '<div class="scenario-review-explainer">Human review records whether this scenario should enter shadow tracking. Approval does not place an order or use real capital.</div>'+reviewControls+'</article>';
-  }).join('')||'<div class="mentor-scenario-card">No scenario payload recorded.</div>';
+  const structure=current.market_structure||{};
+  const events=(structure.events||[]).slice().reverse();
+  const eventLabels={CONFIRMED_STRUCTURAL_HIGH:'Confirmed structural high',CONFIRMED_STRUCTURAL_LOW:'Confirmed structural low',BEARISH_STRUCTURE_BROKEN:'Bearish structure broken · transition',BULLISH_STRUCTURE_BROKEN:'Bullish structure broken · transition',STRUCTURE_REESTABLISHED:'Structure re-established',CANDIDATE_HIGH_STARTED:'Developing candidate high',CANDIDATE_LOW_STARTED:'Developing candidate low',CANDIDATE_HIGH_REPLACED:'Candidate high replaced',CANDIDATE_LOW_REPLACED:'Candidate low replaced',CANDLE_SEQUENCE_GAP:'Completed-candle sequence gap'};
+  document.getElementById('aie-scenarios').innerHTML=events.map(item=>{
+   const label=eventLabels[item.type]||String(item.type||'Structural observation').replaceAll('_',' ');
+   const price=item.price===null||item.price===undefined?'':' · '+Number(item.price).toLocaleString('en-US',{maximumFractionDigits:2});
+   const confirmed=item.confirmation_candle_close?' · confirmation available '+stamp(item.confirmation_candle_close):'';
+   return '<article class="mentor-scenario-card"><h4>'+escHtml(label)+'</h4><div class="scenario-status">PRICE STRUCTURE · COMPLETED 30M'+escHtml(price)+'</div><p class="scenario-learning-status">'+escHtml(item.confirmation_reason||item.type||'Structural event recorded.')+escHtml(confirmed)+'</p></article>';
+  }).join('')||'<div class="mentor-scenario-card">No new structural event on this report. Developing candidates remain provisional until the required completed-candle break.</div>';
   const provenanceOrder=['Price / AMT','Futures OI','Options OI Walls'];
   const sharedProvenance=(scenarioCards[0]&&scenarioCards[0].evidence_provenance||[])
    .slice().sort((a,b)=>provenanceOrder.indexOf(a.layer)-provenanceOrder.indexOf(b.layer));
