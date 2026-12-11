@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS options_oi.gamma_blast_v2_shadow_trades (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     CHECK (remaining_qty IS NULL OR qty IS NULL OR remaining_qty <= qty),
-    CHECK (status = 'NO_TRADE' OR (side IS NOT NULL AND product_id IS NOT NULL AND symbol IS NOT NULL AND contract_type IS NOT NULL AND strike_price IS NOT NULL AND entry_price IS NOT NULL AND qty IS NOT NULL AND remaining_qty IS NOT NULL AND spot_price IS NOT NULL))
+    CHECK (status = 'NO_TRADE' OR (side IS NOT NULL AND product_id IS NOT NULL AND symbol IS NOT NULL AND contract_type IS NOT NULL AND strike_price IS NOT NULL AND entry_price IS NOT NULL AND qty IS NOT NULL AND remaining_qty IS NOT NULL AND spot_price IS NOT NULL)))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS gamma_blast_v2_one_trade_per_expiry_idx
     ON options_oi.gamma_blast_v2_shadow_trades(expiry_date) WHERE status IN ('OPEN','CLOSED');
