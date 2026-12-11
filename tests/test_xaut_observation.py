@@ -75,9 +75,11 @@ def test_xaut_candle_collector_backfills_seven_days_and_writes_paired_series():
     now=datetime(2026,11,30,12,2,tzinfo=timezone.utc)
     ts=int(datetime(2026,11,30,10,0,tzinfo=timezone.utc).timestamp())
     seen=[]; conn=FakeConnection()
+    expected_latest = int(now.timestamp()) // 1800 * 1800 - 1800
     def fetcher(symbol,start,end):
         seen.append((symbol,start,end))
-        return {"success":True,"result":[candle(ts,4000),candle(ts+1800,4001)]}
+        return {"success":True,"result":[candle(ts,4000),candle(ts+1800,4001),
+                                         candle(expected_latest,4002)]}
     out=collect_xaut_candles("postgresql://test",now=now,fetcher=fetcher,
                              connect=lambda *a,**k:conn)
     assert out["backfill_days"]==7
@@ -85,9 +87,9 @@ def test_xaut_candle_collector_backfills_seven_days_and_writes_paired_series():
     assert [x[0] for x in seen]==["XAUTUSD","OI:XAUTUSD"]
     inserts=[x for x in conn.cur.executed if "research.delta_candles" in x[0]]
     assert len(inserts)==1
-    assert len(inserts[0][1])==4
+    assert len(inserts[0][1])==6
     assert "BTCUSD" not in inserts[0][0]
-    assert out["rows_attempted"]==4
+    assert out["rows_attempted"]==6
 
 
 def test_xaut_candle_collector_refuses_unpaired_candles():
