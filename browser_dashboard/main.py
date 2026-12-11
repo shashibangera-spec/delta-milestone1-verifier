@@ -3329,13 +3329,13 @@ async function refreshAuctionIntelligence(){
    card('SCHEDULED WORKFLOW · TARGET',timing?aieIstAndUtcStamp(timing.workflowAtMs):'—','Expected slot · external UTC cron :16 / :46')+
    card('REPORT GENERATED',stamp(report.generated_at),'Source cutoff '+stamp(report.source_cutoff));
   renderAieBarTiming(report);
-   await refreshShadowTradeManager();
-  document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
-  renderAieLearningBrief(report,current);
   const dq=report.data_quality||{};
   const evidence=report.evidence||{};
   const auction=evidence.auction||{};
   const current=auction.current||{};
+  await refreshShadowTradeManager();
+  document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
+  renderAieLearningBrief(report,current);
   const scenarioCards=current.conditional_scenarios||[];
   const persistedScenarioCards=report.scenario_card_records||[];
   const scenarioStatusCopy=item=>{
