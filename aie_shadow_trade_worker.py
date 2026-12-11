@@ -184,7 +184,14 @@ def _validated_database_url(env_name: str, *, expected_host: str, expected_datab
     from urllib.parse import urlparse
     url = os.environ.get(env_name, "").strip()
     parsed = urlparse(url)
-    accepted_hosts = {expected_host, expected_host.replace("-pooler.c-", ".c-")}
+    # Neon may expose either the direct endpoint or the PgBouncer hostname.
+    # Accept both spellings derived from the pinned endpoint, without broadening
+    # validation to arbitrary hosts or branches.
+    accepted_hosts = {
+        expected_host,
+        expected_host.replace("-pooler.c-", ".c-"),
+        expected_host.replace(".c-", "-pooler.c-"),
+    }
     if parsed.scheme not in {"postgres", "postgresql"} or parsed.hostname not in accepted_hosts:
         raise RuntimeError(f"{env_name}_HOST_OR_SCHEME_MISMATCH")
     if parsed.path.lstrip("/") != expected_database:
