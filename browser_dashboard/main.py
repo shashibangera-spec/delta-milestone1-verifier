@@ -3325,7 +3325,8 @@ async function refreshAuctionIntelligence(){
   document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
   renderAieLearningBrief(report,current);
   const structure=current.market_structure||{};
-  const events=(structure.events||[]).slice().reverse();
+  const meaningfulEventTypes=new Set(['CONFIRMED_STRUCTURAL_HIGH','CONFIRMED_STRUCTURAL_LOW','BEARISH_STRUCTURE_BROKEN','BULLISH_STRUCTURE_BROKEN','STRUCTURE_REESTABLISHED','CANDLE_SEQUENCE_GAP']);
+  const events=(structure.events||[]).filter(item=>meaningfulEventTypes.has(item.type)).slice().reverse().slice(0,8);
   const eventLabels={CONFIRMED_STRUCTURAL_HIGH:'Confirmed structural high',CONFIRMED_STRUCTURAL_LOW:'Confirmed structural low',BEARISH_STRUCTURE_BROKEN:'Bearish structure broken · transition',BULLISH_STRUCTURE_BROKEN:'Bullish structure broken · transition',STRUCTURE_REESTABLISHED:'Structure re-established',CANDIDATE_HIGH_STARTED:'Developing candidate high',CANDIDATE_LOW_STARTED:'Developing candidate low',CANDIDATE_HIGH_REPLACED:'Candidate high replaced',CANDIDATE_LOW_REPLACED:'Candidate low replaced',CANDLE_SEQUENCE_GAP:'Completed-candle sequence gap'};
   document.getElementById('aie-structural-events-list').innerHTML=events.map(item=>{
    const label=eventLabels[item.type]||String(item.type||'Structural observation').replaceAll('_',' ');
