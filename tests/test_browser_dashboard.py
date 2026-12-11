@@ -1,3 +1,4 @@
+import unittest
 from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
@@ -2357,3 +2358,12 @@ if((result.match(/oi-change-text call/g)||[]).length!==21)throw new Error('chang
     harness = harness.replace("__HELPER__", json.dumps(helper))
     result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr or result.stdout
+
+
+class DashboardDockerPortTests(unittest.TestCase):
+    def test_dashboard_container_respects_runtime_port_with_default(self):
+        from pathlib import Path
+        content = (Path(__file__).resolve().parents[1] / "browser_dashboard" / "Dockerfile").read_text()
+        self.assertIn("${PORT:-8080}", content)
+        self.assertIn('CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]', content)
+

@@ -438,15 +438,6 @@ class SingleCycleExitCodeTests(unittest.TestCase):
         self.assertEqual(calls, ["nifty", "btc_candles", "btc_options", "xaut"])
 
 
-class DashboardDockerPortTests(unittest.TestCase):
-    def test_dashboard_container_respects_runtime_port_with_default(self):
-        from pathlib import Path
-        content = (Path(__file__).resolve().parents[1] / "browser_dashboard" / "Dockerfile").read_text()
-        self.assertIn("${PORT:-8080}", content)
-        self.assertIn('CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]', content)
-
-
-
 class XautLatestSlotValidationTests(unittest.TestCase):
     def _fetcher(self, timestamp):
         def fetch(symbol, start_ts, end_ts):
