@@ -45,6 +45,14 @@ def collect(database_url=None,now=None,fetcher=None,connect=None):
     # Keep only fully closed 30m candles; this collector has no provisional writes.
     paired=[ts for ts in paired if ts+SLOT_SECONDS<=end]
     if not paired: raise RuntimeError("No completed paired XAUT candles")
+    expected_latest_slot = int(now.timestamp()) // SLOT_SECONDS * SLOT_SECONDS - SLOT_SECONDS
+    actual_latest_slot = paired[-1]
+    if actual_latest_slot != expected_latest_slot:
+        raise RuntimeError(
+            "XAUT latest paired candle mismatch: "
+            f"expected={datetime.fromtimestamp(expected_latest_slot, timezone.utc).isoformat()}, "
+            f"actual={datetime.fromtimestamp(actual_latest_slot, timezone.utc).isoformat()}"
+        )
     if connect is None:
         import psycopg
         connect=psycopg.connect
