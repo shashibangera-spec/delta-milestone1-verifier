@@ -2367,3 +2367,28 @@ class DashboardDockerPortTests(unittest.TestCase):
         self.assertIn("${PORT:-8080}", content)
         self.assertIn('CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]', content)
 
+
+
+def test_aie_learner_first_mentor_summary_and_shared_scenario_evidence_are_rendered():
+    from browser_dashboard.main import HTML
+    for element_id in (
+        'id="aie-learning-brief"', 'id="aie-learning-title"',
+        'id="aie-learning-summary"', 'id="aie-learning-location"',
+        'id="aie-learning-meaning"', 'id="aie-learning-watch"',
+        'id="aie-learning-caution"', 'id="aie-shared-evidence"',
+    ):
+        assert element_id in HTML
+    assert "function renderAieLearningBrief(report,current)" in HTML
+    assert "Price is trading between the developing value boundaries." in HTML
+    assert "location alone does not establish directional control" in HTML
+    assert "Profile caveat:" in HTML
+
+
+def test_aie_scenarios_explain_missing_conditions_without_repeating_provenance():
+    from browser_dashboard.main import HTML
+    assert "Not established yet. The required condition has not appeared" in HTML
+    assert "WHAT MUST HAPPEN / WHAT THE AI IS WATCHING" in HTML
+    assert "Shared evidence used across scenarios" in HTML
+    assert "Approve for shadow tracking" in HTML
+    assert "Approval does not place an order or use real capital." in HTML
+    assert "<summary>Technical references · evidence and qualification</summary>" in HTML
