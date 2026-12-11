@@ -3322,6 +3322,15 @@ async function refreshAuctionIntelligence(){
   await refreshShadowTradeManager();
   document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
   renderAieLearningBrief(report,current);
+  const structure=current.market_structure||{};
+  const events=(structure.events||[]).slice().reverse();
+  const eventLabels={CONFIRMED_STRUCTURAL_HIGH:'Confirmed structural high',CONFIRMED_STRUCTURAL_LOW:'Confirmed structural low',BEARISH_STRUCTURE_BROKEN:'Bearish structure broken · transition',BULLISH_STRUCTURE_BROKEN:'Bullish structure broken · transition',STRUCTURE_REESTABLISHED:'Structure re-established',CANDIDATE_HIGH_STARTED:'Developing candidate high',CANDIDATE_LOW_STARTED:'Developing candidate low',CANDIDATE_HIGH_REPLACED:'Candidate high replaced',CANDIDATE_LOW_REPLACED:'Candidate low replaced',CANDLE_SEQUENCE_GAP:'Completed-candle sequence gap'};
+  document.getElementById('aie-structural-events-list').innerHTML=events.map(item=>{
+   const label=eventLabels[item.type]||String(item.type||'Structural observation').replaceAll('_',' ');
+   const price=item.price===null||item.price===undefined?'':' · '+Number(item.price).toLocaleString('en-US',{maximumFractionDigits:2});
+   const confirmed=item.confirmation_candle_close?' · confirmation available '+stamp(item.confirmation_candle_close):'';
+   return '<article class="mentor-scenario-card"><h4>'+escHtml(label)+'</h4><div class="scenario-status">PRICE STRUCTURE · COMPLETED 30M'+escHtml(price)+'</div><p class="scenario-learning-status">'+escHtml(item.confirmation_reason||item.type||'Structural event recorded.')+escHtml(confirmed)+'</p></article>';
+  }).join('')||'<div class="mentor-scenario-card">No new structural event on this report. Developing candidates remain provisional until the required completed-candle break.</div>';
   const scenarioCards=current.conditional_scenarios||[];
   const persistedScenarioCards=report.scenario_card_records||[];
   const scenarioStatusCopy=item=>{
