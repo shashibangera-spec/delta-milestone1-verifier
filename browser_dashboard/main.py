@@ -2616,18 +2616,18 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 <div id="btc-view">
 <section class="panel section mentor-hero" id="auction-intelligence-panel" aria-label="Auction Intelligence Mentor · BTCUSD independent observer">
  <div class="shadow-v2-header ladder-heading">
-  <div><h2>AUCTION INTELLIGENCE · MENTOR</h2>
+  <div><h2>BTC AUCTION STATE OBSERVER</h2>
    <div class="sub">BTCUSD · completed 30m auction observations · descriptive research · no trade instructions or order routing</div>
   </div><span class="pill">RESEARCH · SHADOW ONLY</span>
  </div>
  <section class="aie-learning-brief" id="aie-learning-brief" aria-label="AI mentor learning summary">
-  <div class="aie-learning-kicker">MARKET IN ONE MINUTE · LEARN THE AUCTION</div>
+  <div class="aie-learning-kicker">CONTINUOUS OBSERVATION · COMPLETED 30M CANDLES</div>
   <h2 id="aie-learning-title">Waiting for the latest completed auction</h2>
-  <p id="aie-learning-summary">The mentor will explain price location, developing value and what evidence is still missing.</p>
+  <p id="aie-learning-summary">The observer tracks auction location, confirmed structure and the next completed-candle evidence.</p>
   <div class="aie-learning-grid">
    <article><small>WHERE IS PRICE?</small><strong id="aie-learning-location">Awaiting evidence</strong><span id="aie-learning-location-detail">Completed 30m close and developing value relationship.</span></article>
    <article><small>WHAT DOES IT MEAN?</small><strong id="aie-learning-meaning">Not yet assessed</strong><span id="aie-learning-meaning-detail">A location description is not a directional prediction.</span></article>
-   <article><small>WHAT IS THE AI WATCHING?</small><strong id="aie-learning-watch">Awaiting scenario conditions</strong><span id="aie-learning-watch-detail">The next evidence required will appear here.</span></article>
+   <article><small>NEXT STRUCTURAL OBSERVATION</small><strong id="aie-learning-watch">Awaiting scenario conditions</strong><span id="aie-learning-watch-detail">The next evidence required will appear here.</span></article>
   </div>
   <div class="aie-learning-caution" id="aie-learning-caution">Research only. Developing Phase 1B TPO is provisional and is not certified for canonical AMT V1.7 parity.</div>
  </section>
