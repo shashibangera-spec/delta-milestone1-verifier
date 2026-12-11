@@ -264,21 +264,36 @@ def _location_for_close(close: float | None, profile: dict) -> str:
     return "WITHIN_DEVELOPING_VALUE"
 
 
-def auction_state_for_locations(prefix_states: list[str]) -> dict:
-    """Classify location separately from structure; acceptance must persist on one side."""
+def auction_state_for_locations(prefix_states: list[str], candle_times: list[datetime] | None = None) -> dict:
+    """Classify auction location; acceptance requires adjacent completed 30m candles."""
     if not prefix_states:
         return {"state": "UNAVAILABLE", "completed_closes_outside_value": 0,
                 "latest_location": "UNAVAILABLE", "previous_location": None}
     current = prefix_states[-1]
     previous = prefix_states[-2] if len(prefix_states) > 1 else None
+    adjacent_previous = (
+        len(prefix_states) > 1 and (
+            candle_times is None
+            or len(candle_times) != len(prefix_states)
+            or candle_times[-1] - candle_times[-2] == timedelta(minutes=30)
+        )
+    )
+    if current not in {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE", "WITHIN_DEVELOPING_VALUE"}:
+        return {"state": "UNAVAILABLE", "completed_closes_outside_value": 0,
+                "latest_location": current, "previous_location": previous}
     outside = current if current in {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"} else None
     count = 0
     if outside:
-        for state in reversed(prefix_states):
-            if state != outside:
+        for index in range(len(prefix_states) - 1, -1, -1):
+            if prefix_states[index] != outside:
+                break
+            if count and candle_times is not None and (
+                len(candle_times) != len(prefix_states)
+                or candle_times[index + 1] - candle_times[index] != timedelta(minutes=30)
+            ):
                 break
             count += 1
-    if current == "WITHIN_DEVELOPING_VALUE" and previous in {
+    if current == "WITHIN_DEVELOPING_VALUE" and adjacent_previous and previous in {
         "ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"
     }:
         state = "FAILED_AUCTION_RETURN_TO_VALUE"
@@ -358,7 +373,7 @@ def location_episode_and_wick_metadata(rows: list[dict]) -> dict:
                 "latest_low": low,
                 "tags": tags,
             }
-    auction_state_detail = auction_state_for_locations(prefix_states)
+    auction_state_detail = auction_state_for_locations(prefix_states, [item["candle_time"] for item in valid])
     return {
         "location_episode": episode,
         "intrabar_boundary_wick_interaction": wick,
