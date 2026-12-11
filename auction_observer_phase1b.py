@@ -34,6 +34,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 from aie_shadow_trade_manager import derive_episode_identity
+from aie_market_structure import advance_market_structure
 
 from aie_observer_safety import (
     LEDGER_ALLOWED_HOSTS, PRODUCTION_ALLOWED_HOSTS, SOURCE_ALLOWED_HOSTS,
@@ -58,7 +59,7 @@ LOOKBACK_BARS = 100
 # Prototype profile settings are explicit and versioned. They are not a trade rule.
 TPO_ROW_SIZE = 50.0
 VALUE_AREA_PCT = 0.70
-OBSERVER_VERSION = "AIE_PHASE1B_0.2"
+OBSERVER_VERSION = "AIE_AUCTION_STATE_OBSERVER_V1.0"
 IST = ZoneInfo("Asia/Kolkata")
 
 
@@ -324,7 +325,34 @@ def location_episode_and_wick_metadata(rows: list[dict]) -> dict:
                 "latest_low": low,
                 "tags": tags,
             }
-    return {"location_episode": episode, "intrabar_boundary_wick_interaction": wick}
+    outside_count = 0
+    for state in reversed(prefix_states):
+        if state not in {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"}:
+            break
+        outside_count += 1
+    previous_location = prefix_states[-2] if len(prefix_states) > 1 else None
+    if current_state == "WITHIN_DEVELOPING_VALUE" and previous_location in {
+        "ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"
+    }:
+        auction_state = "FAILED_AUCTION_RETURN_TO_VALUE"
+    elif current_state == "WITHIN_DEVELOPING_VALUE":
+        auction_state = "INSIDE_VALUE_BALANCED"
+    elif outside_count >= 2:
+        auction_state = "ACCEPTED_OUTSIDE_VALUE"
+    else:
+        auction_state = "EXPLORING_OUTSIDE_VALUE"
+    auction_state_detail = {
+        "state": auction_state,
+        "completed_closes_outside_value": outside_count,
+        "latest_location": current_state,
+        "previous_location": previous_location,
+        "acceptance_rule": "At least two consecutive completed 30m closes outside their contemporaneous developing value; descriptive evidence only.",
+    }
+    return {
+        "location_episode": episode,
+        "intrabar_boundary_wick_interaction": wick,
+        "auction_state": auction_state_detail,
+    }
 
 
 
@@ -538,7 +566,14 @@ def build_narrative(session: dict, data_quality: dict, provisional: list[dict]) 
         parts.append(f"Price is {change:+.2f}% from the auction open.")
 
     parts.append(
-        "The latest close is " + session["price_location"].replace("_", " ").lower() + "."
+        "Auction state: " + (session.get("auction_state") or {}).get("state", "UNAVAILABLE")
+        + ". " + str((session.get("auction_state") or {}).get("acceptance_rule", ""))
+    )
+    structure = session.get("market_structure") or {}
+    parts.append(
+        "Independent market structure: " + str(structure.get("condition_label", "Unavailable"))
+        + ". " + str(structure.get("last_change", "No structural change description available"))
+        + " " + str(structure.get("next_observation", ""))
     )
 
     oi_change = session.get("oi_change_pct_from_open")
@@ -635,11 +670,27 @@ def fetch_production_comparisons(conn) -> dict:
 def mentor_state_for(session: dict) -> str:
     if not session.get("available"):
         return "NO_COMPLETED_AUCTION_DATA"
-    return {
-        "ABOVE_DEVELOPING_VALUE": "PRICE_ABOVE_DEVELOPING_VALUE",
-        "BELOW_DEVELOPING_VALUE": "PRICE_BELOW_DEVELOPING_VALUE",
-        "WITHIN_DEVELOPING_VALUE": "PRICE_WITHIN_DEVELOPING_VALUE",
-    }.get(session.get("price_location"), "LOCATION_UNAVAILABLE")
+    auction = (session.get("auction_state") or {}).get("state")
+    if auction:
+        return auction
+    return "AUCTION_STATE_UNAVAILABLE"
+
+
+def load_previous_market_structure_state() -> dict | None:
+    """Read the latest immutable observer snapshot; never mutates the ledger."""
+    with ledger_connection(os.environ["AIE_LEDGER_DATABASE_URL"]) as conn:
+        row = conn.execute(
+            """
+            SELECT evidence->'auction'->'current'->'market_structure' AS market_structure
+            FROM auction_intelligence.reports
+            WHERE symbol=%s AND observer_version=%s
+              AND evidence->'auction'->'current'->'market_structure' IS NOT NULL
+            ORDER BY candle_close DESC
+            LIMIT 1
+            """,
+            (SYMBOL, OBSERVER_VERSION),
+        ).fetchone()
+    return row.get("market_structure") if row else None
 
 
 def json_safe(value: Any) -> Any:
@@ -686,6 +737,25 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
     }
 
     with ledger_connection(os.environ["AIE_LEDGER_DATABASE_URL"]) as conn:
+        with conn.transaction():
+            existing_candle = conn.execute(
+                """
+                SELECT report_id
+                FROM auction_intelligence.reports
+                WHERE symbol=%s AND candle_open=%s AND observer_version=%s
+                ORDER BY generated_at ASC
+                LIMIT 1
+                """,
+                (report["symbol"], candle_open, report["observer_version"]),
+            ).fetchone()
+            if existing_candle:
+                return {
+                    "written": False,
+                    "report_id": existing_candle["report_id"],
+                    "duplicate": True,
+                    "reason": "FIRST_WRITE_PER_CANDLE_IMMUTABLE",
+                    "input_fingerprint": fingerprint,
+                }
         identity = conn.execute("""
             SELECT
                 current_user,
@@ -885,6 +955,19 @@ def main() -> None:
 
     current_summary = summarize_session(current_rows)
     previous_summary = summarize_session(previous_rows)
+    prior_structure_state = load_previous_market_structure_state()
+    structure_rows = [
+        {
+            "candle_time": row.get("candle_time"),
+            "price_high": row.get("price_high"),
+            "price_low": row.get("price_low"),
+            "price_close": row.get("price_close"),
+        }
+        for row in rows if valid_ohlc(row)
+    ]
+    current_summary["market_structure"] = advance_market_structure(
+        structure_rows, previous_state=prior_structure_state
+    )
 
     comparisons: dict[str, Any] = {"status": "NOT_CONFIGURED"}
     production_dsn = os.getenv("V17_PROD_TARGET_READONLY_DATABASE_URL")
@@ -925,9 +1008,9 @@ def main() -> None:
     elif freshness == "DATA_DELAYED":
         mentor_state = "DATA_DELAYED"
 
-    current_summary["conditional_scenarios"] = build_conditional_scenarios(
-        current_summary, previous_summary, options_walls, quality, freshness
-    )
+    # Directional LONG/SHORT scenario cards are intentionally disabled in the
+    # continuous observer. Auction state and structure are independent descriptions.
+    current_summary["conditional_scenarios"] = []
 
     report = {
         "observer_version": OBSERVER_VERSION,
