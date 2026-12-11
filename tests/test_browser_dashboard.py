@@ -2385,6 +2385,99 @@ def test_aie_learner_first_mentor_summary_and_shared_scenario_evidence_are_rende
     assert "Profile caveat:" in HTML
 
 
+
+
+def test_aie_refresh_renders_learner_and_scenarios_without_temporal_dead_zone():
+    import json
+    import subprocess
+    from browser_dashboard.main import HTML
+
+    refresh_start = HTML.index("async function refreshAuctionIntelligence(){")
+    refresh_end = HTML.index("\\n}\\n", refresh_start) + 3
+    refresh_source = HTML[refresh_start:refresh_end]
+    learner_start = HTML.index("function renderAieLearningBrief(report,current){")
+    learner_end = HTML.index("\\n}\\n", learner_start) + 3
+    learner_source = HTML[learner_start:learner_end]
+
+    report = {
+        "report_id": 62, "symbol": "BTCUSD", "mentor_state": "PRICE_WITHIN_DEVELOPING_VALUE",
+        "observer_version": "AIE_PHASE1B_0.2", "candle_close": "2026-12-11T13:00:00Z",
+        "candle_open": "2026-12-11T12:30:00Z", "generated_at": "2026-12-11T13:03:20Z",
+        "source_cutoff": "2026-12-11T13:00:00Z", "narrative": "Auction narrative fixture",
+        "live_freshness": {"status": "CURRENT", "age_minutes": 14.84, "threshold_minutes": 45},
+        "data_quality": {"freshness": "CURRENT", "oi_alignment": "PASS",
+                         "price_ohlc_quality": "PASS", "sequence_quality": "PASS"},
+        "evidence": {"auction": {"current": {
+            "last_close": 46739.5, "session_low": 46180, "session_high": 47458,
+            "price_location": "WITHIN_DEVELOPING_VALUE", "price_change_pct_from_open": -0.36,
+            "completed_bars": 26,
+            "developing_profile": {"method": "range_overlap_tpo_prototype_v1",
+                                   "poc": {"low": 46800, "high": 46850},
+                                   "vah": 47050, "val": 46500},
+            "location_episode": {"label": "Inside developing value", "state": "WITHIN_DEVELOPING_VALUE"},
+            "conditional_scenarios": [
+                {"id": "EDGE_FADE", "title": "EDGE FADE", "status": "NOT_MET",
+                 "direction": "UNRESOLVED", "trigger": "Requires one failed breakout wick",
+                 "entry_reference": None, "hard_stop_invalidation": None, "target": None,
+                 "evidence_provenance": [{"layer": "Price / AMT", "status": "AVAILABLE",
+                     "timestamp": "2026-12-11T13:00:00Z", "detail": "Prototype profile observation"}]},
+                {"id": "STAND_ASIDE", "title": "STAND ASIDE", "status": "ACTIVE_DEFAULT",
+                 "direction": "NONE", "trigger": "Default while evidence is incomplete",
+                 "entry_reference": None, "hard_stop_invalidation": None, "target": None,
+                 "evidence_provenance": []}
+            ]
+        }}},
+        "hypotheses": [], "scenario_card_records": []
+    }
+    harness = r"""
+const vm = require('node:vm');
+const payload = {report: __REPORT__, disagreements: [], notice: 'Independent observer'};
+const elements = new Map();
+const document = {
+  getElementById(id) {
+    if (!elements.has(id)) elements.set(id, {textContent: '', innerHTML: ''});
+    return elements.get(id);
+  },
+  addEventListener() {}
+};
+const context = {
+  document,
+  fetch: async () => ({ok: true, json: async () => payload}),
+  refreshShadowTradeManager: async () => {},
+  buildAieBarTiming: () => ({expectedCloseMs: Date.now(), workflowAtMs: Date.now()}),
+  aieIstAndUtcStamp: () => 'time',
+  renderAieBarTiming: () => {},
+  escHtml: value => String(value ?? ''),
+  shadowTradeRequestKey: () => 'test-key',
+  shadowTradePost: async () => ({}),
+  window: {AIE_CSRF_TOKEN: 'test-token', crypto: {randomUUID: () => 'test-uuid'}},
+  setInterval: () => {},
+  Date, Math, JSON, Array, String, Number, Object, Promise
+};
+vm.createContext(context);
+const execution = vm.runInContext(__LEARNER__ + '\n' + __REFRESH__ + '\nrefreshAuctionIntelligence()', context);
+Promise.resolve(execution).then(() => {
+  const get = id => context.document.getElementById(id);
+  if (!get('aie-learning-summary').textContent.includes('46,739.5'))
+    throw new Error('learner summary was not populated');
+  if (!get('aie-learning-location').textContent.includes('Inside developing value'))
+    throw new Error('learner location was not populated');
+  if (!get('aie-learning-caution').textContent.includes('range_overlap_tpo_prototype_v1'))
+    throw new Error('prototype caveat was not populated');
+  if (!get('aie-scenarios').innerHTML.includes('EDGE FADE'))
+    throw new Error('conditional scenario card was not rendered');
+  if (!get('aie-shared-evidence').innerHTML.includes('Price / AMT'))
+    throw new Error('shared evidence was not rendered');
+  if (get('aie-status').textContent.includes('unavailable:'))
+    throw new Error('refresh entered its error handler: ' + get('aie-status').textContent);
+}).catch(error => { process.stderr.write(error.stack || String(error)); process.exit(1); });
+"""
+    harness = (harness.replace("__REPORT__", json.dumps(report))
+               .replace("__LEARNER__", json.dumps(learner_source))
+               .replace("__REFRESH__", json.dumps(refresh_source)))
+    result = subprocess.run(["node", "-e", harness], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr or result.stdout
+
 def test_aie_scenarios_explain_missing_conditions_without_repeating_provenance():
     from browser_dashboard.main import HTML
     assert "Not established yet. The required condition has not appeared" in HTML
