@@ -76,6 +76,28 @@ def _records(conn, d, series, symbol):
         })
     return out
 
+def _assert_no_provisional_rows(conn, d):
+    """Fail closed unless PRICE and OI have zero provisional rows for this UTC session."""
+    start, end = session_bounds_utc(d)
+    with conn.cursor() as cur:
+        cur.execute("""SELECT series_type, symbol, count(*) AS row_count
+          FROM research.delta_candles_provisional
+          WHERE source=%s AND resolution=%s
+            AND candle_time >= %s AND candle_time < %s
+            AND ((series_type='PRICE' AND symbol='BTCUSD')
+              OR (series_type='OI' AND symbol='OI:BTCUSD'))
+          GROUP BY series_type, symbol ORDER BY series_type, symbol""",
+          (SOURCE, RESOLUTION, start, end))
+        rows = cur.fetchall()
+    if rows:
+        details = ", ".join(
+            f"{r['series_type']}:{r['symbol']}={r['row_count']}" for r in rows
+        )
+        raise PipelineError(
+            f"{d}: provisional source rows remain for the 48-bar session ({details})"
+        )
+
+
 def _prior(conn,d):
     with conn.cursor() as cur:
         cur.execute("""SELECT session_date,profile_id,profile_status,is_complete
@@ -151,6 +173,7 @@ def _execute(dates,apply,env):
             if status=="SKIP_COMPLETE":
                 preflight.append((d,status))
             else:
+                _assert_no_provisional_rows(src, d)
                 _records(src,d,"PRICE","BTCUSD")
                 _records(src,d,"OI","OI:BTCUSD")
                 _,cutoff=session_bounds_utc(d)
