@@ -2620,7 +2620,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
    <div class="sub">BTCUSD · completed 30m auction observations · descriptive research · no trade instructions or order routing</div>
   </div><span class="pill">RESEARCH · SHADOW ONLY</span>
  </div>
- <section class="aie-learning-brief" aria-label="AI mentor learning summary">
+ <section class="aie-learning-brief" id="aie-learning-brief" aria-label="AI mentor learning summary">
   <div class="aie-learning-kicker">MARKET IN ONE MINUTE · LEARN THE AUCTION</div>
   <h2 id="aie-learning-title">Waiting for the latest completed auction</h2>
   <p id="aie-learning-summary">The mentor will explain price location, developing value and what evidence is still missing.</p>
@@ -3240,8 +3240,9 @@ function renderAieBarTiming(report,nowValue=new Date()){
 }
 function renderAieLearningBrief(report,current){
  const profile=current.developing_profile||{};
- const price=Number(current.last_close);
- const low=Number(current.session_low),high=Number(current.session_high);
+ const num=v=>v===null||v===undefined||v===''?NaN:Number(v);
+ const price=num(current.last_close);
+ const low=num(current.session_low),high=num(current.session_high);
  const state=String(report.mentor_state||'UNAVAILABLE');
  const stateLabels={
   PRICE_WITHIN_DEVELOPING_VALUE:'Price is inside developing value',
@@ -3254,10 +3255,10 @@ function renderAieLearningBrief(report,current){
   BELOW_DEVELOPING_VALUE:'Below developing value'
  };
  const location=locationLabels[current.price_location]||stateLabels[state]||state.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCase());
- const fmt=v=>Number.isFinite(Number(v))?Number(v).toLocaleString('en-US',{maximumFractionDigits:2}):'Unavailable';
+ const fmt=v=>Number.isFinite(num(v))?num(v).toLocaleString('en-US',{maximumFractionDigits:2}):'Unavailable';
  const poc=profile.poc||{};
- const pocLow=Number(poc.low),pocHigh=Number(poc.high);
- const vah=Number(profile.vah),val=Number(profile.val);
+ const pocLow=num(poc.low),pocHigh=num(poc.high);
+ const vah=num(profile.vah),val=num(profile.val);
  let pocRelation='POC relationship unavailable';
  if(Number.isFinite(price)&&Number.isFinite(pocLow)&&Number.isFinite(pocHigh)){
   pocRelation=price<pocLow?'Latest close is below the developing POC band.':price>pocHigh?'Latest close is above the developing POC band.':'Latest close is within the developing POC band.';
@@ -3271,7 +3272,7 @@ function renderAieLearningBrief(report,current){
  }else if(current.price_location==='BELOW_DEVELOPING_VALUE'){
   meaning='Price is currently below the developing value area. A completed close outside value is a location observation; sustained acceptance still needs separate evidence.';
  }
- const pct=Number(current.price_change_pct_from_open);
+ const pct=num(current.price_change_pct_from_open);
  const pctText=Number.isFinite(pct)?' Auction change from open: '+(pct>0?'+':'')+pct.toFixed(2)+'%.':'';
  const summary=Number.isFinite(price)
   ?'The latest completed 30-minute candle closed at '+fmt(price)+'. '+meaning+pctText
