@@ -2134,12 +2134,13 @@ def test_auction_intelligence_conditional_scenario_cards_render_all_fields_and_p
     from browser_dashboard.main import HTML
     assert 'id="aie-scenarios"' in HTML
     assert "CONDITIONAL SCENARIOS" in HTML
-    for label in ("Trigger","Entry Reference","Hard Stop / Invalidation","Target"):
+    assert "WHAT MUST HAPPEN / WHAT THE AI IS WATCHING" in HTML
+    for label in ("Entry reference","Invalidation reference","Target reference"):
         assert "scenarioField('"+label+"'" in HTML
-    assert "Timestamped Evidence Provenance" in HTML
+    assert "Shared evidence used across scenarios" in HTML
     assert "Price / AMT" in HTML and "Futures OI" in HTML and "Options OI Walls" in HTML
     assert "SHADOW ONLY" in HTML
-    assert "not certified canonical V1.7 parity" in HTML
+    assert "not certified for canonical AMT V1.7 parity" in HTML
 
 
 
@@ -2176,7 +2177,7 @@ def test_human_review_writer_url_is_pinned_to_aie_branch_and_dedicated_role(monk
 def test_human_review_dashboard_controls_are_authenticated_csrf_and_idempotency_protected():
     import inspect
     from browser_dashboard.main import HTML, review_auction_scenario, index
-    assert "Approve / Track in Shadow" in HTML
+    assert "Approve for shadow tracking" in HTML
     assert 'data-review-decision="REJECT"' in HTML
     assert "__AIE_CSRF_TOKEN__" in HTML
     source=inspect.getsource(review_auction_scenario)
@@ -2367,3 +2368,28 @@ class DashboardDockerPortTests(unittest.TestCase):
         self.assertIn("${PORT:-8080}", content)
         self.assertIn('CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]', content)
 
+
+
+def test_aie_learner_first_mentor_summary_and_shared_scenario_evidence_are_rendered():
+    from browser_dashboard.main import HTML
+    for element_id in (
+        'id="aie-learning-brief"', 'id="aie-learning-title"',
+        'id="aie-learning-summary"', 'id="aie-learning-location"',
+        'id="aie-learning-meaning"', 'id="aie-learning-watch"',
+        'id="aie-learning-caution"', 'id="aie-shared-evidence"',
+    ):
+        assert element_id in HTML
+    assert "function renderAieLearningBrief(report,current)" in HTML
+    assert "Price is trading between the developing value boundaries." in HTML
+    assert "location alone does not establish directional control" in HTML
+    assert "Profile caveat:" in HTML
+
+
+def test_aie_scenarios_explain_missing_conditions_without_repeating_provenance():
+    from browser_dashboard.main import HTML
+    assert "Not established yet. The required condition has not appeared" in HTML
+    assert "WHAT MUST HAPPEN / WHAT THE AI IS WATCHING" in HTML
+    assert "Shared evidence used across scenarios" in HTML
+    assert "Approve for shadow tracking" in HTML
+    assert "Approval does not place an order or use real capital." in HTML
+    assert "<summary>Technical references · evidence and qualification</summary>" in HTML
