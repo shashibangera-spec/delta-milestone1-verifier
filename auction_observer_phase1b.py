@@ -632,7 +632,13 @@ def build_narrative(session: dict, data_quality: dict, provisional: list[dict]) 
     auction = session.get("auction_state") or {}
     auction_state = auction.get("state", "UNAVAILABLE")
     latest_location = auction.get("latest_location", session.get("price_location", "UNAVAILABLE"))
-    if latest_location == "WITHIN_DEVELOPING_VALUE":
+    if latest_location == "WITHIN_DEVELOPING_VALUE" and auction_state == "FAILED_AUCTION_RETURN_TO_VALUE":
+        parts.append(
+            "Current auction state: failed auction attempt returned inside developing value. "
+            "The latest completed close is back between the developing VAL and VAH after "
+            "the immediately preceding close was outside."
+        )
+    elif latest_location == "WITHIN_DEVELOPING_VALUE":
         parts.append(
             "Current auction state: inside developing value. The latest completed close "
             "is between the developing VAL and VAH, so the current location is balanced; "
