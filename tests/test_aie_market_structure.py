@@ -102,6 +102,50 @@ class MarketStructureObserverTests(unittest.TestCase):
         self.assertEqual(result["transition_from"], "BEARISH")
         self.assertEqual(result["last_event"]["type"], "BEARISH_STRUCTURE_BROKEN")
 
+    def test_break_of_higher_low_is_transition_not_bearish_reversal(self):
+        state = empty_market_structure()
+        state.update({
+            "status": "READY",
+            "confirmed_highs": [
+                {"price": 100, "timestamp": (START - timedelta(hours=5)).isoformat(),
+                 "confirmation_candle_open": (START - timedelta(hours=4)).isoformat()},
+                {"price": 110, "timestamp": (START - timedelta(hours=3)).isoformat(),
+                 "confirmation_candle_open": (START - timedelta(hours=2)).isoformat()},
+            ],
+            "confirmed_lows": [
+                {"price": 90, "timestamp": (START - timedelta(hours=4)).isoformat(),
+                 "confirmation_candle_open": (START - timedelta(hours=3)).isoformat()},
+                {"price": 95, "timestamp": (START - timedelta(hours=2)).isoformat(),
+                 "confirmation_candle_open": (START - timedelta(hours=1)).isoformat()},
+            ],
+            "condition": "HIGHER_HIGHS_HIGHER_LOWS",
+            "condition_label": "Higher highs / higher lows",
+            "last_candle_open": (START - timedelta(minutes=30)).isoformat(),
+        })
+        result = advance_market_structure([candle(0, 94, 88, 89)], state)
+        self.assertEqual(result["condition"], "TRANSITION")
+        self.assertEqual(result["transition_from"], "BULLISH")
+        self.assertEqual(result["last_event"]["type"], "BULLISH_STRUCTURE_BROKEN")
+
+    def test_mixed_confirmed_pivots_remain_overlapping_unclear(self):
+        state = empty_market_structure()
+        state.update({
+            "confirmed_highs": [
+                {"price": 100, "timestamp": (START - timedelta(hours=5)).isoformat(),
+                 "confirmation_candle_open": (START - timedelta(hours=4)).isoformat()},
+                {"price": 105, "timestamp": (START - timedelta(hours=3)).isoformat(),
+                 "confirmation_candle_open": (START - timedelta(hours=2)).isoformat()},
+            ],
+            "confirmed_lows": [
+                {"price": 90, "timestamp": (START - timedelta(hours=4)).isoformat(),
+                 "confirmation_candle_open": (START - timedelta(hours=3)).isoformat()},
+                {"price": 95, "timestamp": (START - timedelta(hours=2)).isoformat(),
+                 "confirmation_candle_open": (START - timedelta(hours=1)).isoformat()},
+            ],
+        })
+        result = advance_market_structure([candle(0, 104, 96, 100)], state)
+        self.assertEqual(result["condition"], "OVERLAPPING_UNCLEAR_STRUCTURE")
+
     def test_gap_clears_unfinished_candidates_and_preserves_confirmed_references(self):
         initial = advance_market_structure([
             candle(0, 100, 95, 98),
