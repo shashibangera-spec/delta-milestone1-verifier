@@ -332,7 +332,8 @@ def test_live_intraday_swing_is_unavailable_without_current_completed_candles():
 
 def test_dashboard_renders_live_intraday_swing_as_descriptive_visual_aid():
     from browser_dashboard.main import HTML
-    assert "LIVE INTRADAY SWING VS PRIOR DAY" in HTML
+    assert "LIVE RANGE COMPARISON VS PRIOR AUCTION" in HTML
+    assert "NOT CONFIRMED SWING STRUCTURE" in HTML
     assert "factual comparison of completed 30m candles" in HTML
 
 
