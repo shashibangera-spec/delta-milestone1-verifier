@@ -749,6 +749,10 @@ def persist_report(report: dict, rows: list[dict]) -> dict:
 
     with ledger_connection(os.environ["AIE_LEDGER_DATABASE_URL"]) as conn:
         with conn.transaction():
+            conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                (report["symbol"], f"{report['observer_version']}:{candle_open.isoformat()}"),
+            )
             existing_candle = conn.execute(
                 """
                 SELECT report_id
