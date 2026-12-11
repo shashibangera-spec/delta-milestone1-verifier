@@ -2393,10 +2393,10 @@ def test_aie_refresh_renders_learner_and_scenarios_without_temporal_dead_zone():
     from browser_dashboard.main import HTML
 
     refresh_start = HTML.index("async function refreshAuctionIntelligence(){")
-    refresh_end = HTML.index("\\n}\\n", refresh_start) + 3
+    refresh_end = HTML.index("\n}\n", refresh_start) + 3
     refresh_source = HTML[refresh_start:refresh_end]
     learner_start = HTML.index("function renderAieLearningBrief(report,current){")
-    learner_end = HTML.index("\\n}\\n", learner_start) + 3
+    learner_end = HTML.index("\n}\n", learner_start) + 3
     learner_source = HTML[learner_start:learner_end]
 
     report = {
