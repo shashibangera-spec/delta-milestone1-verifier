@@ -55,6 +55,17 @@ def _within_market_hours(local):
     return local.weekday() < 5 and time(9, 15) <= local_time <= time(15, MAX_MARKET_GRACE_MINUTE)
 
 
+def active_expiry_dates(values, local):
+    """Select active expiries; after 15:30 IST exclude today's expiring index contracts."""
+    expiries = sorted({
+        parse_expiry(value) for value in values
+        if value and parse_expiry(value) >= local.date()
+    })
+    if local.time().replace(tzinfo=None) >= time(15, 30):
+        expiries = [expiry for expiry in expiries if expiry > local.date()]
+    return expiries
+
+
 def _request_json(session, url, params=None, *, status_sink=None, max_attempts=MAX_HTTP_ATTEMPTS):
     """At most two attempts; 401/403 gets one short jittered backoff, never a loop."""
     if status_sink is not None:
@@ -182,10 +193,7 @@ def collect(database_url=None, snapshot_at=None):
                 raise NSEHTTPError(int(_request_json_warmup.status_code), BASE + "/")
 
             values = _expiry_dates(session, status_sink)
-            expiries = sorted({
-                parse_expiry(x) for x in values
-                if x and parse_expiry(x) >= local.date()
-            })
+            expiries = active_expiry_dates(values, local)
             if len(expiries) < 2:
                 raise RuntimeError("Fewer than two active expiries returned")
             for expiry in expiries[:2]:
