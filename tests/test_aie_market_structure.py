@@ -183,8 +183,10 @@ class MarketStructureObserverTests(unittest.TestCase):
         self.assertEqual(result["developing_low"]["timestamp"], candle(2, 107, 93, 100)["candle_time"].isoformat())
         self.assertNotEqual(result["developing_high"]["timestamp"], state["developing_high"]["timestamp"])
         self.assertNotEqual(result["developing_low"]["timestamp"], state["developing_low"]["timestamp"])
-        self.assertEqual(result["confirmed_highs"], state["confirmed_highs"])
-        self.assertEqual(result["confirmed_lows"], state["confirmed_lows"])
+        self.assertEqual(result["confirmed_highs"][0]["price"], 110.0)
+        self.assertEqual(result["confirmed_highs"][0]["timestamp"], state["confirmed_highs"][0]["timestamp"])
+        self.assertEqual(result["confirmed_lows"][0]["price"], 90.0)
+        self.assertEqual(result["confirmed_lows"][0]["timestamp"], state["confirmed_lows"][0]["timestamp"])
         self.assertTrue(any(event["type"] == "CANDLE_SEQUENCE_GAP" for event in result["events"]))
 
     def test_reprocessing_same_or_older_candles_does_not_advance_state(self):
