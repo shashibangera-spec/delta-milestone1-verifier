@@ -2429,7 +2429,7 @@ def test_aie_refresh_renders_learner_and_scenarios_without_temporal_dead_zone():
                 "condition_label": "Lower highs / lower lows",
                 "last_change": "Confirmed structural high 47,000.00.",
                 "next_observation": "Watch for a completed 30m close below the reaction low.",
-                "developing_high": {"price": 47_100},
+                "developing_high": {"price": 47_100, "reaction_reference": 46_500, "opposing_swing": 46_800},
                 "developing_low": None,
                 "confirmed_highs": [{"price": 47_000}],
                 "confirmed_lows": [{"price": 46_000}],
