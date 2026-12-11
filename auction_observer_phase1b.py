@@ -274,8 +274,8 @@ def auction_state_for_locations(prefix_states: list[str], candle_times: list[dat
     adjacent_previous = (
         len(prefix_states) > 1 and (
             candle_times is None
-            or len(candle_times) != len(prefix_states)
-            or candle_times[-1] - candle_times[-2] == timedelta(minutes=30)
+            or (len(candle_times) == len(prefix_states)
+                and candle_times[-1] - candle_times[-2] == timedelta(minutes=30))
         )
     )
     if current not in {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE", "WITHIN_DEVELOPING_VALUE"}:
