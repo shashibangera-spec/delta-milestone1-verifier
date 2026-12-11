@@ -2639,15 +2639,23 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
   <summary>Technical source narrative · original observer text</summary>
   <div id="aie-narrative" aria-live="polite">Waiting for the first completed report.</div>
  </details>
- <section class="mentor-scenario-section" aria-label="Conditional scenario cards">
+ <section class="mentor-scenario-section" aria-label="Structural events">
   <h3>STRUCTURAL EVENTS · OBSERVATION ONLY</h3>
   <div class="sub">Confirmed and developing price-structure events from completed 30-minute candles. No trade instructions or shadow admissions are generated here.</div>
-  <div class="mentor-scenario-grid" id="aie-scenarios"><div class="mentor-scenario-card">Waiting for scenario evidence.</div></div>
-  <details class="aie-shared-evidence" id="aie-shared-evidence-details">
-   <summary>Shared evidence used across scenarios · timestamps and source notes</summary>
-   <div id="aie-shared-evidence">Waiting for timestamped evidence.</div>
-  </details>
+  <div class="mentor-scenario-grid" id="aie-structural-events-list"><div class="mentor-scenario-card">Waiting for structural observations.</div></div>
  </section>
+ <details class="research-preview" id="aie-legacy-shadow-scenario-review">
+  <summary>Separate shadow scenario review · legacy human-review workflow</summary>
+  <section class="mentor-scenario-section" aria-label="Separate legacy shadow scenario review">
+   <h3>SHADOW SCENARIO REVIEW · SEPARATE WORKFLOW</h3>
+   <div class="sub">This review surface belongs to the existing human-approved shadow-trade lifecycle. The continuous auction observer does not create or approve directional scenarios.</div>
+   <div class="mentor-scenario-grid" id="aie-scenarios"><div class="mentor-scenario-card">No legacy scenario payload.</div></div>
+   <details class="aie-shared-evidence" id="aie-shared-evidence-details">
+    <summary>Shared scenario evidence · timestamps and source notes</summary>
+    <div id="aie-shared-evidence">Waiting for timestamped evidence.</div>
+   </details>
+  </section>
+ </details>
  <div class="mentor-evidence-grid"><div class="mentor-evidence-item"><h3>OBSERVED EVIDENCE &amp; DATA QUALITY</h3><div class="sub" id="aie-evidence">Evidence and data-quality details will appear here.</div></div><div class="mentor-evidence-item"><h3>ALTERNATIVE HYPOTHESES / COUNTER-EVIDENCE</h3><div class="sub" id="aie-hypotheses">No alternative hypotheses supplied yet.</div></div></div>
  <details class="research-audit"><summary>Reference engine comparisons · audit detail</summary>
  <h3>INDEPENDENT READING VS REFERENCE ENGINES</h3>
@@ -3314,15 +3322,38 @@ async function refreshAuctionIntelligence(){
   await refreshShadowTradeManager();
   document.getElementById('aie-narrative').textContent=report.narrative||'No narrative supplied.';
   renderAieLearningBrief(report,current);
-  const structure=current.market_structure||{};
-  const events=(structure.events||[]).slice().reverse();
-  const eventLabels={CONFIRMED_STRUCTURAL_HIGH:'Confirmed structural high',CONFIRMED_STRUCTURAL_LOW:'Confirmed structural low',BEARISH_STRUCTURE_BROKEN:'Bearish structure broken · transition',BULLISH_STRUCTURE_BROKEN:'Bullish structure broken · transition',STRUCTURE_REESTABLISHED:'Structure re-established',CANDIDATE_HIGH_STARTED:'Developing candidate high',CANDIDATE_LOW_STARTED:'Developing candidate low',CANDIDATE_HIGH_REPLACED:'Candidate high replaced',CANDIDATE_LOW_REPLACED:'Candidate low replaced',CANDLE_SEQUENCE_GAP:'Completed-candle sequence gap'};
-  document.getElementById('aie-scenarios').innerHTML=events.map(item=>{
-   const label=eventLabels[item.type]||String(item.type||'Structural observation').replaceAll('_',' ');
-   const price=item.price===null||item.price===undefined?'':' · '+Number(item.price).toLocaleString('en-US',{maximumFractionDigits:2});
-   const confirmed=item.confirmation_candle_close?' · confirmation available '+stamp(item.confirmation_candle_close):'';
-   return '<article class="mentor-scenario-card"><h4>'+escHtml(label)+'</h4><div class="scenario-status">PRICE STRUCTURE · COMPLETED 30M'+escHtml(price)+'</div><p class="scenario-learning-status">'+escHtml(item.confirmation_reason||item.type||'Structural event recorded.')+escHtml(confirmed)+'</p></article>';
-  }).join('')||'<div class="mentor-scenario-card">No new structural event on this report. Developing candidates remain provisional until the required completed-candle break.</div>';
+  const scenarioCards=current.conditional_scenarios||[];
+  const persistedScenarioCards=report.scenario_card_records||[];
+  const scenarioStatusCopy=item=>{
+   if(item.status==='NOT_MET')return 'Not established yet. The required condition has not appeared in the completed-bar evidence, so this remains a hypothesis being monitored.';
+   if(item.status==='CONDITIONAL')return 'Conditional research state. Review the evidence and qualification before deciding whether to track it in shadow.';
+   if(item.status==='ACTIVE_DEFAULT')return 'Default research stance. Neither conditional scenario is established, or the evidence is not sufficient. This is not a trade recommendation.';
+   return 'The observer has not supplied a recognised status explanation. Treat this scenario as unresolved.';
+  };
+  const scenarioField=(label,value)=>'<div><dt>'+escHtml(label)+'</dt><dd>'+escHtml(value||'Unavailable')+'</dd></div>';
+  document.getElementById('aie-scenarios').innerHTML=scenarioCards.map(item=>{
+   const review=persistedScenarioCards.find(row=>row.scenario_key===item.id)||{};
+   const active=['CONDITIONAL','ACTIVE_DEFAULT'].includes(item.status);
+   const cardId=review.scenario_card_id||'';
+   const reviewed=review.decision?('Human review recorded: '+review.decision+' by '+review.reviewer+' · '+stamp(review.reviewed_at)):'No human review recorded.';
+   const persistedAdmissionRetry=review.decision==='APPROVE_TRACK_SHADOW'&&review.review_id?
+    '<button type="button" class="scenario-review-button scenario-admit-retry" data-review-id="'+escHtml(review.review_id)+'" data-idempotency-key="'+shadowTradeRequestKey()+'">Retry shadow admission</button>':'';
+   const reviewControls='<div class="scenario-review-controls">'+
+    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="APPROVE_TRACK_SHADOW" '+(!cardId||!active||review.decision?'disabled':'')+'>Approve for shadow tracking</button>'+
+    '<button class="scenario-review-button" data-review-card="'+escHtml(cardId)+'" data-review-decision="REJECT" '+(!cardId||!active||review.decision?'disabled':'')+'>Reject for shadow tracking</button>'+
+    persistedAdmissionRetry+
+    '<span class="scenario-review-message">'+escHtml(reviewed||(!cardId?'Review unavailable until scenario-card persistence is configured.':'No human review recorded.'))+'</span></div>';
+   const visualState=item.status==='NOT_MET'?' scenario-not-met':(item.status==='CONDITIONAL'?' scenario-active-conditional':'');
+   const technical='<details><summary>Technical references · evidence and qualification</summary><dl>'+
+    scenarioField('Entry reference',item.entry_reference)+scenarioField('Invalidation reference',item.hard_stop_invalidation)+
+    scenarioField('Target reference',item.target)+'</dl><div class="scenario-provenance">'+escHtml(item.qualification||'Conditional research only.')+'</div></details>';
+   return '<article class="mentor-scenario-card'+visualState+'" data-scenario-status="'+escHtml(item.status||'UNAVAILABLE')+'"><h4>'+escHtml(item.title||item.id)+'</h4>'+
+    '<div class="scenario-status">'+escHtml(item.status||'UNAVAILABLE')+' · '+escHtml(item.direction||'UNRESOLVED')+'</div>'+
+    '<p class="scenario-learning-status">'+escHtml(scenarioStatusCopy(item))+'</p>'+
+    '<div class="scenario-condition"><b>WHAT MUST HAPPEN / WHAT THE AI IS WATCHING</b>'+escHtml(item.trigger||'No trigger condition supplied.')+'</div>'+
+    technical+
+    '<div class="scenario-review-explainer">Human review records whether this scenario should enter shadow tracking. Approval does not place an order or use real capital.</div>'+reviewControls+'</article>';
+  }).join('')||'<div class="mentor-scenario-card">No legacy scenario payload. New directional scenarios are disabled in this observer.</div>';
   const provenanceOrder=['Price / AMT','Futures OI','Options OI Walls'];
   const sharedProvenance=(scenarioCards[0]&&scenarioCards[0].evidence_provenance||[])
    .slice().sort((a,b)=>provenanceOrder.indexOf(a.layer)-provenanceOrder.indexOf(b.layer));
