@@ -43,7 +43,12 @@ def normalize(row):
       "implied_volatility":_num(quotes.get("mark_iv")),
       "delta":_num(greeks.get("delta")),"gamma":_num(greeks.get("gamma")),
       "volume_contracts":_num(row.get("volume")),
-      "last_price":_num(quotes.get("last_price"))}
+      "last_price":_num(
+          quotes.get("last_price")
+          if quotes.get("last_price") is not None
+          else (row.get("last_price")
+                if row.get("last_price") is not None
+                else row.get("close")))}
 
 def select_rows(rows,spot,snapshot_ts):
     spot=float(spot)

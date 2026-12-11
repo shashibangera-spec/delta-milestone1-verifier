@@ -20,6 +20,74 @@ def test_xaut_option_contract_multiplier_and_1600_utc_expiry():
     assert row["expiry_ts"]==datetime(2026,12,1,16,tzinfo=timezone.utc)
 
 
+@pytest.mark.parametrize(
+    ("quote_price", "top_level_price", "close_price", "expected"),
+    [
+        (11.5, 12.5, 13.5, 11.5),
+        (None, 12.5, 13.5, 12.5),
+        (None, None, 13.5, 13.5),
+        (None, None, None, None),
+    ],
+)
+def test_xaut_last_price_uses_btc_fallback_order_without_mark_price(
+    quote_price, top_level_price, close_price, expected
+):
+    row = option("C-XAUT-4020-111226", 1, "C", "111226", 4020)
+    row["quotes"].pop("last_price")
+    if quote_price is not None:
+        row["quotes"]["last_price"] = quote_price
+    if top_level_price is not None:
+        row["last_price"] = top_level_price
+    if close_price is not None:
+        row["close"] = close_price
+    row["mark_price"] = 999.0
+
+    assert normalize(row)["last_price"] == expected
+
+
+def test_xaut_missing_premium_does_not_interrupt_metrics_or_two_expiry_collection():
+    now = datetime(2026, 12, 11, 12, 0, tzinfo=timezone.utc)
+    current = option("C-XAUT-4020-111226", 101, "C", "111226", 4020)
+    current["quotes"].pop("last_price")
+    current["mark_price"] = 999.0
+    next_day = option("P-XAUT-4020-121226", 102, "P", "121226", 4020)
+    next_day["quotes"].pop("last_price")
+    next_day["close"] = 24.75
+    rows = [current, next_day]
+    conn = FakeConnection()
+    payload = {
+        "success": True,
+        "timestamp": int(now.timestamp() * 1_000_000),
+        "spot_price": 4020,
+        "result": rows,
+    }
+
+    out = collect_xaut_options(
+        "postgresql://test", fetcher=lambda: payload,
+        connect=lambda *a, **k: conn,
+    )
+
+    assert out["rows_saved"] == 2
+    assert out["expiries"] == ["2026-12-11", "2026-12-12"]
+    saved = conn.cur.executed[0][1]
+    assert len(saved) == 2
+    by_expiry = {row[3].isoformat(): row for row in saved}
+
+    current_saved = by_expiry["2026-12-11"]
+    assert current_saved[7] == 1200.0
+    assert current_saved[11] == 0.42
+    assert current_saved[12] == 0.5
+    assert current_saved[13] == 0.001
+    assert current_saved[15] is None  # mark_price is deliberately not substituted
+
+    next_saved = by_expiry["2026-12-12"]
+    assert next_saved[7] == 1200.0
+    assert next_saved[11] == 0.42
+    assert next_saved[12] == -0.5
+    assert next_saved[13] == 0.001
+    assert next_saved[15] == 24.75
+
+
 def test_xaut_chain_selects_two_expiries_and_atm_plus_minus_18_strikes():
     rows=[];pid=1
     for expiry in ("011226","041226"):
