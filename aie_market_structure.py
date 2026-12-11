@@ -333,7 +333,7 @@ def advance_market_structure(rows: list[dict], previous_state: dict | None = Non
             return state
 
     events: list[dict] = []
-    data_gap = bool(state.get("data_gap", False))
+    data_gap = False
     for stamp, high, low, close in valid:
         prior_stamp = _stamp(state.get("last_candle_open"))
         if prior_stamp is not None and stamp - prior_stamp != BAR:
