@@ -2489,8 +2489,8 @@ Promise.resolve(execution).then(() => {
     throw new Error('non-meaningful candidate event was shown in the event feed');
   if (get('aie-scenarios').innerHTML.includes('EDGE FADE'))
     throw new Error('legacy directional scenario was still rendered');
-  if (!get('aie-shared-evidence').innerHTML.includes('Price / AMT'))
-    throw new Error('shared evidence was not rendered');
+  if (!get('aie-shared-evidence').innerHTML.includes('No shared evidence provenance supplied.'))
+    throw new Error('legacy scenario evidence was not correctly isolated from observer events');
   if (get('aie-status').textContent.includes('unavailable:'))
     throw new Error('refresh entered its error handler: ' + get('aie-status').textContent);
 }).catch(error => { process.stderr.write(error.stack || String(error)); process.exit(1); });
