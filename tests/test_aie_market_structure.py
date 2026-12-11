@@ -131,7 +131,7 @@ class MarketStructureObserverTests(unittest.TestCase):
         state = empty_market_structure()
         state.update({
             "confirmed_highs": [
-                {"price": 100, "timestamp": (START - timedelta(hours=5)).isoformat(),
+                {"price": 110, "timestamp": (START - timedelta(hours=5)).isoformat(),
                  "confirmation_candle_open": (START - timedelta(hours=4)).isoformat()},
                 {"price": 105, "timestamp": (START - timedelta(hours=3)).isoformat(),
                  "confirmation_candle_open": (START - timedelta(hours=2)).isoformat()},
