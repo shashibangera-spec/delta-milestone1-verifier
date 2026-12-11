@@ -264,6 +264,39 @@ def _location_for_close(close: float | None, profile: dict) -> str:
     return "WITHIN_DEVELOPING_VALUE"
 
 
+def auction_state_for_locations(prefix_states: list[str]) -> dict:
+    """Classify location separately from structure; acceptance must persist on one side."""
+    if not prefix_states:
+        return {"state": "UNAVAILABLE", "completed_closes_outside_value": 0,
+                "latest_location": "UNAVAILABLE", "previous_location": None}
+    current = prefix_states[-1]
+    previous = prefix_states[-2] if len(prefix_states) > 1 else None
+    outside = current if current in {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"} else None
+    count = 0
+    if outside:
+        for state in reversed(prefix_states):
+            if state != outside:
+                break
+            count += 1
+    if current == "WITHIN_DEVELOPING_VALUE" and previous in {
+        "ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"
+    }:
+        state = "FAILED_AUCTION_RETURN_TO_VALUE"
+    elif current == "WITHIN_DEVELOPING_VALUE":
+        state = "INSIDE_VALUE_BALANCED"
+    elif count >= 2:
+        state = "ACCEPTED_OUTSIDE_VALUE"
+    else:
+        state = "EXPLORING_OUTSIDE_VALUE"
+    return {
+        "state": state,
+        "completed_closes_outside_value": count,
+        "latest_location": current,
+        "previous_location": previous,
+        "acceptance_rule": "At least two consecutive completed 30m closes outside developing value on the same side; descriptive evidence only.",
+    }
+
+
 def location_episode_and_wick_metadata(rows: list[dict]) -> dict:
     """Add observational metadata using unchanged prefix TPO calculations.
 
@@ -325,29 +358,7 @@ def location_episode_and_wick_metadata(rows: list[dict]) -> dict:
                 "latest_low": low,
                 "tags": tags,
             }
-    outside_count = 0
-    for state in reversed(prefix_states):
-        if state not in {"ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"}:
-            break
-        outside_count += 1
-    previous_location = prefix_states[-2] if len(prefix_states) > 1 else None
-    if current_state == "WITHIN_DEVELOPING_VALUE" and previous_location in {
-        "ABOVE_DEVELOPING_VALUE", "BELOW_DEVELOPING_VALUE"
-    }:
-        auction_state = "FAILED_AUCTION_RETURN_TO_VALUE"
-    elif current_state == "WITHIN_DEVELOPING_VALUE":
-        auction_state = "INSIDE_VALUE_BALANCED"
-    elif outside_count >= 2:
-        auction_state = "ACCEPTED_OUTSIDE_VALUE"
-    else:
-        auction_state = "EXPLORING_OUTSIDE_VALUE"
-    auction_state_detail = {
-        "state": auction_state,
-        "completed_closes_outside_value": outside_count,
-        "latest_location": current_state,
-        "previous_location": previous_location,
-        "acceptance_rule": "At least two consecutive completed 30m closes outside their contemporaneous developing value; descriptive evidence only.",
-    }
+    auction_state_detail = auction_state_for_locations(prefix_states)
     return {
         "location_episode": episode,
         "intrabar_boundary_wick_interaction": wick,
