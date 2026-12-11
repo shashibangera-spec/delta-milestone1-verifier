@@ -2651,7 +2651,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
    <div class="sub">This review surface belongs to the existing human-approved shadow-trade lifecycle. The continuous auction observer does not create or approve directional scenarios.</div>
    <div class="mentor-scenario-grid" id="aie-scenarios"><div class="mentor-scenario-card">No legacy scenario payload.</div></div>
    <details class="aie-shared-evidence" id="aie-shared-evidence-details">
-    <summary>Shared scenario evidence · timestamps and source notes</summary>
+    <summary>Shared evidence used across scenarios · timestamps and source notes</summary>
     <div id="aie-shared-evidence">Waiting for timestamped evidence.</div>
    </details>
   </section>
