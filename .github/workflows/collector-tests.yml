@@ -17,6 +17,7 @@ on:
       - ".github/workflows/nifty-live-smoke.yml"
       - ".github/workflows/nifty-options-collector.yml"
       - "scripts/check_dashboard_js.py"
+      - "scripts/collect_nifty_options.py"
       - "migrations/**"
       - "oi_metrics.py"
       - "browser_dashboard/**"
