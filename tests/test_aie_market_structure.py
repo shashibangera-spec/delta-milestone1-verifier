@@ -110,9 +110,9 @@ class MarketStructureObserverTests(unittest.TestCase):
         gap_bar = candle(3, 98, 92, 96)
         result = advance_market_structure([gap_bar], initial)
         self.assertTrue(result["data_gap"])
-        self.assertEqual(result["last_event"]["type"], "CANDIDATE_HIGH_STARTED")
-        # The skipped candle is recorded in the event history for this update.
-        self.assertEqual(result["last_change"], "Developing price structure updated; no confirmed structural reference changed.")
+        self.assertTrue(any(event["type"] == "CANDLE_SEQUENCE_GAP" for event in result["events"]))
+        self.assertEqual(result["developing_high"]["price"], 98)
+        self.assertEqual(result["last_candle_open"], gap_bar["candle_time"].isoformat())
         self.assertEqual(result["last_candle_open"], gap_bar["candle_time"].isoformat())
 
     def test_reprocessing_same_or_older_candles_does_not_advance_state(self):
