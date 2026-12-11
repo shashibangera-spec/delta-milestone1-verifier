@@ -368,6 +368,36 @@ class SingleCycleExitCodeTests(unittest.TestCase):
              patch.object(cc, "collect_xaut_safely", return_value=True):
             self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 1)
 
+    def test_one_shot_btc_pair_retries_until_exact_pair_is_ready(self):
+        from unittest.mock import patch
+        import continuous_collector as cc
+
+        now = datetime(2026, 11, 28, 0, 16, tzinfo=timezone.utc)
+        with patch.object(cc.psycopg, "connect", return_value=self._fake_conn()), \
+             patch.object(cc, "process_cycle", return_value=True) as process, \
+             patch.object(cc, "latest_pair_covers", side_effect=[False, True]), \
+             patch.object(cc, "collect_options_safely", return_value=True), \
+             patch.object(cc, "collect_xaut_safely", return_value=True), \
+             patch.object(cc.time, "monotonic", side_effect=[0, 1, 2]), \
+             patch.object(cc.time, "sleep") as sleep:
+            self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 0)
+
+        self.assertEqual(process.call_count, 2)
+        sleep.assert_called_once()
+
+    def test_one_shot_btc_pair_retry_deadline_fails_closed(self):
+        from unittest.mock import patch
+        import continuous_collector as cc
+
+        now = datetime(2026, 11, 28, 0, 16, tzinfo=timezone.utc)
+        with patch.object(cc.psycopg, "connect", return_value=self._fake_conn()), \
+             patch.object(cc, "process_cycle", return_value=True), \
+             patch.object(cc, "latest_pair_covers", return_value=False), \
+             patch.object(cc, "collect_xaut_safely", return_value=True), \
+             patch.object(cc.time, "monotonic", side_effect=[0, 10]), \
+             patch.object(cc.time, "sleep"):
+            self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 1)
+
     def test_one_cycle_returns_one_when_due_nifty_collection_fails(self):
         from unittest.mock import patch
         import continuous_collector as cc
@@ -411,4 +441,43 @@ class DashboardDockerPortTests(unittest.TestCase):
         content = (Path(__file__).resolve().parents[1] / "browser_dashboard" / "Dockerfile").read_text()
         self.assertIn("${PORT:-8080}", content)
         self.assertIn('CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]', content)
+
+
+
+class XautLatestSlotValidationTests(unittest.TestCase):
+    def _fetcher(self, timestamp):
+        def fetch(symbol, start_ts, end_ts):
+            return {"success": True, "result": [{
+                "time": timestamp, "open": "1", "high": "2",
+                "low": "0.5", "close": "1.5", "volume": "10"
+            }]}
+        return fetch
+
+    def test_xaut_rejects_older_paired_candle_before_database_write(self):
+        from unittest.mock import Mock
+        from scripts.collect_xaut_candles import collect
+
+        now = datetime(2026, 11, 28, 0, 16, tzinfo=timezone.utc)
+        expected = int(now.timestamp()) // 1800 * 1800 - 1800
+        connect = Mock()
+        with self.assertRaisesRegex(RuntimeError, "XAUT latest paired candle mismatch"):
+            collect(database_url="postgresql://unused", now=now,
+                    fetcher=self._fetcher(expected - 1800), connect=connect)
+        connect.assert_not_called()
+
+    def test_xaut_accepts_exact_latest_closed_paired_candle(self):
+        from unittest.mock import MagicMock
+        from scripts.collect_xaut_candles import collect
+
+        now = datetime(2026, 11, 28, 0, 16, tzinfo=timezone.utc)
+        expected = int(now.timestamp()) // 1800 * 1800 - 1800
+        conn = MagicMock()
+        conn.__enter__.return_value = conn
+        cursor = MagicMock()
+        cursor.__enter__.return_value = cursor
+        conn.cursor.return_value = cursor
+        result = collect(database_url="postgresql://unused", now=now,
+                         fetcher=self._fetcher(expected), connect=lambda *a, **k: conn)
+        self.assertEqual(result["last_candle_utc"], datetime.fromtimestamp(expected, timezone.utc).isoformat())
+        self.assertEqual(result["paired_candles"], 1)
 
