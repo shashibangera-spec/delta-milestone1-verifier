@@ -57,6 +57,7 @@ def empty_market_structure() -> dict:
         "transition_timestamp": None,
         "transition_reference": None,
         "last_event": None,
+        "events": [],
         "last_change": "No completed price candles available.",
         "next_observation": "Wait for completed 30-minute price candles.",
         "data_gap": False,
@@ -349,6 +350,7 @@ def advance_market_structure(rows: list[dict], previous_state: dict | None = Non
     state["status"] = "READY"
     state["data_gap"] = data_gap
     state["condition_label"] = _label(state["condition"])
+    state["events"] = events
     state["last_event"] = events[-1] if events else state.get("last_event")
     if events:
         descriptions = []
