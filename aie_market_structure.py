@@ -258,14 +258,17 @@ def _refresh_condition(state: dict, stamp: datetime, close: float, events: list[
     sequence = _sequence_condition(state)
     transition_from = state.get("transition_from")
     transition_time = _stamp(state.get("transition_timestamp"))
-    latest_confirmation = max(
-        (_stamp(x.get("confirmation_candle_open")) for x in
-         state["confirmed_highs"] + state["confirmed_lows"]),
-        default=None,
-    )
+    latest_high_confirmation = _stamp(state["confirmed_highs"][-1].get("confirmation_candle_open")) if state["confirmed_highs"] else None
+    latest_low_confirmation = _stamp(state["confirmed_lows"][-1].get("confirmation_candle_open")) if state["confirmed_lows"] else None
 
     if transition_from:
-        if sequence in {"HIGHER_HIGHS_HIGHER_LOWS", "LOWER_HIGHS_LOWER_LOWS"} and latest_confirmation and transition_time and latest_confirmation > transition_time:
+        both_sides_reconfirmed = (
+            latest_high_confirmation is not None and latest_low_confirmation is not None
+            and transition_time is not None
+            and latest_high_confirmation > transition_time
+            and latest_low_confirmation > transition_time
+        )
+        if sequence in {"HIGHER_HIGHS_HIGHER_LOWS", "LOWER_HIGHS_LOWER_LOWS"} and both_sides_reconfirmed:
             state["condition"] = sequence
             state["transition_from"] = None
             state["transition_timestamp"] = None
@@ -273,6 +276,7 @@ def _refresh_condition(state: dict, stamp: datetime, close: float, events: list[
             events.append({"type": "STRUCTURE_REESTABLISHED", "condition": sequence, "timestamp": stamp.isoformat()})
         else:
             state["condition"] = "TRANSITION"
+            state["condition_label"] = _label(state["condition"])
             return
     else:
         state["condition"] = sequence
