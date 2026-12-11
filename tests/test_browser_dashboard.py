@@ -2468,12 +2468,20 @@ Promise.resolve(execution).then(() => {
   const get = id => context.document.getElementById(id);
   if (!get('aie-learning-summary').textContent.includes('46,739.5'))
     throw new Error('learner summary was not populated');
-  if (!get('aie-learning-location').textContent.includes('Inside developing value'))
+  if (!get('aie-learning-location').textContent.includes('Below developing value'))
     throw new Error('learner location was not populated');
+  if (!get('aie-learning-title').textContent.includes('Accepted outside value'))
+    throw new Error('auction state was not populated');
+  if (!get('aie-learning-meaning').textContent.includes('Lower highs / lower lows'))
+    throw new Error('independent market structure was not populated');
+  if (!get('aie-learning-watch').textContent.includes('completed 30m close'))
+    throw new Error('next structural observation was not populated');
   if (!get('aie-learning-caution').textContent.includes('range_overlap_tpo_prototype_v1'))
     throw new Error('prototype caveat was not populated');
-  if (!get('aie-scenarios').innerHTML.includes('EDGE FADE'))
-    throw new Error('conditional scenario card was not rendered');
+  if (!get('aie-structural-events-list').innerHTML.includes('Confirmed structural high'))
+    throw new Error('structural event was not rendered');
+  if (get('aie-scenarios').innerHTML.includes('EDGE FADE'))
+    throw new Error('legacy directional scenario was still rendered');
   if (!get('aie-shared-evidence').innerHTML.includes('Price / AMT'))
     throw new Error('shared evidence was not rendered');
   if (get('aie-status').textContent.includes('unavailable:'))
