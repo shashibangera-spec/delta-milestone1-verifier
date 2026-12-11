@@ -1,3 +1,9 @@
+## V1.7 post-collector daily persistence and V1.0 archive
+- Chain canonical BTCUSD V1.7 daily profile persistence only after a successful 00:02 UTC collector run on `main`; derive the previous UTC session date from the collector run timestamp, never downstream wall-clock time.
+- Add a fail-closed source preflight requiring zero matching PRICE/OI rows in `research.delta_candles_provisional` before V1.7 persistence; retain the existing 00:25 UTC scheduled workflow as an idempotent fallback.
+- Retire the V1.0 manual-dispatch workflow and mark `amt_engine/daily.py` and `amt_engine/daily_job.py` `LEGACY_ARCHIVED`.
+- Preserve all historical `amt_engine.*` Neon schemas and rows unchanged. No Neon database/schema writes, Supabase access, Draft PR #110 changes, or real-capital behavior.
+
 ## AIE Phase 2 PR 5 — Human-in-the-Loop review and scenario grading (2026-12-10)
 - Added dashboard `Approve / Track in Shadow` and `Reject` controls with authenticated POST, signed CSRF validation, idempotency-key replay protection, and one immutable decision per scenario card.
 - Persisted the three scenario cards idempotently on the dedicated AIE ledger branch; no changes to existing immutable report payloads.

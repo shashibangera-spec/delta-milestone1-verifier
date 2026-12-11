@@ -50,7 +50,7 @@ concurrency:
 
 jobs:
   offline-pipeline-tests:
-    if: github.event_name == 'pull_request' && (github.head_ref == 'feat/v17-historical-backfill-daily-pipeline' || github.head_ref == 'feat/gate-d-e-playbook-v13-dashboard' || github.head_ref == 'feat/playbook-v1-4-shadow' || github.head_ref == 'feat/phases-2-4-shadow-v2-nifty-dashboard-backup' || github.head_ref == 'polish/neon-artifact-backup-term-structure-skew') || github.ref == 'refs/heads/feat/v17-historical-backfill-daily-pipeline' || github.ref == 'refs/heads/feat/gate-d-e-playbook-v13-dashboard' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' && (github.head_ref == 'feat/v17-historical-backfill-daily-pipeline' || github.head_ref == 'feat/gate-d-e-playbook-v13-dashboard' || github.head_ref == 'feat/playbook-v1-4-shadow' || github.head_ref == 'feat/phases-2-4-shadow-v2-nifty-dashboard-backup' || github.head_ref == 'polish/neon-artifact-backup-term-structure-skew' || github.head_ref == 'feat/v17-post-collector-daily-archive-v10') || github.ref == 'refs/heads/feat/v17-historical-backfill-daily-pipeline' || github.ref == 'refs/heads/feat/gate-d-e-playbook-v13-dashboard' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -2,6 +2,13 @@
 
 > **Current operating boundary:** $0 real capital; shadow-only/no order routing. Supabase is 100% untouched and must not be connected to, queried, migrated, or written. Draft PR #110 must remain open and unmerged. Legacy Supabase-backup descriptions below are historical documentation only, not authorization or an active workflow.
 
+## Daily AMT profile engine
+
+- **Canonical:** AMT Engine V1.7 persists BTCUSD daily profiles in `amt_engine_v17.*` on production branch `br-snowy-water-aog0ilqw`.
+- **Primary trigger:** successful 00:02 UTC collector cycle on `main`; the chained workflow derives the prior UTC session date from the collector run timestamp and requires zero matching provisional PRICE/OI rows before persistence.
+- **Fallback:** the existing 00:25 UTC V1.7 scheduled workflow remains enabled and idempotent.
+- **V1.0:** `amt_engine.*` is `LEGACY_ARCHIVED`; historical schemas and rows remain preserved and untouched. The manual V1.0 workflow is retired. See [V1.0 archive notice](docs/amt-engine-v1-legacy-archive.md).
+
 Read-only observation and research services for BTC auction structure, XAUTUSD,
 and the separately isolated NIFTY 50 SPOT auction/options context.
 

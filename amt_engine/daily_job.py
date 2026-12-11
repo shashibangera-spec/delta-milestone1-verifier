@@ -1,4 +1,8 @@
-"""One-session Neon writer. Requires the separately approved migration and writer role."""
+"""LEGACY_ARCHIVED: V1.0 one-session Neon writer retained for historical reference only.
+
+Do not dispatch or extend this writer. Canonical daily profile persistence is V1.7.
+Historical amt_engine schemas and rows must remain untouched.
+"""
 from __future__ import annotations
 import argparse
 import json

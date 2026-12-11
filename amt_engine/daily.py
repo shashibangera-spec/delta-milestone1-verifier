@@ -1,4 +1,8 @@
-"""Deterministic daily AMT profile calculation; no database or OI dependency."""
+"""LEGACY_ARCHIVED: V1.0 deterministic daily AMT calculation retained for historical reference only.
+
+Do not schedule or extend this engine. Canonical daily profiles are AMT Engine V1.7.
+No historical V1.0 schemas or rows are to be removed or rewritten.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass

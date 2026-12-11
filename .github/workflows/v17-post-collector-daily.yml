@@ -1,0 +1,168 @@
+name: V1.7 post-collector daily profile persistence
+
+on:
+  workflow_run:
+    workflows: ["Scheduled single-cycle source collector"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+# Serialize with the existing 00:25 UTC fallback so both paths share one writer lane.
+concurrency:
+  group: v17-production-daily-pipeline
+  cancel-in-progress: false
+
+jobs:
+  daily-profile:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main'
+    name: Persist the completed prior UTC session (00:02 collector only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: ${{ secrets.V17_PROD_DATABASE_URL }}
+      V17_SOURCE_DATABASE_URL: ${{ secrets.V17_SOURCE_READONLY_DATABASE_URL }}
+      V17_TARGET_READONLY_DATABASE_URL: ${{ secrets.V17_PROD_TARGET_READONLY_DATABASE_URL }}
+      NEON_PROJECT_ID: old-surf-34279165
+      NEON_BRANCH_ID: br-snowy-water-aog0ilqw
+      NEON_DATABASE_NAME: amt_research
+      V17_WRITER_DATABASE_ROLE: amt_v17_writer_login
+      V17_SOURCE_BRANCH_ID: br-lingering-grass-ao07mgrx
+      V17_TARGET_READ_BRANCH_ID: br-snowy-water-aog0ilqw
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Check out the exact successful collector revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Select only the 00:02 UTC collector cycle
+        id: cycle
+        env:
+          COLLECTOR_CREATED_AT: ${{ github.event.workflow_run.created_at }}
+        run: |
+          python - <<'PY'
+          import os
+          from amt_engine.v17_orchestration import session_date_for_collector_run
+
+          session_date = session_date_for_collector_run(os.environ["COLLECTOR_CREATED_AT"])
+          if session_date is None:
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("eligible=false" + chr(10))
+              print("Collector run is not the 00:02 UTC cycle; V1.7 persistence is skipped.")
+          else:
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                  output.write("eligible=true" + chr(10))
+                  output.write(f"session_date={session_date.isoformat()}" + chr(10))
+              print(f"Eligible 00:02 UTC collector; closed UTC session={session_date.isoformat()}")
+          PY
+
+      - name: Set up Python 3.12
+        if: steps.cycle.outputs.eligible == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install runtime dependencies
+        if: steps.cycle.outputs.eligible == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Validate required credentials and read-only identities
+        if: steps.cycle.outputs.eligible == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in DATABASE_URL V17_SOURCE_DATABASE_URL V17_TARGET_READONLY_DATABASE_URL; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required GitHub Actions secret mapped to $name is missing."
+              exit 1
+            fi
+          done
+          python - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          import psycopg
+
+          expected = {
+              "branch": "br-snowy-water-aog0ilqw",
+              "database": "amt_research",
+              "writer_role": "amt_v17_writer_login",
+              "reader_role": "amt_dashboard_ro",
+              "production_host": "ep-morning-mountain-aopl02wv.c-2.ap-southeast-1.aws.neon.tech",
+              "source_host": "ep-sparkling-queen-aoqgp0mw.c-2.ap-southeast-1.aws.neon.tech",
+          }
+          assert os.environ["NEON_PROJECT_ID"] == "old-surf-34279165"
+          assert os.environ["NEON_BRANCH_ID"] == expected["branch"]
+          assert os.environ["V17_TARGET_READ_BRANCH_ID"] == expected["branch"]
+          for variable, host, role, read_only in (
+              ("DATABASE_URL", expected["production_host"], expected["writer_role"], False),
+              ("V17_TARGET_READONLY_DATABASE_URL", expected["production_host"], expected["reader_role"], True),
+              ("V17_SOURCE_DATABASE_URL", expected["source_host"], expected["reader_role"], True),
+          ):
+              parsed = urlparse(os.environ[variable])
+              assert parsed.hostname == host, f"{variable}: wrong Neon branch host"
+              assert parsed.path.lstrip("/") == expected["database"]
+              with psycopg.connect(os.environ[variable], sslmode="require") as conn:
+                  with conn.cursor() as cur:
+                      if read_only:
+                          cur.execute("SET TRANSACTION READ ONLY")
+                          cur.execute("SHOW transaction_read_only")
+                          assert cur.fetchone()[0].lower() in ("on", "true", "1")
+                      cur.execute("SELECT current_database(), current_user, session_user")
+                      db, user, session_user = cur.fetchone()
+                      expected_role = role
+                      assert (db, user, session_user) == (expected["database"], expected_role, expected_role)
+              print(f"IDENTITY PASS: {variable}; branch={expected['branch'] if variable != 'V17_SOURCE_DATABASE_URL' else 'br-lingering-grass-ao07mgrx'}; role={role}; read_only={read_only}")
+          PY
+
+      - name: Run V1.7 daily persistence for the collector-derived UTC session
+        if: steps.cycle.outputs.eligible == 'true'
+        env:
+          SESSION_DATE: ${{ steps.cycle.outputs.session_date }}
+        run: |
+          set -euo pipefail
+          python -m amt_engine.v17_pipeline daily --session-date "$SESSION_DATE" --apply | tee "$RUNNER_TEMP/v17-daily-output.json"
+
+      - name: Verify exact session, routing, and idempotent result
+        if: steps.cycle.outputs.eligible == 'true'
+        env:
+          SESSION_DATE: ${{ steps.cycle.outputs.session_date }}
+          OUTPUT_FILE: ${{ runner.temp }}/v17-daily-output.json
+        run: |
+          python - <<'PY'
+          import json, os, sys
+          with open(os.environ["OUTPUT_FILE"], encoding="utf-8") as stream:
+              result = json.load(stream)
+          expected_source = "br-lingering-grass-ao07mgrx"
+          expected_target = "br-snowy-water-aog0ilqw"
+          expected_date = os.environ["SESSION_DATE"]
+          if result.get("mode") != "APPLY":
+              sys.exit("Expected mode APPLY")
+          if result.get("source_branch") != expected_source or result.get("target_branch") != expected_target:
+              sys.exit("Source/production branch routing mismatch")
+          sessions = [item for item in result.get("sessions", []) if item.get("date") == expected_date]
+          outputs = [item for item in result.get("results", []) if item.get("date") == expected_date]
+          if len(sessions) != 1 or len(outputs) != 1:
+              sys.exit(f"Expected exactly one session/result for {expected_date}")
+          status = outputs[0].get("status")
+          if status == "SKIPPED_COMPLETE":
+              if sessions[0].get("action") != "SKIP_COMPLETE":
+                  sys.exit("SKIPPED_COMPLETE lacks matching idempotent preflight action")
+          elif status == "PERSISTED":
+              identity = outputs[0].get("identity", {})
+              if identity.get("identity_verified") is not True or identity.get("branch_id") != expected_target:
+                  sys.exit("Writer identity was not verified against production branch")
+              if identity.get("current_user") != "amt_v17_writer_login":
+                  sys.exit("Unexpected production writer role")
+              if outputs[0].get("snapshot_count") != 48 or outputs[0].get("oi_units_verified") is not True:
+                  sys.exit("Post-write snapshot/OI verification failed")
+          else:
+              sys.exit(f"Unexpected V1.7 result: {status!r}")
+          print(f"V1.7 POST-COLLECTOR PASS: {expected_date}={status}; source={expected_source}; target={expected_target}")
+          PY
