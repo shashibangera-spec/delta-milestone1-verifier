@@ -381,6 +381,29 @@ class SingleCycleExitCodeTests(unittest.TestCase):
              patch.object(cc, "collect_nifty_safely", return_value=False):
             self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 1)
 
+    def test_due_nifty_collection_runs_before_btc_and_xaut_work(self):
+        from unittest.mock import patch
+        import continuous_collector as cc
+
+        now = datetime(2026, 11, 30, 3, 46, tzinfo=timezone.utc)  # Monday 09:16 IST
+        calls = []
+
+        def record(name, result=True):
+            def run(*args, **kwargs):
+                calls.append(name)
+                return result
+            return run
+
+        with patch.object(cc.psycopg, "connect", return_value=self._fake_conn()), \
+             patch.object(cc, "collect_nifty_safely", side_effect=record("nifty")), \
+             patch.object(cc, "process_cycle", side_effect=record("btc_candles")), \
+             patch.object(cc, "latest_pair_covers", return_value=True), \
+             patch.object(cc, "collect_options_safely", side_effect=record("btc_options")), \
+             patch.object(cc, "collect_xaut_safely", side_effect=record("xaut")):
+            self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 0)
+
+        self.assertEqual(calls, ["nifty", "btc_candles", "btc_options", "xaut"])
+
 
 class DashboardDockerPortTests(unittest.TestCase):
     def test_dashboard_container_respects_runtime_port_with_default(self):
