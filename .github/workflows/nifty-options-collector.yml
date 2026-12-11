@@ -1,5 +1,8 @@
 name: NIFTY 50 Spot options context collector
 on:
+  schedule:
+    # 15:45 Asia/Kolkata (UTC+05:30), weekdays; fixed daily target including expiry days.
+    - cron: "15 10 * * 1-5"
   workflow_dispatch:
 permissions:
   contents: read

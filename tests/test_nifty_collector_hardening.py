@@ -93,3 +93,24 @@ def test_nifty_telemetry_migration_persists_complete_http_status_history():
     assert "http_status_history JSONB" in migration
     assert 'Jsonb(status_sink["http_statuses"])' in source
     assert "http_status_history=status_sink[\"http_statuses\"]" in source
+
+def test_expiry_day_post_close_excludes_expiring_index_contract_but_keeps_next_expiry():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    ist = ZoneInfo("Asia/Kolkata")
+    values = ["11-Dec-2026", "17-Dec-2026", "24-Dec-2026"]
+
+    before_cutoff = datetime(2026, 12, 11, 15, 20, tzinfo=ist)
+    after_cutoff = datetime(2026, 12, 11, 15, 45, tzinfo=ist)
+
+    assert collector.active_expiry_dates(values, before_cutoff) == [
+        collector.parse_expiry("11-Dec-2026"),
+        collector.parse_expiry("17-Dec-2026"),
+        collector.parse_expiry("24-Dec-2026"),
+    ]
+    assert collector.active_expiry_dates(values, after_cutoff) == [
+        collector.parse_expiry("17-Dec-2026"),
+        collector.parse_expiry("24-Dec-2026"),
+    ]
+
