@@ -1074,7 +1074,7 @@ def main() -> None:
         # Fail closed: a scheduled production invocation must never silently skip persistence.
         ledger_dsn = os.environ["AIE_LEDGER_DATABASE_URL"]
         report["ledger_write"] = persist_report(report, rows)
-        report["ledger_write_performed"] = report["ledger_write"]["report_id"] is not None
+        report["ledger_write_performed"] = bool(report["ledger_write"].get("written"))
 
     print(json.dumps(report, indent=2, default=json_default))
 
