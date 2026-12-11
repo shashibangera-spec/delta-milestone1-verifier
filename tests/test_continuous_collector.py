@@ -366,8 +366,7 @@ class SingleCycleExitCodeTests(unittest.TestCase):
              patch.object(cc, "process_cycle", return_value=False), \
              patch.object(cc, "latest_pair_covers", return_value=False), \
              patch.object(cc, "collect_xaut_safely", return_value=True), \
-             patch.object(cc.time, "monotonic", side_effect=[0, cc.MAX_RETRY_SECONDS]), \
-             patch.object(cc.time, "sleep"):
+             patch.object(cc, "MAX_RETRY_SECONDS", 0):
             self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 1)
 
     def test_one_shot_btc_pair_retries_until_exact_pair_is_ready(self):
@@ -375,12 +374,15 @@ class SingleCycleExitCodeTests(unittest.TestCase):
         import continuous_collector as cc
 
         now = datetime(2026, 11, 28, 0, 16, tzinfo=timezone.utc)
+        import itertools
+        ticks = itertools.count()
         with patch.object(cc.psycopg, "connect", return_value=self._fake_conn()), \
              patch.object(cc, "process_cycle", return_value=True) as process, \
              patch.object(cc, "latest_pair_covers", side_effect=[False, True]), \
              patch.object(cc, "collect_options_safely", return_value=True), \
              patch.object(cc, "collect_xaut_safely", return_value=True), \
-             patch.object(cc.time, "monotonic", side_effect=[0, 1, 2]), \
+             patch.object(cc, "MAX_RETRY_SECONDS", 10), \
+             patch.object(cc.time, "monotonic", side_effect=lambda: next(ticks)), \
              patch.object(cc.time, "sleep") as sleep:
             self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 0)
 
@@ -396,8 +398,7 @@ class SingleCycleExitCodeTests(unittest.TestCase):
              patch.object(cc, "process_cycle", return_value=True), \
              patch.object(cc, "latest_pair_covers", return_value=False), \
              patch.object(cc, "collect_xaut_safely", return_value=True), \
-             patch.object(cc.time, "monotonic", side_effect=[0, 10]), \
-             patch.object(cc.time, "sleep"):
+             patch.object(cc, "MAX_RETRY_SECONDS", 0):
             self.assertEqual(cc.run_single_cycle({"baseline_max": cc.EXPECTED_BASELINE_MAX_UTC}, False, now), 1)
 
     def test_one_cycle_returns_one_when_due_nifty_collection_fails(self):
