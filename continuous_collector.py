@@ -484,6 +484,18 @@ def run_single_cycle(baseline, first_write_verified, now=None):
     btc_options_ready = False
     cycle_success = True
 
+    # NIFTY's slot is tied to the NSE close, not to BTC/XAUT processing.
+    # Collect it first so the preceding BTC/XAUT work cannot consume its
+    # five-minute catch-up window or add avoidable persistence latency.
+    nifty_slot = latest_due_nifty_collection_slot(now)
+    if nifty_slot is not None:
+        if not collect_nifty_safely(DATABASE_URL, nifty_slot):
+            cycle_success = False
+    else:
+        log("single_cycle_nifty_not_applicable",
+            weekday_ist=now.astimezone(NIFTY_IST).weekday() < 5,
+            current_ist=now.astimezone(NIFTY_IST).isoformat())
+
     try:
         with psycopg.connect(DATABASE_URL, connect_timeout=20, row_factory=dict_row) as conn:
             with conn.cursor() as cur:
@@ -508,15 +520,6 @@ def run_single_cycle(baseline, first_write_verified, now=None):
     xaut_collection_ready = collect_xaut_safely(DATABASE_URL)
     if not xaut_collection_ready:
         cycle_success = False
-
-    nifty_slot = latest_due_nifty_collection_slot(now)
-    if nifty_slot is not None:
-        if not collect_nifty_safely(DATABASE_URL, nifty_slot):
-            cycle_success = False
-    else:
-        log("single_cycle_nifty_not_applicable",
-            weekday_ist=now.astimezone(NIFTY_IST).weekday() < 5,
-            current_ist=now.astimezone(NIFTY_IST).isoformat())
 
     exit_code = 0 if cycle_success else 1
     log("single_cycle_completed", exit_code=exit_code,
