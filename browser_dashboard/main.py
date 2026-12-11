@@ -3305,10 +3305,10 @@ function renderAieLearningBrief(report,current){
   let watchExplanation='These are observation checkpoints based on completed candles, not trade triggers.';
   const high=structure.developing_high||{},low=structure.developing_low||{};
   if(high.reaction_reference!==null&&high.reaction_reference!==undefined){
-   watch='Watch for a completed 30-minute close below reaction low '+fmt(high.reaction_reference)+'.';
+   watch='Watch for a completed 30m close below reaction low '+fmt(high.reaction_reference)+'.';
    watchExplanation='The high at '+fmt(high.price)+' is still a candidate. Price then reacted down to '+fmt(high.reaction_reference)+' and recovered only to '+fmt(high.opposing_swing)+'. A later completed 30-minute close below '+fmt(high.reaction_reference)+' is required to confirm that high. If price does not close below it, the candidate remains unconfirmed; that alone does not establish a reversal.';
   }else if(low.reaction_reference!==null&&low.reaction_reference!==undefined){
-   watch='Watch for a completed 30-minute close above reaction high '+fmt(low.reaction_reference)+'.';
+   watch='Watch for a completed 30m close above reaction high '+fmt(low.reaction_reference)+'.';
    watchExplanation='The low at '+fmt(low.price)+' is still a candidate. Price then reacted up to '+fmt(low.reaction_reference)+' and pulled back only to '+fmt(low.opposing_swing)+'. A later completed 30-minute close above '+fmt(low.reaction_reference)+' is required to confirm that low. If price does not close above it, the candidate remains unconfirmed; that alone does not establish a reversal.';
   }
   const developing=[];
