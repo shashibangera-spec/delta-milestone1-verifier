@@ -2401,7 +2401,7 @@ def test_aie_refresh_renders_learner_and_scenarios_without_temporal_dead_zone():
     refresh_start = HTML.index("async function refreshAuctionIntelligence(){")
     refresh_end = HTML.index("\n}\n", refresh_start) + 3
     refresh_source = HTML[refresh_start:refresh_end]
-    learner_start = HTML.index("function renderAieLearningBrief(report,current){")
+    learner_start = HTML.index("function normalizeAieLearnerText(value){")
     learner_end = HTML.index("\n}\n", learner_start) + 3
     learner_source = HTML[learner_start:learner_end]
 
@@ -2489,6 +2489,10 @@ Promise.resolve(execution).then(() => {
     throw new Error('location and structure distinction was not explained');
   if (!get('aie-learning-watch-detail').textContent.includes('required to confirm that high'))
     throw new Error('candidate swing confirmation was not explained');
+  if (get('aie-learning-watch-detail').textContent.includes('&#x54;he'))
+    throw new Error('learner-facing structural text contains an encoded initial character');
+  if (context.normalizeAieLearnerText('&#x54;he high at 47,117.5') !== 'The high at 47,117.5')
+    throw new Error('known encoded initial character was not normalized at the learner text boundary');
   if (!get('aie-learning-caution').textContent.includes('range_overlap_tpo_prototype_v1'))
     throw new Error('prototype caveat was not populated');
   if (!get('aie-structural-events-list').innerHTML.includes('Confirmed structural high'))

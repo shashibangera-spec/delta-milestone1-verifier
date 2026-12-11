@@ -3246,6 +3246,7 @@ function renderAieBarTiming(report,nowValue=new Date()){
    : 'The scheduled target '+workflow+' has passed; waiting for a refreshed immutable report.';
  node.textContent=timing.status+' · '+detail+' Last processed report close: '+processed+'.';
 }
+function normalizeAieLearnerText(value){return String(value??'').replace(/&#x54;he/gi,'The');}
 function renderAieLearningBrief(report,current){
   const profile=current.developing_profile||{};
   const auction=current.auction_state||{};
@@ -3317,7 +3318,7 @@ function renderAieLearningBrief(report,current){
   const confirmedHigh=(structure.confirmed_highs||[]).slice(-1)[0];
   const confirmedLow=(structure.confirmed_lows||[]).slice(-1)[0];
   const referenceText='Last confirmed high: '+(confirmedHigh?fmt(confirmedHigh.price):'Unavailable')+' · Last confirmed low: '+(confirmedLow?fmt(confirmedLow.price):'Unavailable')+'.';
-  const watchDetail=watchExplanation+' '+(developing.length?developing.join(' · ')+'. ':'')+referenceText;
+  const watchDetail=normalizeAieLearnerText(watchExplanation+' '+(developing.length?developing.join(' · ')+'. ':'')+referenceText);
   document.getElementById('aie-learning-title').textContent=auctionState;
   document.getElementById('aie-learning-summary').textContent=summary;
   document.getElementById('aie-learning-location').textContent=location;
