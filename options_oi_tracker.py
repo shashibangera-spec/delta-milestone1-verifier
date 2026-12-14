@@ -201,7 +201,10 @@ def collect_options_snapshot(database_url: str, *, fetcher=fetch_options_payload
     snapshot_ts, spot, raw_rows = parse_api_payload(payload)
     selected = select_chain_rows(raw_rows, spot, snapshot_ts)
     connect = connector or psycopg.connect
-    with connect(database_url, connect_timeout=20, row_factory=dict_row) as conn:
+    connect_args = {"connect_timeout": 20, "row_factory": dict_row}
+    if raw_only:
+        connect_args["sslmode"] = "require"
+    with connect(database_url, **connect_args) as conn:
         count = save_snapshot(conn, snapshot_ts, spot, selected, raw_only=raw_only)
     return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot, "rows_saved": count}
 
