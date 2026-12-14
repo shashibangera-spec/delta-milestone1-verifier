@@ -298,7 +298,7 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
             return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot,
                     "rows_saved": len(rows), "http_status": status_sink["http_status"],
                     "http_status_history": status_sink["http_statuses"],
-                    "greeks_rows": sum(1 for row in rows if row[14] is not None and row[15] is not None),
+                    "greeks_rows": 0 if raw_only else sum(1 for row in rows if row[14] is not None and row[15] is not None),
                     "attempt_count": status_sink["attempts"]}
         finally:
             session.close()
