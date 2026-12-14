@@ -3,9 +3,13 @@ name: Aiven Raw NIFTY Collector
 on:
   schedule:
     # 15m spot polling during NSE session (09:15–15:30 IST).
-    - cron: "*/15 3-10 * * 1-5"
+    - cron: "45 3 * * 1-5"
+    - cron: "*/15 4-9 * * 1-5"
+    - cron: "0,15,30 10 * * 1-5"
     # Existing NSE option observation slots (09:16–15:46 IST).
-    - cron: "1,16,31,46 3-10 * * 1-5"
+    - cron: "46 3 * * 1-5"
+    - cron: "16,46 4-9 * * 1-5"
+    - cron: "1,16 10 * * 1-5"
   workflow_dispatch:
 
 permissions:
