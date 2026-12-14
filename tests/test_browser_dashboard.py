@@ -442,16 +442,91 @@ def test_overview_cache_is_per_endpoint_and_expires_after_60_seconds(monkeypatch
     dashboard._response_cache.clear()
 
 
-def test_dashboard_refresh_pauses_when_hidden_and_resumes_immediately():
+def test_auction_intelligence_endpoint_uses_15_minute_cache_and_recomputes_live_freshness(monkeypatch):
+    import json
+    import browser_dashboard.main as dashboard
+
+    dashboard._response_cache.clear()
+    clock = {"now": 100.0}
+    loader_calls = {"count": 0}
+    freshness_calls = {"count": 0}
+    monkeypatch.setattr(dashboard.time, "monotonic", lambda: clock["now"])
+
+    def load_report():
+        loader_calls["count"] += 1
+        return {
+            "status": "READY",
+            "report": {"report_id": loader_calls["count"], "candle_close": "2026-12-14T08:00:00Z"},
+            "disagreements": [],
+        }
+
+    def live_freshness(_close):
+        freshness_calls["count"] += 1
+        return {"status": "CURRENT", "age_minutes": freshness_calls["count"], "threshold_minutes": 45}
+
+    monkeypatch.setattr(dashboard, "load_auction_intelligence_latest", load_report)
+    monkeypatch.setattr(dashboard, "_aie_live_freshness", live_freshness)
+
+    first = json.loads(dashboard.auction_intelligence_latest("observer").body)
+    clock["now"] = 999.9  # 899.9s after insertion: still inside the 15-minute window.
+    second = json.loads(dashboard.auction_intelligence_latest("observer").body)
+    assert loader_calls["count"] == 1
+    assert first["report"]["report_id"] == second["report"]["report_id"] == 1
+    assert first["report"]["live_freshness"]["age_minutes"] == 1
+    assert second["report"]["live_freshness"]["age_minutes"] == 2
+    assert freshness_calls["count"] == 2
+
+    clock["now"] = 1000.0  # Exact 900s boundary: cache expires.
+    third = json.loads(dashboard.auction_intelligence_latest("observer").body)
+    assert loader_calls["count"] == 2
+    assert third["report"]["report_id"] == 2
+    assert freshness_calls["count"] == 3
+    dashboard._response_cache.clear()
+
+
+def test_dashboard_refresh_is_manual_by_default_and_initial_load_still_runs():
     from browser_dashboard.main import HTML
 
-    assert "const REFRESH_INTERVAL_MS=60000" in HTML
-    assert "document.addEventListener('visibilitychange'" in HTML
-    assert "if(document.hidden){stopRefreshTimer();return;}" in HTML
-    assert "refreshActiveMarket();" in HTML
-    assert "setInterval(refreshActiveMarket,REFRESH_INTERVAL_MS)" in HTML
-    assert "},10000)" not in HTML
-    assert "if(!document.hidden)refresh()" in HTML
+    assert 'id="manual-refresh"' in HTML
+    assert "manualRefreshButton.addEventListener('click'" in HTML
+    assert "if(!document.hidden)refreshActiveMarket()" in HTML
+    assert "function refreshActiveMarket()" in HTML
+    assert "setInterval(refreshActiveMarket" not in HTML
+    assert "const REFRESH_INTERVAL_MS=60000" not in HTML
+    assert "let refreshTimer=null" not in HTML
+    assert "startRefreshTimer()" not in HTML
+    assert "document.addEventListener('visibilitychange'" not in HTML
+    # This local interval only updates a displayed clock label; it never fetches.
+    assert "setInterval(()=>{if(latestAieTimingReport)renderAieBarTiming(latestAieTimingReport);},30000)" in HTML
+    assert "Manual refresh only; no automatic database polling." in HTML
+
+
+def test_dashboard_manual_refresh_dispatches_selected_market_and_fetches_btc_dependencies_once():
+    from browser_dashboard.main import HTML
+
+    refresh_start = HTML.index("async function refresh(){")
+    refresh_end = HTML.index("\n }", refresh_start) + 3
+    btc_refresh = HTML[refresh_start:refresh_end]
+    assert btc_refresh.count("fetch('/api/overview'") == 1
+    assert btc_refresh.count("refreshAuctionIntelligence()") == 1
+    assert btc_refresh.count("refreshOptionsOi()") == 1
+
+    active_start = HTML.index("function refreshActiveMarket(){")
+    active_end = HTML.index("\n}", active_start) + 2
+    active = HTML[active_start:active_end]
+    assert active.count("await refresh();") == 1
+    assert active.count("await refreshXaut();") == 1
+    assert active.count("await refreshNifty();") == 1
+    assert "refreshAuctionIntelligence()" not in active
+
+    select_start = HTML.index("function selectMarket(market){")
+    select_end = HTML.index("\n}", select_start) + 2
+    select_market = HTML[select_start:select_end]
+    assert select_market.count("refreshActiveMarket()") == 1
+    assert "if(market==='btc')refreshAuctionIntelligence()" not in select_market
+
+    assert "await refreshXautOptions();" in HTML
+    assert "await refreshNiftyOptionsSafe();" in HTML
 
 
 def test_atr20_uses_completed_candles_and_standard_true_range_with_cmp_percent():
