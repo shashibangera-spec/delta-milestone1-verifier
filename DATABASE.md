@@ -196,3 +196,18 @@ The trade table separates pending-entry expiry (NULL entry price/time, `PENDING_
 The AIE branch `br-dark-forest-aol90jwa` owns `auction_intelligence.shadow_trades`, `shadow_trade_events`, and `shadow_trade_requests`. The dashboard's `AIE_SHADOW_TRADE_DATABASE_URL` uses only the `aie_shadow_trade_login` role on this branch; its reader remains the separate `aie_dashboard_reader`. The worker reads finalized BTCUSD 30m PRICE candles from source branch `br-lingering-grass-ao07mgrx` using `V17_SOURCE_READONLY_DATABASE_URL` and writes lifecycle transitions only to AIE.
 
 `migrations/20261211_aie_shadow_trade_admission_idempotency.sql` widens the existing `shadow_trade_requests_endpoint_check` to allow `/admit`. This is a manual additive migration artifact: CI applies it only to disposable PostgreSQL, never to live Neon. Apply it to the AIE branch only after explicit live-migration approval and before enabling approval-to-admission writes. The worker step skips cleanly until its GitHub Actions secret exists.
+
+
+## Aiven raw-only archive target (PR #179)
+
+Aiven PostgreSQL service `pg-206cf283`, database `defaultdb`, is a separate raw-observation archive; it is not a replacement for Neon. The six approved target tables are:
+
+- `research.delta_candles` and `research.delta_candles_provisional`: Delta 30m BTCUSD/XAUTUSD PRICE and OI series, including source payloads and provisional observations.
+- `research.nifty_ohlc_15m`: Yahoo Finance `^NSEI` 15m OHLCV; volume remains nullable.
+- `options_oi.btc_chain_snapshots`: Delta BTC option-chain exchange observations and parsed contract metadata, including last price and exchange IV/Greeks.
+- `options_oi.xaut_chain_snapshots`: Delta XAUT option-chain observations; raw archive mode retains `oi_contracts` and omits locally calculated `oi_xaut`.
+- `options_oi.nifty_chain_snapshots`: original 11 NSE-provided/parsed columns only; no synthetic Greeks or `nifty_collection_runs` telemetry.
+
+The dedicated Aiven collector accepts only `AIVEN_RAW_DATABASE_URL`, checks the PostgreSQL URL host suffix `.aivencloud.com`, requires URL database `defaultdb`, enforces TLS, and confirms `current_database() = 'defaultdb'` before collection. It has no fallback to `DATABASE_URL`, Neon branch variables, Supabase variables, or production credentials. The new Aiven workflows are separate from all existing Neon workflows. No raw archive cleanup is performed; storage growth and any retention policy require separate review and approval. Tests use offline fakes only. The Aiven workflow's manual dispatch is not run as part of PR validation.
+
+Neon remains the authoritative research/production platform under its existing branch boundaries. The Aiven archive contains no AMT/TPO profiles, calculated research features, shadow trades/state, or execution records.
