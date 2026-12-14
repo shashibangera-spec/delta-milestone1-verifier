@@ -1,7 +1,10 @@
 name: NIFTY 50 Spot options context collector
 on:
   schedule:
-    # 15:45 Asia/Kolkata (UTC+05:30), weekdays; fixed daily target including expiry days.
+    # NSE session: every 30 minutes from 09:15 through 15:45 Asia/Kolkata.
+    # GitHub Actions cron is UTC (IST = UTC+05:30).
+    - cron: "45 3 * * 1-5"
+    - cron: "15,45 4-9 * * 1-5"
     - cron: "15 10 * * 1-5"
   workflow_dispatch:
 permissions:
