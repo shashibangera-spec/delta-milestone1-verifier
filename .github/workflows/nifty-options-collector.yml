@@ -1,11 +1,12 @@
 name: NIFTY 50 Spot options context collector
 on:
   schedule:
-    # NSE session: every 30 minutes from 09:15 through 15:45 Asia/Kolkata.
-    # GitHub Actions cron is UTC (IST = UTC+05:30).
-    - cron: "45 3 * * 1-5"
-    - cron: "15,45 4-9 * * 1-5"
-    - cron: "15 10 * * 1-5"
+    # Match the existing NIFTY collector slots in Asia/Kolkata.
+    # GitHub cron is UTC; IST = UTC+05:30.
+    # 09:16, 09:46, ... 15:16, 15:31, 15:46 IST.
+    - cron: "46 3,4,5,6,7,8,9 * * 1-5"
+    - cron: "16 4,5,6,7,8,9,10 * * 1-5"
+    - cron: "1 10 * * 1-5"
   workflow_dispatch:
 permissions:
   contents: read
