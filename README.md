@@ -145,3 +145,8 @@ The implementation is being delivered as an isolated PR with offline engine/API 
 - The BTCUSD Shadow Trade Manager panel reads the AIE ledger and exposes entry-plan submission, explicit human-reported entry, manual close, and append-only event history. It remains BTCUSD-only, `SHADOW_ONLY`, $0 real capital, and has no order/broker path.
 - The scheduled collector workflow runs the lifecycle worker after the Mentor/Phase 1D cycle only when `AIE_SHADOW_TRADE_DATABASE_URL` is configured; otherwise it exits successfully without changing existing cycle behavior.
 - The additive admission idempotency constraint migration is a manual Phase D artifact. CI tests it on disposable PostgreSQL; it is not applied automatically to live Neon.
+
+
+## Aiven raw-only market-data archive (PR #179)
+
+The isolated Aiven archive stores unmodified exchange observations only. The feature branch adds `scripts/collect_aiven_raw.py --feed delta|nifty`, using only `AIVEN_RAW_DATABASE_URL` and requiring an `.aivencloud.com` hostname, the `defaultdb` database, TLS, and a live database-identity check. Delta collection covers BTCUSD/XAUTUSD 30m PRICE/OI candles and their options observations; NIFTY collection covers Yahoo Finance `^NSEI` 15m OHLCV and the original raw 11-column NSE options chain. The Aiven path bypasses Neon baseline checks, AMT profiles, synthetic NIFTY Greeks, locally derived XAUT `oi_xaut`, shadow processing, and archive cleanup. New scheduled workflows also expose manual dispatch for a separately approved single-cycle test. CI tests are offline and do not connect to Aiven or Neon.
