@@ -212,3 +212,10 @@
 - Add a manual AIE request-cache endpoint constraint migration for `/admit`; CI validates it on disposable PostgreSQL only. No live schema change or deployment is performed by this PR.
 
 - Adds a read-only queue for already-approved BTCUSD reviews that have not yet been admitted, so historical approvals can be materialized explicitly without changing the review record or inventing an entry.
+
+
+## Aiven raw-only archive collector PR (2026-12-14)
+- Add an isolated Aiven raw-only runner and BTCUSD 30m PRICE/OI and Yahoo Finance NIFTY 50 SPOT 15m collectors.
+- Add raw-only persistence modes for BTC, XAUT, and NIFTY options; preserve BTC/XAUT exchange observations, omit XAUT `oi_xaut`, and persist only the original 11 NSE option columns without synthetic Greeks or collection-run telemetry.
+- Add dedicated Delta and NIFTY GitHub Actions workflows with bounded schedules and manual dispatch; both consume only `AIVEN_RAW_DATABASE_URL`.
+- Add offline safety, raw-schema, and idempotency regression tests; document the Aiven/Neon separation. No Aiven/Neon database writes, production schedule dispatch, secret edits, or deployment changes are part of the PR.

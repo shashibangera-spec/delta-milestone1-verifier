@@ -156,10 +156,10 @@ def _record_telemetry(database_url, *, scheduled_at, http_status, http_status_hi
         print(f"NIFTY_TELEMETRY_WRITE_FAILED: {type(telemetry_error).__name__}: {telemetry_error}", flush=True)
 
 
-def collect(database_url=None, snapshot_at=None):
-    url = database_url or os.environ.get("NIFTY_OPTIONS_DATABASE_URL") or os.environ.get("DATABASE_URL")
+def collect(database_url=None, snapshot_at=None, raw_only=False):
+    url = database_url if database_url is not None else (None if raw_only else (os.environ.get("NIFTY_OPTIONS_DATABASE_URL") or os.environ.get("DATABASE_URL")))
     if not url:
-        raise RuntimeError("NIFTY_OPTIONS_DATABASE_URL or DATABASE_URL is required")
+        raise RuntimeError("Explicit database_url is required" if raw_only else "NIFTY_OPTIONS_DATABASE_URL or DATABASE_URL is required")
     now = datetime.now(timezone.utc)
     local = now.astimezone(IST)
     snapshot_ts = snapshot_at or now
@@ -227,74 +227,93 @@ def collect(database_url=None, snapshot_at=None):
                             "total_traded_volume": int(quote.get("totalTradedVolume") or 0),
                             "spot_price": spot, "expiry_ts": settlement,
                         })
-                enriched_rows = enrich_nifty_chain_with_greeks(
-                    expiry_rows, spot, settlement, snapshot_ts
-                )
-                for row in enriched_rows:
-                    rows.append((
+                if raw_only:
+                    rows.extend((
                         row["snapshot_ts"], row["expiry_date"], row["strike_price"],
                         row["option_type"], row["open_interest"], row["change_in_oi"],
                         row["implied_volatility"], row["last_price"],
                         row["total_traded_volume"], row["spot_price"], row["expiry_ts"],
-                        row["synthetic_forward"], row["synthetic_forward_mad"],
-                        row["synthetic_forward_pair_count"], row["synthetic_delta"],
-                        row["synthetic_gamma"], row["discount_factor"],
-                        row["time_to_expiry_years"], row["greeks_method"],
-                    ))
+                    ) for row in expiry_rows)
+                else:
+                    enriched_rows = enrich_nifty_chain_with_greeks(expiry_rows, spot, settlement, snapshot_ts)
+                    for row in enriched_rows:
+                        rows.append((
+                            row["snapshot_ts"], row["expiry_date"], row["strike_price"],
+                            row["option_type"], row["open_interest"], row["change_in_oi"],
+                            row["implied_volatility"], row["last_price"], row["total_traded_volume"],
+                            row["spot_price"], row["expiry_ts"], row["synthetic_forward"],
+                            row["synthetic_forward_mad"], row["synthetic_forward_pair_count"],
+                            row["synthetic_delta"], row["synthetic_gamma"], row["discount_factor"],
+                            row["time_to_expiry_years"], row["greeks_method"],
+                        ))
             if not rows:
                 raise RuntimeError("No CE/PE contracts returned in ATM ±10 window")
             with psycopg.connect(url, sslmode="require", connect_timeout=20) as conn:
                 with conn.cursor() as cur:
-                    cur.executemany(
-                        """INSERT INTO options_oi.nifty_chain_snapshots
-                        (snapshot_ts,expiry_date,strike_price,option_type,open_interest,change_in_oi,
-                         implied_volatility,last_price,total_traded_volume,spot_price,expiry_ts,
-                         synthetic_forward,synthetic_forward_mad,synthetic_forward_pair_count,
-                         synthetic_delta,synthetic_gamma,discount_factor,time_to_expiry_years,greeks_method)
-                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                        ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type) DO UPDATE SET
-                        open_interest=EXCLUDED.open_interest,change_in_oi=EXCLUDED.change_in_oi,
-                        implied_volatility=EXCLUDED.implied_volatility,last_price=EXCLUDED.last_price,
-                        total_traded_volume=EXCLUDED.total_traded_volume,spot_price=EXCLUDED.spot_price,
-                        expiry_ts=EXCLUDED.expiry_ts,
-                        synthetic_forward=EXCLUDED.synthetic_forward,
-                        synthetic_forward_mad=EXCLUDED.synthetic_forward_mad,
-                        synthetic_forward_pair_count=EXCLUDED.synthetic_forward_pair_count,
-                        synthetic_delta=EXCLUDED.synthetic_delta,synthetic_gamma=EXCLUDED.synthetic_gamma,
-                        discount_factor=EXCLUDED.discount_factor,
-                        time_to_expiry_years=EXCLUDED.time_to_expiry_years,
-                        greeks_method=EXCLUDED.greeks_method""", rows,
-                    )
-                    cur.execute(
-                        "DELETE FROM options_oi.nifty_chain_snapshots WHERE expiry_ts < %s - INTERVAL '24 hours'",
-                        (now,),
-                    )
-                    cur.execute(
-                        """INSERT INTO options_oi.nifty_collection_runs
-                           (scheduled_at,snapshot_ts,http_status,http_status_history,
-                            rows_captured,attempt_count,success,spot_price,error_message)
-                           VALUES (%s,%s,%s,%s,%s,%s,true,%s,NULL)""",
-                        (snapshot_ts, snapshot_ts, status_sink["http_status"],
-                         Jsonb(status_sink["http_statuses"]), len(rows),
-                         status_sink["attempts"], spot),
-                    )
+                    if raw_only:
+                        cur.executemany(
+                            """INSERT INTO options_oi.nifty_chain_snapshots
+                            (snapshot_ts,expiry_date,strike_price,option_type,open_interest,change_in_oi,
+                             implied_volatility,last_price,total_traded_volume,spot_price,expiry_ts)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                            ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type) DO UPDATE SET
+                            open_interest=EXCLUDED.open_interest,change_in_oi=EXCLUDED.change_in_oi,
+                            implied_volatility=EXCLUDED.implied_volatility,last_price=EXCLUDED.last_price,
+                            total_traded_volume=EXCLUDED.total_traded_volume,spot_price=EXCLUDED.spot_price,
+                            expiry_ts=EXCLUDED.expiry_ts""", rows,
+                        )
+                    else:
+                        cur.executemany(
+                            """INSERT INTO options_oi.nifty_chain_snapshots
+                            (snapshot_ts,expiry_date,strike_price,option_type,open_interest,change_in_oi,
+                             implied_volatility,last_price,total_traded_volume,spot_price,expiry_ts,
+                             synthetic_forward,synthetic_forward_mad,synthetic_forward_pair_count,
+                             synthetic_delta,synthetic_gamma,discount_factor,time_to_expiry_years,greeks_method)
+                            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                            ON CONFLICT (snapshot_ts,expiry_date,strike_price,option_type) DO UPDATE SET
+                            open_interest=EXCLUDED.open_interest,change_in_oi=EXCLUDED.change_in_oi,
+                            implied_volatility=EXCLUDED.implied_volatility,last_price=EXCLUDED.last_price,
+                            total_traded_volume=EXCLUDED.total_traded_volume,spot_price=EXCLUDED.spot_price,
+                            expiry_ts=EXCLUDED.expiry_ts,synthetic_forward=EXCLUDED.synthetic_forward,
+                            synthetic_forward_mad=EXCLUDED.synthetic_forward_mad,
+                            synthetic_forward_pair_count=EXCLUDED.synthetic_forward_pair_count,
+                            synthetic_delta=EXCLUDED.synthetic_delta,synthetic_gamma=EXCLUDED.synthetic_gamma,
+                            discount_factor=EXCLUDED.discount_factor,time_to_expiry_years=EXCLUDED.time_to_expiry_years,
+                            greeks_method=EXCLUDED.greeks_method""", rows,
+                        )
+                    if not raw_only:
+                        cur.execute(
+                            "DELETE FROM options_oi.nifty_chain_snapshots WHERE expiry_ts < %s - INTERVAL '24 hours'",
+                            (now,),
+                        )
+                        cur.execute(
+                            """INSERT INTO options_oi.nifty_collection_runs
+                               (scheduled_at,snapshot_ts,http_status,http_status_history,
+                                rows_captured,attempt_count,success,spot_price,error_message)
+                               VALUES (%s,%s,%s,%s,%s,%s,true,%s,NULL)""",
+                            (snapshot_ts, snapshot_ts, status_sink["http_status"],
+                             Jsonb(status_sink["http_statuses"]), len(rows),
+                             status_sink["attempts"], spot),
+                        )
             return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot,
                     "rows_saved": len(rows), "http_status": status_sink["http_status"],
                     "http_status_history": status_sink["http_statuses"],
-                    "greeks_rows": sum(1 for row in rows if row[14] is not None and row[15] is not None),
+                    "greeks_rows": 0 if raw_only else sum(1 for row in rows if row[14] is not None and row[15] is not None),
                     "attempt_count": status_sink["attempts"]}
         finally:
             session.close()
     except Exception as exc:
-        _record_telemetry(
-            url, scheduled_at=snapshot_ts, snapshot_ts=None,
-            http_status=getattr(exc, "status_code", status_sink["http_status"]),
-            http_status_history=status_sink["http_statuses"],
-            rows_captured=len(rows), attempt_count=status_sink["attempts"],
-            success=False, spot_price=spot,
-            error_message=f"{type(exc).__name__}: {exc}",
-        )
+        if not raw_only:
+            _record_telemetry(
+                url, scheduled_at=snapshot_ts, snapshot_ts=None,
+                http_status=getattr(exc, "status_code", status_sink["http_status"]),
+                http_status_history=status_sink["http_statuses"],
+                rows_captured=len(rows), attempt_count=status_sink["attempts"],
+                success=False, spot_price=spot,
+                error_message=f"{type(exc).__name__}: {exc}",
+            )
         raise
+
 
 
 if __name__ == "__main__":
