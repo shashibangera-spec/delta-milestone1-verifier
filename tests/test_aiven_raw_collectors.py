@@ -101,13 +101,17 @@ def test_xaut_raw_normalization_does_not_calculate_oi_xaut():
 
 def test_raw_only_nifty_sql_has_eleven_columns_and_skips_greeks_telemetry():
     source = Path("scripts/collect_nifty_options.py").read_text()
-    raw = source[source.index("if raw_only:", source.index("def collect(")):
-        source.index("else:", source.index("if raw_only:", source.index("def collect(")))]
-    assert "enrich_nifty_chain_with_greeks" not in raw
-    assert "nifty_collection_runs" not in raw
-    assert "synthetic_delta" not in raw
-    assert "(snapshot_ts,expiry_date,strike_price,option_type,open_interest,change_in_oi," in raw
-    assert "expiry_ts)" in raw
+    collect_start = source.index("def collect(")
+    connection_start = source.index("with psycopg.connect", collect_start)
+    raw_start = source.index("if raw_only:", connection_start)
+    raw_end = source.index("else:", raw_start)
+    raw_sql = source[raw_start:raw_end]
+    assert "enrich_nifty_chain_with_greeks" not in raw_sql
+    assert "nifty_collection_runs" not in raw_sql
+    assert "synthetic_delta" not in raw_sql
+    assert "(snapshot_ts,expiry_date,strike_price,option_type,open_interest,change_in_oi," in raw_sql
+    assert "expiry_ts)" in raw_sql
+
 
 
 def test_btc_raw_candle_writer_has_no_neon_baseline_or_shadow_calls():
