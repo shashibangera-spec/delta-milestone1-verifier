@@ -304,16 +304,16 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
             session.close()
     except Exception as exc:
         if not raw_only:
-            if not raw_only:
             _record_telemetry(
-                    url, scheduled_at=snapshot_ts, snapshot_ts=None,
-                    http_status=getattr(exc, "status_code", status_sink["http_status"]),
-                    http_status_history=status_sink["http_statuses"],
-                    rows_captured=len(rows), attempt_count=status_sink["attempts"],
-                    success=False, spot_price=spot,
-                    error_message=f"{type(exc).__name__}: {exc}",
-                )
+                url, scheduled_at=snapshot_ts, snapshot_ts=None,
+                http_status=getattr(exc, "status_code", status_sink["http_status"]),
+                http_status_history=status_sink["http_statuses"],
+                rows_captured=len(rows), attempt_count=status_sink["attempts"],
+                success=False, spot_price=spot,
+                error_message=f"{type(exc).__name__}: {exc}",
+            )
         raise
+
 
 
 if __name__ == "__main__":
