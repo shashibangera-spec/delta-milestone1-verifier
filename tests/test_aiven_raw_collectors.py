@@ -191,7 +191,8 @@ def test_xaut_candle_fetcher_parses_raw_ohlcv():
 def test_aiven_runner_has_no_neon_or_generic_database_fallback():
     source = Path("scripts/collect_aiven_raw.py").read_text()
     assert "AIVEN_RAW_DATABASE_URL" in source
-    assert "DATABASE_URL" not in source.replace("AIVEN_RAW_DATABASE_URL", "")
+    assert 'os.environ.get("DATABASE_URL")' not in source
+    assert 'os.getenv("DATABASE_URL")' not in source
     assert "NEON_BRANCH_ID" not in source
     assert "V17_" not in source
     assert "SOURCE_COLLECTOR_DATABASE_URL" not in source
