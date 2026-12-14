@@ -16,7 +16,7 @@ def test_nifty_options_collector_preserves_existing_weekday_ist_schedule():
 
     # Assert the workflow still uses exactly those three schedule entries.
     schedule_block = workflow.split("  workflow_dispatch:", 1)[0]
-    actual_crons = tuple(line.strip() for line in schedule_block.splitlines() if "cron:" in line)
+    actual_crons = tuple(line.strip().removeprefix("- ") for line in schedule_block.splitlines() if "cron:" in line)
     assert actual_crons == expected_crons
 
     assert "workflow_dispatch:" in workflow
