@@ -27,6 +27,8 @@ def test_rejects_wrong_database_path():
 
 def test_database_identity_must_be_defaultdb():
     class Cursor:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
         def execute(self, sql): assert sql == "SELECT current_database()"
         def fetchone(self): return ("defaultdb",)
     class Conn:
@@ -40,6 +42,8 @@ def test_database_identity_must_be_defaultdb():
 
 def test_database_identity_rejects_non_defaultdb():
     class Cursor:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
         def execute(self, sql): pass
         def fetchone(self): return ("amt_research",)
     class Conn:
