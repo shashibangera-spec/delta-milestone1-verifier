@@ -218,4 +218,4 @@
 - Add an isolated Aiven raw-only runner and BTCUSD 30m PRICE/OI and Yahoo Finance NIFTY 50 SPOT 15m collectors.
 - Add raw-only persistence modes for BTC, XAUT, and NIFTY options; preserve BTC/XAUT exchange observations, omit XAUT `oi_xaut`, and persist only the original 11 NSE option columns without synthetic Greeks or collection-run telemetry.
 - Add dedicated Delta and NIFTY GitHub Actions workflows with bounded schedules and manual dispatch; both consume only `AIVEN_RAW_DATABASE_URL`.
-- Add ten offline tests and document the Aiven/Neon separation. No Aiven/Neon database writes, production schedule dispatch, secret edits, or deployment changes are part of the PR.
+- Add offline safety, raw-schema, and idempotency regression tests; document the Aiven/Neon separation. No Aiven/Neon database writes, production schedule dispatch, secret edits, or deployment changes are part of the PR.
