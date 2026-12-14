@@ -10,6 +10,9 @@ RESOLUTION = "15m"
 
 def normalize_frame(frame, now=None):
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if getattr(getattr(frame, "columns", None), "nlevels", 1) > 1:
+        frame = frame.copy()
+        frame.columns = [column[0] for column in frame.columns]
     rows = []
     for index, row in frame.iterrows():
         stamp = index.to_pydatetime() if hasattr(index, "to_pydatetime") else index
