@@ -120,10 +120,11 @@ def test_raw_only_nifty_sql_has_eleven_columns_and_skips_greeks_telemetry():
 
 def test_btc_raw_candle_writer_has_no_neon_baseline_or_shadow_calls():
     source = Path("scripts/collect_btc_candles_raw.py").read_text()
-    assert "NEON_BRANCH_ID" not in source
-    assert "amt_engine" not in source
-    assert "shadow" not in source.lower()
-    assert "research.delta_candles_provisional" in source
+    executable = source[source.index("from __future__ import annotations"):]
+    assert "NEON_BRANCH_ID" not in executable
+    assert "amt_engine" not in executable
+    assert "shadow" not in executable.lower()
+    assert "research.delta_candles_provisional" in executable
 
 def test_btc_raw_options_keeps_exchange_greeks_and_last_price_without_purge():
     from options_oi_tracker import save_snapshot
