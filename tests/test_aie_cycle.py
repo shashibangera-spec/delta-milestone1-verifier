@@ -94,16 +94,20 @@ class ChainedCycleTests(unittest.TestCase):
         self.assertNotIn("schedule:", workflow)
         self.assertNotIn("github.event_name == 'schedule'", workflow)
 
-    def test_aie_live_freshness_bypasses_cached_endpoint_and_renders_stale_age(self):
+    def test_aie_live_freshness_recomputes_around_cached_endpoint_and_renders_stale_age(self):
         from browser_dashboard.main import HTML, auction_intelligence_latest
         import inspect
         source = inspect.getsource(auction_intelligence_latest)
-        self.assertIn("JSONResponse(load_auction_intelligence_latest())", source)
-        self.assertNotIn("_cached_json", source)
+        self.assertIn('_cached_json(', source)
+        self.assertIn('"auction_intelligence_latest"', source)
+        self.assertIn("ttl_seconds=900", source)
+        self.assertIn("_aie_live_freshness(", source)
         self.assertIn("STALE ('+liveAge+')", HTML)
         self.assertIn("CURRENT only when report age ≤ ", HTML)
-        self.assertIn("if(!document.hidden && activeMarket==='btc')refreshAuctionIntelligence();", HTML)
-        self.assertIn("if(activeMarket==='btc'){refresh().catch(()=>{});refreshAuctionIntelligence();}", HTML)
+        self.assertIn("manualRefreshButton.addEventListener('click'", HTML)
+        self.assertIn("if(!document.hidden)refreshActiveMarket()", HTML)
+        self.assertNotIn("if(!document.hidden && activeMarket==='btc')refreshAuctionIntelligence();", HTML)
+        self.assertNotIn("if(activeMarket==='btc'){refresh().catch(()=>{});refreshAuctionIntelligence();}", HTML)
 
 
 if __name__ == "__main__":

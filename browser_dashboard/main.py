@@ -46,12 +46,12 @@ _response_cache = {}
 _response_cache_lock = threading.Lock()
 
 
-def _cached_json(cache_key, loader):
+def _cached_json(cache_key, loader, ttl_seconds=OVERVIEW_CACHE_TTL_SECONDS):
     """Return a per-endpoint in-memory response cache without duplicate DB refreshes."""
     with _response_cache_lock:
         now = time.monotonic()
         cached = _response_cache.get(cache_key)
-        if cached is not None and now - cached["at"] < OVERVIEW_CACHE_TTL_SECONDS:
+        if cached is not None and now - cached["at"] < ttl_seconds:
             return JSONResponse(cached["data"])
         data = loader()
         _response_cache[cache_key] = {"at": time.monotonic(), "data": data}
@@ -2289,7 +2289,17 @@ def load_gamma_blast_v02_shadow_context():
 @app.get("/api/auction-intelligence/latest")
 def auction_intelligence_latest(_username: str = Depends(require_dashboard_auth)):
     try:
-        return JSONResponse(load_auction_intelligence_latest())
+        response = _cached_json(
+            "auction_intelligence_latest", load_auction_intelligence_latest,
+            ttl_seconds=900,
+        )
+        # Report content is cached, but the age badge remains request-time accurate.
+        payload = json.loads(response.body)
+        if payload.get("report"):
+            payload["report"]["live_freshness"] = _aie_live_freshness(
+                payload["report"].get("candle_close")
+            )
+        return JSONResponse(payload)
     except Exception as exc:
         logger.exception("Auction Intelligence endpoint failed")
         return JSONResponse({
@@ -2390,7 +2400,7 @@ HTML = r"""<!doctype html>
 <style>
 :root{color-scheme:dark;--bg:#0b1018;--panel:#121b28;--line:#243247;--muted:#93a4b8;--text:#e8eef7;--cyan:#58c7dc;--green:#52d6a1;--red:#ff7b86;--amber:#f2c66d}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 Inter,ui-sans-serif,system-ui,sans-serif}
-main{max-width:1440px;margin:auto;padding:22px}header{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:18px}
+main{max-width:1440px;margin:auto;padding:22px}header{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:18px}.header-actions{display:flex;align-items:center;gap:12px}#manual-refresh{border:1px solid var(--cyan);border-radius:8px;padding:8px 12px;background:var(--panel);color:var(--text);font-weight:700;cursor:pointer}#manual-refresh:disabled{opacity:.55;cursor:wait}
 h1{font-size:20px;margin:0;letter-spacing:.02em}h2{font-size:13px;color:var(--muted);font-weight:650;text-transform:uppercase;letter-spacing:.09em;margin:0 0 14px}
 small,.muted{color:var(--muted)}.stamp{font:12px ui-monospace,monospace;color:var(--muted)}
 .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
@@ -2504,7 +2514,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
 
 </style></head>
 <body><main>
-<header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="stamp" id="asof">Loading…</div></header>
+<header><div><h1>MARKET AMT DASHBOARD</h1><div class="muted">Read-only market structure and observation</div></div><div class="header-actions"><button id="manual-refresh" type="button">Refresh</button><div class="stamp" id="asof">Loading…</div></div></header>
 <nav class="tabbar" aria-label="Market dashboard"><button id="tab-btc" class="tab active" type="button">BTCUSD</button><button id="tab-nifty" class="tab" type="button">NIFTY 50 SPOT</button><button id="tab-xaut" class="tab" type="button">XAUTUSD</button></nav>
 <section id="nifty-view" class="section" hidden>
 <section class="panel section market-group" id="nifty-auction-map"><div class="ladder-heading"><div><h2>AUCTION MAP</h2><div class="sub">NIFTY 50 SPOT · Prior and developing value, followed by intraday value progression.</div></div><span class="pill">PRICE / AMT FIRST</span></div><div class="context-chart-grid nifty-context-grid">
@@ -2739,7 +2749,7 @@ footer{margin-top:18px;color:var(--muted);font-size:11px}.structure-status{margi
  </div>
 </section>
 
-<footer>Research-only. No order routing, alerts, or execution. Developing values show persisted candle-by-candle V1.7 snapshots; live price and causal state use the latest available completed source candles. Refreshes every 60 seconds while this browser tab is visible.</footer>
+<footer>Research-only. No order routing, alerts, or execution. Developing values show persisted candle-by-candle V1.7 snapshots; live price and causal state use the latest available completed source candles. Manual refresh only; no automatic database polling.</footer>
 </div><!-- /btc-view -->
 </main>
 <script>window.AIE_CSRF_TOKEN=__AIE_CSRF_TOKEN__;
@@ -2795,15 +2805,13 @@ function renderConfluence(market,overview,options){
 function selectMarket(market){
  activeMarket=market;
  document.getElementById('auction-intelligence-panel').hidden=market!=='btc';
- if(market==='btc')refreshAuctionIntelligence();
  document.getElementById('btc-view').hidden=market!=='btc';
  document.getElementById('nifty-view').hidden=market!=='nifty';
  document.getElementById('xaut-view').hidden=market!=='xaut';
  document.getElementById('tab-btc').classList.toggle('active',market==='btc');
  document.getElementById('tab-nifty').classList.toggle('active',market==='nifty');
  document.getElementById('tab-xaut').classList.toggle('active',market==='xaut');
- if(market==='xaut')refreshXaut().catch(e=>{setText('xaut-options-status','XAUT data unavailable: '+e.message);});
- if(market==='nifty')refreshNifty().catch(e=>{setText('nifty-developing-status','Nifty data unavailable: '+e.message);});
+ refreshActiveMarket().catch(e=>setText(market==='xaut'?'xaut-options-status':market==='nifty'?'nifty-developing-status':'asof',market.toUpperCase()+' data unavailable: '+e.message));
 }
 function expirySummaryHtml(title,expiry,callOi,putOi,ratio,callWall,putWall,unavailable=false,spot=null,notionalMultiplier=1){
  const value=v=>v===null||v===undefined||!Number.isFinite(Number(v))?'N/A':Number(v).toLocaleString('en-US',{maximumFractionDigits:2});
@@ -2868,9 +2876,9 @@ async function refreshNiftyOptions(){
   const b=d.baseline_status||{};status.textContent='Expiry '+d.expiry_date+' · Spot '+n(spot)+' · Snapshot '+new Date(d.snapshot_ts).toISOString().replace('T',' ').slice(0,19)+' UTC · ~30m '+(b['30m']?'available':'unavailable')+' · Session open '+(b.session_open?'available':'unavailable')+' · 25Δ bracket '+(m.rr25_status||'UNAVAILABLE');
  }catch(e){status.textContent='NIFTY options context unavailable: '+e.message;document.getElementById('nifty-front-expiry-summary').innerHTML=expirySummaryHtml('Active Expiry','N/A',null,null,null,null,null,true);document.getElementById('nifty-next-expiry-summary').innerHTML=expirySummaryHtml('Next Expiry','Not supplied',null,null,null,null,null,true);}
 }
-async function refreshNiftyOptionsSafe(){refreshNiftyOptions();}
+async function refreshNiftyOptionsSafe(){return refreshNiftyOptions();}
 async function refreshNifty(){
- refreshNiftyOptionsSafe();
+ await refreshNiftyOptionsSafe();
  const r=await fetch('/api/nifty-overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
  const d=await r.json(),p=d.prior||{},v=d.developing||{},cr=d.current_range||{},pr=d.prior_range||{},px=d.latest_price||{};latestNiftyOverview=d;renderConfluence('nifty',latestNiftyOverview,latestNiftyOptions); renderValueLadder('nifty',d.value_ladder);
  setText('nifty-price',fmt(px.close));
@@ -2945,7 +2953,7 @@ async function refreshXautOptions(){
  }catch(e){status.textContent='XAUT options unavailable: '+e.message;}
 }
 async function refreshXaut(){
- refreshXautOptions();
+ await refreshXautOptions();
  const r=await fetch('/api/xaut-overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
  const d=await r.json();latestXautOverview=d;renderConfluence('xaut',latestXautOverview,latestXautOptions);renderValueLadder('xaut',d.value_ladder);
  const p=d.latest_price||{},oi=d.futures_oi||{};
@@ -3637,7 +3645,7 @@ async function refreshGammaBlastV02(){
 }
 async function refresh(){
  const r=await fetch('/api/overview',{cache:'no-store'});if(!r.ok)throw new Error('API '+r.status);
- const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);refreshAuctionIntelligence();refreshOptionsOi();const l=d.live||{},sh=d.shadow||{};
+ const d=await r.json();latestBtcOverview=d;renderConfluence('btc',latestBtcOverview,latestBtcOptions);await Promise.all([refreshAuctionIntelligence(),refreshOptionsOi()]);const l=d.live||{},sh=d.shadow||{};
  renderValueLadder('btc',d.value_ladder);
  setText('asof','UTC '+new Date(d.as_of_utc).toISOString().replace('T',' ').slice(0,19));
  const px=l.price||{};setText('price',fmt(px.close_value));
@@ -3678,28 +3686,23 @@ async function refresh(){
  const totals=sh.totals||{};setText('shadow-r',Number(totals.realized_r||0).toFixed(2)+'R');const shadowStateNode=document.getElementById('shadow-state');if(shadowStateNode)setText('shadow-state',(shadowStateNode.textContent||'')+' · '+(totals.open_trades||0)+' open · '+(totals.total_trades||0)+' total trades');
 }
 document.getElementById('tab-btc').addEventListener('click',()=>selectMarket('btc'));document.getElementById('tab-nifty').addEventListener('click',()=>selectMarket('nifty'));document.getElementById('tab-xaut').addEventListener('click',()=>selectMarket('xaut'));
-const REFRESH_INTERVAL_MS=60000;
-let refreshTimer=null;
+let activeRefreshPromise=null;
 function refreshActiveMarket(){
- if(document.hidden)return;
- if(activeMarket==='btc'){refresh().catch(()=>{});refreshAuctionIntelligence();}
- else if(activeMarket==='xaut')refreshXaut().catch(()=>{});
- else refreshNifty().catch(()=>{});
+ if(document.hidden)return Promise.resolve();
+ if(activeRefreshPromise)return activeRefreshPromise;
+ activeRefreshPromise=(async()=>{
+  if(activeMarket==='btc')await refresh();
+  else if(activeMarket==='xaut')await refreshXaut();
+  else await refreshNifty();
+ })();
+ return activeRefreshPromise.finally(()=>{activeRefreshPromise=null;});
 }
-function stopRefreshTimer(){
- if(refreshTimer!==null){clearInterval(refreshTimer);refreshTimer=null;}
-}
-function startRefreshTimer(){
- stopRefreshTimer();
- if(document.hidden)return;
- refreshTimer=setInterval(refreshActiveMarket,REFRESH_INTERVAL_MS);
-}
-if(!document.hidden)refresh().catch(e=>{setText('asof','Data unavailable: '+e.message);});
-if(!document.hidden && activeMarket==='btc')refreshAuctionIntelligence();
-startRefreshTimer();
-document.addEventListener('visibilitychange',()=>{
- if(document.hidden){stopRefreshTimer();return;}
- refreshActiveMarket();
- startRefreshTimer();
+const manualRefreshButton=document.getElementById('manual-refresh');
+manualRefreshButton.addEventListener('click',async()=>{
+ manualRefreshButton.disabled=true;manualRefreshButton.textContent='Refreshing…';
+ try{await refreshActiveMarket();}
+ catch(e){setText('asof','Data unavailable: '+e.message);}
+ finally{manualRefreshButton.disabled=false;manualRefreshButton.textContent='Refresh';}
 });
+if(!document.hidden)refreshActiveMarket().catch(e=>{setText('asof','Data unavailable: '+e.message);});
 </script></body></html>"""
