@@ -160,11 +160,12 @@ def purge_expired_rows(conn, snapshot_ts: datetime) -> None:
 
 
 def save_snapshot(conn, snapshot_ts: datetime, spot_price: float,
-                  selected_rows: list[dict[str, Any]]) -> int:
+                  selected_rows: list[dict[str, Any]], *, raw_only: bool = False) -> int:
     """Persist in a transaction independent from PRICE/OI candle writes."""
     try:
         conn.execute("BEGIN")
-        purge_expired_rows(conn, snapshot_ts)
+        if not raw_only:
+            purge_expired_rows(conn, snapshot_ts)
         for row in selected_rows:
             conn.execute(
                 """INSERT INTO options_oi.btc_chain_snapshots
@@ -192,7 +193,7 @@ def save_snapshot(conn, snapshot_ts: datetime, spot_price: float,
 
 
 def collect_options_snapshot(database_url: str, *, fetcher=fetch_options_payload,
-                             connector=None) -> dict[str, Any]:
+                             connector=None, raw_only: bool = False) -> dict[str, Any]:
     """Fetch/filter/persist using a dedicated database connection."""
     import psycopg
     from psycopg.rows import dict_row
@@ -201,7 +202,7 @@ def collect_options_snapshot(database_url: str, *, fetcher=fetch_options_payload
     selected = select_chain_rows(raw_rows, spot, snapshot_ts)
     connect = connector or psycopg.connect
     with connect(database_url, connect_timeout=20, row_factory=dict_row) as conn:
-        count = save_snapshot(conn, snapshot_ts, spot, selected)
+        count = save_snapshot(conn, snapshot_ts, spot, selected, raw_only=raw_only)
     return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot, "rows_saved": count}
 
 
