@@ -120,3 +120,89 @@ def test_btc_raw_candle_writer_has_no_neon_baseline_or_shadow_calls():
     assert "amt_engine" not in source
     assert "shadow" not in source.lower()
     assert "research.delta_candles_provisional" in source
+
+def test_btc_raw_options_keeps_exchange_greeks_and_last_price_without_purge():
+    from options_oi_tracker import save_snapshot
+    class Conn:
+        def __init__(self): self.calls = []; self.committed = False
+        def execute(self, sql, params=None): self.calls.append((sql, params))
+        def commit(self): self.committed = True
+        def rollback(self): raise AssertionError("unexpected rollback")
+    conn = Conn()
+    row = {
+        "product_id": 9, "symbol": "C-BTC-90000-311226",
+        "expiry_date": datetime(2026, 12, 31).date(),
+        "expiry_ts": datetime(2026, 12, 31, 12, tzinfo=timezone.utc),
+        "contract_type": "call_options", "strike_price": 90000,
+        "oi_btc": 3.0, "oi_usd": 100.0, "oi_change_6h_usd": 5.0,
+        "mark_iv": 0.5, "delta": 0.4, "gamma": 0.01,
+        "volume_btc": 1.0, "last_price": 0.123,
+    }
+    ts = datetime(2026, 12, 14, tzinfo=timezone.utc)
+    assert save_snapshot(conn, ts, 88000, [row], raw_only=True) == 1
+    sql = "\n".join(call[0] for call in conn.calls)
+    params = [call[1] for call in conn.calls if call[1] is not None]
+    assert "last_price" in sql and "delta" in sql and "gamma" in sql
+    assert not any("DELETE" in statement for statement, _ in conn.calls)
+    assert any(0.123 in values for values in params)
+
+
+def test_xaut_raw_options_insert_omits_oi_xaut_from_sql_and_parameters():
+    from scripts.collect_xaut_options import collect
+    class Cursor:
+        def __init__(self): self.sql = None; self.params = None
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def executemany(self, sql, params): self.sql, self.params = sql, list(params)
+    class Conn:
+        def __init__(self): self.cur = Cursor()
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def cursor(self): return self.cur
+    conn = Conn()
+    snap = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    payload = {"success": True, "timestamp": int(snap.timestamp() * 1_000_000),
+        "spot_price": 3000, "result": [{
+            "symbol": "C-XAUT-3000-311226", "product_id": 7,
+            "contract_type": "call_options", "oi": "12",
+            "oi_value_usd": "36000", "oi_change": "2", "volume": "3",
+            "quotes": {"mark_iv": "0.4", "last_price": "10"},
+            "greeks": {"delta": "0.5", "gamma": "0.01"},
+        }]}
+    collect(database_url="postgresql://u:p@aiven.example/defaultdb",
+            snapshot_at=snap, fetcher=lambda: payload,
+            connect=lambda *a, **k: conn, raw_only=True)
+    assert "oi_xaut" not in conn.cur.sql
+    assert len(conn.cur.params[0]) == 16
+    assert not any("DELETE" in statement for statement in [conn.cur.sql])
+
+
+def test_xaut_candle_fetcher_parses_raw_ohlcv():
+    from scripts.collect_xaut_candles import fetch_candles as fetch_xaut
+    payload = {"success": True, "result": [{
+        "time": 1797206400, "open": "3000", "high": "3010",
+        "low": "2990", "close": "3005", "volume": "22",
+    }]}
+    result = fetch_xaut("XAUTUSD", 0, 1, lambda *args: payload)
+    assert result[1797206400]["close"] == "3005"
+    assert result[1797206400]["raw"]["volume"] == "22"
+
+
+def test_aiven_runner_has_no_neon_or_generic_database_fallback():
+    source = Path("scripts/collect_aiven_raw.py").read_text()
+    assert "AIVEN_RAW_DATABASE_URL" in source
+    assert "DATABASE_URL" not in source.replace("AIVEN_RAW_DATABASE_URL", "")
+    assert "NEON_BRANCH_ID" not in source
+    assert "V17_" not in source
+    assert "SOURCE_COLLECTOR_DATABASE_URL" not in source
+
+
+def test_raw_writers_use_idempotent_conflict_keys_and_nifty_provenance():
+    btc = Path("scripts/collect_btc_candles_raw.py").read_text()
+    xaut = Path("scripts/collect_xaut_candles.py").read_text()
+    spot = Path("scripts/collect_nifty_spot_raw.py").read_text()
+    assert "ON CONFLICT (source,symbol,series_type,resolution,candle_time)" in btc
+    assert "ON CONFLICT (source,symbol,series_type,resolution,candle_time)" in xaut
+    assert "ON CONFLICT (source,symbol,resolution,candle_time)" in spot
+    assert 'SOURCE = "yahoo_finance"' in spot
+    assert "volume" in spot
