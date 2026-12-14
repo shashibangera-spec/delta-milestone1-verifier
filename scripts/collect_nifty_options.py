@@ -156,10 +156,10 @@ def _record_telemetry(database_url, *, scheduled_at, http_status, http_status_hi
         print(f"NIFTY_TELEMETRY_WRITE_FAILED: {type(telemetry_error).__name__}: {telemetry_error}", flush=True)
 
 
-def collect(database_url=None, snapshot_at=None):
-    url = database_url or os.environ.get("NIFTY_OPTIONS_DATABASE_URL") or os.environ.get("DATABASE_URL")
+def collect(database_url=None, snapshot_at=None, raw_only=False):
+    url = database_url if database_url is not None else (None if raw_only else (os.environ.get("NIFTY_OPTIONS_DATABASE_URL") or os.environ.get("DATABASE_URL")))
     if not url:
-        raise RuntimeError("NIFTY_OPTIONS_DATABASE_URL or DATABASE_URL is required")
+        raise RuntimeError("Explicit database_url is required" if raw_only else "NIFTY_OPTIONS_DATABASE_URL or DATABASE_URL is required")
     now = datetime.now(timezone.utc)
     local = now.astimezone(IST)
     snapshot_ts = snapshot_at or now
@@ -227,20 +227,25 @@ def collect(database_url=None, snapshot_at=None):
                             "total_traded_volume": int(quote.get("totalTradedVolume") or 0),
                             "spot_price": spot, "expiry_ts": settlement,
                         })
-                enriched_rows = enrich_nifty_chain_with_greeks(
-                    expiry_rows, spot, settlement, snapshot_ts
-                )
-                for row in enriched_rows:
-                    rows.append((
+                if raw_only:
+                    rows.extend((
                         row["snapshot_ts"], row["expiry_date"], row["strike_price"],
                         row["option_type"], row["open_interest"], row["change_in_oi"],
                         row["implied_volatility"], row["last_price"],
                         row["total_traded_volume"], row["spot_price"], row["expiry_ts"],
-                        row["synthetic_forward"], row["synthetic_forward_mad"],
-                        row["synthetic_forward_pair_count"], row["synthetic_delta"],
-                        row["synthetic_gamma"], row["discount_factor"],
-                        row["time_to_expiry_years"], row["greeks_method"],
-                    ))
+                    ) for row in expiry_rows)
+                else:
+                    enriched_rows = enrich_nifty_chain_with_greeks(expiry_rows, spot, settlement, snapshot_ts)
+                    for row in enriched_rows:
+                        rows.append((
+                            row["snapshot_ts"], row["expiry_date"], row["strike_price"],
+                            row["option_type"], row["open_interest"], row["change_in_oi"],
+                            row["implied_volatility"], row["last_price"], row["total_traded_volume"],
+                            row["spot_price"], row["expiry_ts"], row["synthetic_forward"],
+                            row["synthetic_forward_mad"], row["synthetic_forward_pair_count"],
+                            row["synthetic_delta"], row["synthetic_gamma"], row["discount_factor"],
+                            row["time_to_expiry_years"], row["greeks_method"],
+                        ))
             if not rows:
                 raise RuntimeError("No CE/PE contracts returned in ATM ±10 window")
             with psycopg.connect(url, sslmode="require", connect_timeout=20) as conn:
@@ -299,14 +304,15 @@ def collect(database_url=None, snapshot_at=None):
             session.close()
     except Exception as exc:
         if not raw_only:
+            if not raw_only:
             _record_telemetry(
-                url, scheduled_at=snapshot_ts, snapshot_ts=None,
-                http_status=getattr(exc, "status_code", status_sink["http_status"]),
-                http_status_history=status_sink["http_statuses"],
-                rows_captured=len(rows), attempt_count=status_sink["attempts"],
-                success=False, spot_price=spot,
-                error_message=f"{type(exc).__name__}: {exc}",
-            )
+                    url, scheduled_at=snapshot_ts, snapshot_ts=None,
+                    http_status=getattr(exc, "status_code", status_sink["http_status"]),
+                    http_status_history=status_sink["http_statuses"],
+                    rows_captured=len(rows), attempt_count=status_sink["attempts"],
+                    success=False, spot_price=spot,
+                    error_message=f"{type(exc).__name__}: {exc}",
+                )
         raise
 
 
