@@ -23,7 +23,7 @@ def _num(value):
     if not math.isfinite(n): return None
     return n
 
-def normalize(row):
+def normalize(row, include_derived=True):
     match=SYMBOL.fullmatch(str(row.get("symbol") or ""))
     if not match: raise ValueError(f"Unexpected XAUT option symbol: {row.get('symbol')!r}")
     expiry_date=datetime.strptime(match.group("expiry"),"%d%m%y").date()
@@ -37,7 +37,7 @@ def normalize(row):
     return {"product_id":product_id,"symbol":row["symbol"],"expiry_date":expiry_date,
       "expiry_ts":expiry_ts,"option_type":"C" if side=="call_options" else "P",
       "strike_price":float(match.group("strike")),"oi_contracts":oi_contracts,
-      "oi_xaut":oi_contracts*CONTRACT_VALUE_XAUT,
+      **({"oi_xaut":oi_contracts*CONTRACT_VALUE_XAUT} if include_derived else {}),
       "oi_usd":_num(row.get("oi_value_usd")),
       "change_oi_contracts":_num(row.get("oi_change")),
       "implied_volatility":_num(quotes.get("mark_iv")),
@@ -50,10 +50,10 @@ def normalize(row):
                 if row.get("last_price") is not None
                 else row.get("close")))}
 
-def select_rows(rows,spot,snapshot_ts):
+def select_rows(rows,spot,snapshot_ts,include_derived=True):
     spot=float(spot)
     if not math.isfinite(spot) or spot<=0: raise ValueError("XAUT spot must be positive")
-    normalized=[normalize(r) for r in rows]
+    normalized=[normalize(r,include_derived=include_derived) for r in rows]
     expiries=sorted({r["expiry_ts"] for r in normalized if r["expiry_ts"]>snapshot_ts})[:2]
     selected=[]
     for expiry in expiries:
@@ -66,9 +66,9 @@ def select_rows(rows,spot,snapshot_ts):
     selected.sort(key=lambda r:(r["expiry_ts"],r["strike_price"],r["option_type"]))
     return selected
 
-def collect(database_url=None, snapshot_at=None, fetcher=None, connect=None):
-    db=database_url or os.environ.get("DATABASE_URL")
-    if not db: raise RuntimeError("DATABASE_URL is required")
+def collect(database_url=None, snapshot_at=None, fetcher=None, connect=None, raw_only=False):
+    db=database_url if database_url is not None else (None if raw_only else os.environ.get("DATABASE_URL"))
+    if not db: raise RuntimeError("Explicit database_url is required" if raw_only else "DATABASE_URL is required")
     requested_at=snapshot_at or datetime.now(timezone.utc)
     if requested_at.tzinfo is None: raise ValueError("snapshot_at must be timezone-aware")
     requested_at=requested_at.astimezone(timezone.utc)
@@ -87,27 +87,45 @@ def collect(database_url=None, snapshot_at=None, fetcher=None, connect=None):
     timestamps=[int(r.get("timestamp") or 0) for r in rows if int(r.get("timestamp") or 0)>0]
     timestamp_us=int(payload.get("timestamp") or (max(timestamps) if timestamps else 0))
     now=datetime.fromtimestamp(timestamp_us/1_000_000,timezone.utc) if timestamp_us>0 else requested_at
-    selected=select_rows(rows,spot,now)
+    selected=select_rows(rows,spot,now,include_derived=not raw_only)
     if not selected: raise RuntimeError("No active XAUT options within ATM ±18 strikes")
-    values=[(now,r["product_id"],r["symbol"],r["expiry_date"],r["expiry_ts"],r["option_type"],
-      r["strike_price"],r["oi_contracts"],r["oi_xaut"],r["oi_usd"],r["change_oi_contracts"],
-      r["implied_volatility"],r["delta"],r["gamma"],r["volume_contracts"],r["last_price"],spot)
-      for r in selected]
+    if raw_only:
+      values=[(now,r["product_id"],r["symbol"],r["expiry_date"],r["expiry_ts"],r["option_type"],
+        r["strike_price"],r["oi_contracts"],r["oi_usd"],r["change_oi_contracts"],
+        r["implied_volatility"],r["delta"],r["gamma"],r["volume_contracts"],r["last_price"],spot)
+        for r in selected]
+    else:
+      values=[(now,r["product_id"],r["symbol"],r["expiry_date"],r["expiry_ts"],r["option_type"],
+        r["strike_price"],r["oi_contracts"],r["oi_xaut"],r["oi_usd"],r["change_oi_contracts"],
+        r["implied_volatility"],r["delta"],r["gamma"],r["volume_contracts"],r["last_price"],spot)
+        for r in selected]
     connect=connect or psycopg.connect
     with connect(db,sslmode="require") as conn:
       with conn.cursor() as cur:
-        cur.executemany("""INSERT INTO options_oi.xaut_chain_snapshots
-          (snapshot_ts,product_id,symbol,expiry_date,expiry_ts,option_type,strike_price,
-           oi_contracts,oi_xaut,oi_usd,change_oi_contracts,implied_volatility,delta,gamma,
-           volume_contracts,last_price,spot_price)
-          VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-          ON CONFLICT (snapshot_ts,product_id) DO UPDATE SET
-          oi_contracts=EXCLUDED.oi_contracts,oi_xaut=EXCLUDED.oi_xaut,oi_usd=EXCLUDED.oi_usd,
-          change_oi_contracts=EXCLUDED.change_oi_contracts,implied_volatility=EXCLUDED.implied_volatility,
-          delta=EXCLUDED.delta,gamma=EXCLUDED.gamma,volume_contracts=EXCLUDED.volume_contracts,
-          last_price=EXCLUDED.last_price,spot_price=EXCLUDED.spot_price""",values)
-        cur.execute("""DELETE FROM options_oi.xaut_chain_snapshots
-          WHERE expiry_ts < %s - interval '14 days'""",(now,))
+        if raw_only:
+          cur.executemany("""INSERT INTO options_oi.xaut_chain_snapshots
+            (snapshot_ts,product_id,symbol,expiry_date,expiry_ts,option_type,strike_price,
+             oi_contracts,oi_usd,change_oi_contracts,implied_volatility,delta,gamma,
+             volume_contracts,last_price,spot_price)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (snapshot_ts,product_id) DO UPDATE SET
+            oi_contracts=EXCLUDED.oi_contracts,oi_usd=EXCLUDED.oi_usd,
+            change_oi_contracts=EXCLUDED.change_oi_contracts,implied_volatility=EXCLUDED.implied_volatility,
+            delta=EXCLUDED.delta,gamma=EXCLUDED.gamma,volume_contracts=EXCLUDED.volume_contracts,
+            last_price=EXCLUDED.last_price,spot_price=EXCLUDED.spot_price""",values)
+        else:
+          cur.executemany("""INSERT INTO options_oi.xaut_chain_snapshots
+            (snapshot_ts,product_id,symbol,expiry_date,expiry_ts,option_type,strike_price,
+             oi_contracts,oi_xaut,oi_usd,change_oi_contracts,implied_volatility,delta,gamma,
+             volume_contracts,last_price,spot_price)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT (snapshot_ts,product_id) DO UPDATE SET
+            oi_contracts=EXCLUDED.oi_contracts,oi_xaut=EXCLUDED.oi_xaut,oi_usd=EXCLUDED.oi_usd,
+            change_oi_contracts=EXCLUDED.change_oi_contracts,implied_volatility=EXCLUDED.implied_volatility,
+            delta=EXCLUDED.delta,gamma=EXCLUDED.gamma,volume_contracts=EXCLUDED.volume_contracts,
+            last_price=EXCLUDED.last_price,spot_price=EXCLUDED.spot_price""",values)
+          cur.execute("""DELETE FROM options_oi.xaut_chain_snapshots
+            WHERE expiry_ts < %s - interval '14 days'""",(now,))
     return {"snapshot_ts":now.isoformat(),"spot_price":spot,"rows_saved":len(values),
       "expiries":sorted({r["expiry_date"].isoformat() for r in selected}),
       "contract_value_xaut":CONTRACT_VALUE_XAUT}
