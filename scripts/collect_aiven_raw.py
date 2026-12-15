@@ -56,6 +56,15 @@ def nifty_option_slot_at(now, tolerance_minutes=NIFTY_OPTION_SLOT_TOLERANCE_MINU
     ist = now.astimezone(ZoneInfo("Asia/Kolkata"))
     if ist.weekday() >= 5:
         return None
+    final_close_slot = datetime.combine(ist.date(), time(15, 45), tzinfo=ist.tzinfo)
+    current_time = ist.timetz().replace(tzinfo=None)
+    if time(15, 35) <= current_time <= time(15, 55):
+        # Give the dedicated final-close window precedence over the nearby
+        # 15:32 regular slot so every accepted trigger maps to 15:45.
+        if abs(final_close_slot - ist) <= timedelta(minutes=tolerance_minutes):
+            return final_close_slot.astimezone(timezone.utc)
+        return None
+
     first = datetime.combine(ist.date(), time(9, 32), tzinfo=ist.tzinfo)
     last_regular = datetime.combine(ist.date(), time(15, 32), tzinfo=ist.tzinfo)
     slots = []
@@ -64,16 +73,8 @@ def nifty_option_slot_at(now, tolerance_minutes=NIFTY_OPTION_SLOT_TOLERANCE_MINU
         slots.append(slot)
         slot += timedelta(minutes=30)
 
-    final_close_slot = datetime.combine(ist.date(), time(15, 45), tzinfo=ist.tzinfo)
-    if time(15, 35) <= ist.timetz().replace(tzinfo=None) <= time(15, 55):
-        slots.append(final_close_slot)
-
     nearest = min(slots, key=lambda candidate: abs(candidate - ist))
     if abs(nearest - ist) > timedelta(minutes=tolerance_minutes):
-        return None
-    if nearest == final_close_slot and not (
-        time(15, 35) <= ist.timetz().replace(tzinfo=None) <= time(15, 55)
-    ):
         return None
     return nearest.astimezone(timezone.utc)
 
