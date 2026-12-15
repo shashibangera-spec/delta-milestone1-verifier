@@ -2,11 +2,12 @@ name: Aiven Raw NIFTY Collector
 
 on:
   schedule:
-    # 15m spot polling during NSE session (09:15–15:30 IST).
+    # 15m spot polling schedule; the final cash spot observation is 15:30 IST.
     - cron: "45 3 * * 1-5"
     - cron: "*/15 4-9 * * 1-5"
     - cron: "0,15,30 10 * * 1-5"
-    # Options are triggered by cron-job.org at :02 and :32 IST.
+    # Options are triggered externally at :02/:32 IST plus the final 15:47 IST
+    # trigger (accepted 15:35–15:55 IST and stored as the 15:45 IST slot).
     # Keep this GitHub schedule for spot polling only; do not create a second
     # options schedule here.
   workflow_dispatch:
