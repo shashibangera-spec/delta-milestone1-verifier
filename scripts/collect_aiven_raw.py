@@ -45,29 +45,41 @@ NIFTY_OPTION_SLOT_TOLERANCE_MINUTES = 12
 
 
 def nifty_option_slot_at(now, tolerance_minutes=NIFTY_OPTION_SLOT_TOLERANCE_MINUTES):
-    """Return the canonical :02/:32 IST cron slot, tolerant of runner delay.
+    """Return the canonical :02/:32 slot or the final 15:45 IST close slot.
 
-    The first in-session slot is 09:32 IST (09:02 is before the cash-market
-    open). Slots then repeat every 30 minutes through 15:32 IST. Returning
-    the canonical slot timestamp makes retries idempotent.
+    Regular slots begin at 09:32 IST and repeat every 30 minutes through
+    15:32 IST. The final derivatives close is captured under a dedicated
+    15:45 IST slot, accepting external runner starts from 15:35 through
+    15:55 IST (including a 15:47 trigger with 12-minute tolerance).
+    Returning the canonical slot timestamp keeps retries idempotent.
     """
     ist = now.astimezone(ZoneInfo("Asia/Kolkata"))
     if ist.weekday() >= 5:
         return None
     first = datetime.combine(ist.date(), time(9, 32), tzinfo=ist.tzinfo)
-    last = datetime.combine(ist.date(), time(15, 32), tzinfo=ist.tzinfo)
+    last_regular = datetime.combine(ist.date(), time(15, 32), tzinfo=ist.tzinfo)
     slots = []
     slot = first
-    while slot <= last:
+    while slot <= last_regular:
         slots.append(slot)
         slot += timedelta(minutes=30)
+
+    final_close_slot = datetime.combine(ist.date(), time(15, 45), tzinfo=ist.tzinfo)
+    if time(15, 35) <= ist.timetz().replace(tzinfo=None) <= time(15, 55):
+        slots.append(final_close_slot)
+
     nearest = min(slots, key=lambda candidate: abs(candidate - ist))
     if abs(nearest - ist) > timedelta(minutes=tolerance_minutes):
+        return None
+    if nearest == final_close_slot and not (
+        time(15, 35) <= ist.timetz().replace(tzinfo=None) <= time(15, 55)
+    ):
         return None
     return nearest.astimezone(timezone.utc)
 
 
 def nifty_option_slot_due(now):
+    """Whether an ordinary or final-close NIFTY options collection slot is due."""
     return nifty_option_slot_at(now) is not None
 
 
