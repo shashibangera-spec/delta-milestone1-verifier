@@ -41,13 +41,49 @@ def verify_database_identity(database_url, connector=None):
     return True
 
 
-def nifty_option_slot_due(now):
+NIFTY_OPTION_SLOT_TOLERANCE_MINUTES = 12
+
+
+def nifty_option_slot_at(now, tolerance_minutes=NIFTY_OPTION_SLOT_TOLERANCE_MINUTES):
+    """Return the canonical :02/:32 IST cron slot, tolerant of runner delay.
+
+    The first in-session slot is 09:32 IST (09:02 is before the cash-market
+    open). Slots then repeat every 30 minutes through 15:32 IST. Returning
+    the canonical slot timestamp makes retries idempotent.
+    """
     ist = now.astimezone(ZoneInfo("Asia/Kolkata"))
     if ist.weekday() >= 5:
-        return False
-    slots = [(9,16),(9,46),(10,16),(10,46),(11,16),(11,46),(12,16),(12,46),
-             (13,16),(13,46),(14,16),(14,46),(15,16),(15,31),(15,46)]
-    return any(ist.hour == h and ist.minute == m for h, m in slots)
+        return None
+    first = datetime.combine(ist.date(), time(9, 32), tzinfo=ist.tzinfo)
+    last = datetime.combine(ist.date(), time(15, 32), tzinfo=ist.tzinfo)
+    slots = []
+    slot = first
+    while slot <= last:
+        slots.append(slot)
+        slot += timedelta(minutes=30)
+    nearest = min(slots, key=lambda candidate: abs(candidate - ist))
+    if abs(nearest - ist) > timedelta(minutes=tolerance_minutes):
+        return None
+    return nearest.astimezone(timezone.utc)
+
+
+def nifty_option_slot_due(now):
+    return nifty_option_slot_at(now) is not None
+
+
+def nifty_snapshot_exists(database_url, snapshot_ts, connector=None):
+    """Prevent a second NSE request for a canonical slot already in Aiven."""
+    if connector is None:
+        import psycopg
+        connector = psycopg.connect
+    with connector(database_url, sslmode="require", connect_timeout=15) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT EXISTS (SELECT 1 FROM options_oi.nifty_chain_snapshots WHERE snapshot_ts = %s)",
+                (snapshot_ts,),
+            )
+            row = cur.fetchone()
+    return bool(row[0] if not isinstance(row, dict) else row["exists"])
 
 
 def run(feed, database_url=None, now=None, connector=None):
@@ -70,12 +106,21 @@ def run(feed, database_url=None, now=None, connector=None):
         from scripts.collect_nifty_spot_raw import collect as collect_nifty_spot
         from scripts.collect_nifty_options import collect as collect_nifty_options
         results["nifty_spot"] = collect_nifty_spot(database_url)
-        if nifty_option_slot_due(now):
-            results["nifty_options"] = collect_nifty_options(
-                database_url=database_url, snapshot_at=now, raw_only=True
-            )
+        option_slot = nifty_option_slot_at(now)
+        if option_slot is None:
+            results["nifty_options"] = {
+                "skipped": "outside :02/:32 IST NIFTY options slot tolerance",
+                "slot_tolerance_minutes": NIFTY_OPTION_SLOT_TOLERANCE_MINUTES,
+            }
+        elif nifty_snapshot_exists(database_url, option_slot, connector=connector):
+            results["nifty_options"] = {
+                "skipped": "duplicate snapshot already exists for canonical slot",
+                "snapshot_ts": option_slot.isoformat(),
+            }
         else:
-            results["nifty_options"] = {"skipped": "not an NSE options collection slot"}
+            results["nifty_options"] = collect_nifty_options(
+                database_url=database_url, snapshot_at=option_slot, raw_only=True
+            )
     else:
         raise ValueError("feed must be 'delta' or 'nifty'")
     return results
