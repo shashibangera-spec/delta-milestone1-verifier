@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import time as sleep_time
 from datetime import datetime, time, timedelta, timezone
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -99,6 +100,81 @@ def nifty_snapshot_exists(database_url, snapshot_ts, connector=None):
     return bool(row[0] if not isinstance(row, dict) else row["exists"])
 
 
+
+def _fetch_nse_nifty_index_quote():
+    """Best-effort current NIFTY 50 quote when Yahoo Finance is rate-limited."""
+    from curl_cffi import requests as curl_requests
+
+    base = "https://www.nseindia.com"
+    session = curl_requests.Session(impersonate="chrome")
+    session.headers.update({
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": base + "/",
+        "Origin": base,
+    })
+    try:
+        session.get(base + "/", timeout=12)
+        response = session.get(base + "/api/allIndices", timeout=12)
+        response.raise_for_status()
+        payload = response.json()
+        for item in payload.get("data", []):
+            if item.get("index") == "NIFTY 50":
+                return {
+                    "source": "nse_all_indices",
+                    "index": item.get("index"),
+                    "last": item.get("last"),
+                    "open": item.get("open"),
+                    "high": item.get("high"),
+                    "low": item.get("low"),
+                    "change": item.get("change"),
+                    "percent_change": item.get("percentChange"),
+                    "timestamp": item.get("timestamp"),
+                }
+        raise RuntimeError("NSE allIndices response did not contain NIFTY 50")
+    finally:
+        session.close()
+
+
+def _collect_nifty_spot_safely(database_url, now):
+    """Retry Yahoo once; never let a spot-feed outage block NIFTY options."""
+    from scripts.collect_nifty_spot_raw import collect as collect_nifty_spot
+
+    last_error = None
+    for attempt in range(2):
+        try:
+            return collect_nifty_spot(database_url, now=now)
+        except Exception as exc:
+            last_error = exc
+            if attempt == 0:
+                print(
+                    f"WARNING: NIFTY spot Yahoo collection failed "
+                    f"({type(exc).__name__}: {exc}); retrying once.",
+                    flush=True,
+                )
+                sleep_time.sleep(2)
+    print(
+        f"WARNING: NIFTY spot Yahoo collection failed after retry "
+        f"({type(last_error).__name__}: {last_error}); trying NSE index quote fallback.",
+        flush=True,
+    )
+    try:
+        quote = _fetch_nse_nifty_index_quote()
+        print(f"WARNING: Using NSE quote fallback; no Yahoo OHLC candles saved: {quote}", flush=True)
+        return {"warning": "Yahoo Finance unavailable after retry", "nse_quote_fallback": quote}
+    except Exception as fallback_error:
+        print(
+            f"WARNING: NSE index quote fallback also failed "
+            f"({type(fallback_error).__name__}: {fallback_error}); continuing to NIFTY options.",
+            flush=True,
+        )
+        return {
+            "warning": "NIFTY spot collection unavailable; NIFTY options will still run",
+            "yahoo_error": f"{type(last_error).__name__}: {last_error}",
+            "nse_fallback_error": f"{type(fallback_error).__name__}: {fallback_error}",
+        }
+
+
 def run(feed, database_url=None, now=None, connector=None):
     database_url = validate_aiven_url(
         database_url if database_url is not None else os.environ.get("AIVEN_RAW_DATABASE_URL")
@@ -118,7 +194,7 @@ def run(feed, database_url=None, now=None, connector=None):
     elif feed == "nifty":
         from scripts.collect_nifty_spot_raw import collect as collect_nifty_spot
         from scripts.collect_nifty_options import collect as collect_nifty_options
-        results["nifty_spot"] = collect_nifty_spot(database_url)
+        results["nifty_spot"] = _collect_nifty_spot_safely(database_url, now)
         option_slot = nifty_option_slot_at(now)
         if option_slot is None:
             results["nifty_options"] = {

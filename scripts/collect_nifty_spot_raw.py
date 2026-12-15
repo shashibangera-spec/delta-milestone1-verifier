@@ -1,7 +1,8 @@
 """Raw Yahoo Finance NIFTY 50 SPOT 15m OHLCV collector for Aiven."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
+from zoneinfo import ZoneInfo
 
 SYMBOL = "^NSEI"
 SOURCE = "yahoo_finance"
@@ -39,6 +40,9 @@ def collect(database_url, now=None, downloader=None, connect=None):
     if not database_url:
         raise RuntimeError("An explicit Aiven database_url is required")
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    local_now = now.astimezone(ZoneInfo("Asia/Kolkata"))
+    if local_now.weekday() >= 5 or not (time(9, 0) <= local_now.time().replace(tzinfo=None) <= time(16, 0)):
+        return {"skipped": "outside NSE market hours"}
     if downloader is None:
         import yfinance as yf
         frame = yf.download(SYMBOL, period="5d", interval=RESOLUTION,
