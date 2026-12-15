@@ -5,6 +5,7 @@ import pytest
 
 from scripts.collect_aiven_raw import (
     validate_aiven_url, verify_database_identity, nifty_option_slot_due,
+    nifty_option_slot_at, nifty_snapshot_exists,
 )
 from scripts.collect_btc_candles_raw import fetch_candles
 from scripts.collect_nifty_spot_raw import normalize_frame
@@ -56,11 +57,39 @@ def test_database_identity_rejects_non_defaultdb():
         )
 
 
-def test_nifty_option_schedule_uses_exact_exchange_slots():
-    assert nifty_option_slot_due(datetime(2026, 12, 14, 3, 46, tzinfo=timezone.utc))
-    assert nifty_option_slot_due(datetime(2026, 12, 14, 10, 16, tzinfo=timezone.utc))
-    assert not nifty_option_slot_due(datetime(2026, 12, 14, 4, 0, tzinfo=timezone.utc))
-    assert not nifty_option_slot_due(datetime(2026, 12, 13, 3, 46, tzinfo=timezone.utc))
+def test_nifty_option_schedule_matches_cron_job_org_slots_with_delay_tolerance():
+    # :02/:32 IST are canonical; the first valid session slot is 09:32 IST.
+    assert nifty_option_slot_at(datetime(2026, 12, 14, 4, 2, tzinfo=timezone.utc)) == datetime(2026, 12, 14, 4, 2, tzinfo=timezone.utc)
+    assert nifty_option_slot_at(datetime(2026, 12, 14, 4, 32, tzinfo=timezone.utc)) == datetime(2026, 12, 14, 4, 32, tzinfo=timezone.utc)
+    # A delayed Actions start still maps to the original canonical slot.
+    assert nifty_option_slot_at(datetime(2026, 12, 14, 4, 40, tzinfo=timezone.utc)) == datetime(2026, 12, 14, 4, 32, tzinfo=timezone.utc)
+    assert nifty_option_slot_due(datetime(2026, 12, 14, 10, 2, tzinfo=timezone.utc))  # 15:32 IST
+    assert not nifty_option_slot_due(datetime(2026, 12, 14, 3, 32, tzinfo=timezone.utc))  # 09:02 IST, pre-open
+    assert not nifty_option_slot_due(datetime(2026, 12, 14, 4, 45, tzinfo=timezone.utc))  # 13m late
+    assert not nifty_option_slot_due(datetime(2026, 12, 13, 4, 2, tzinfo=timezone.utc))
+
+
+def test_nifty_duplicate_snapshot_check_uses_canonical_timestamp():
+    class Cursor:
+        def __init__(self): self.sql = None; self.params = None
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def execute(self, sql, params):
+            self.sql, self.params = sql, params
+        def fetchone(self): return (True,)
+    class Conn:
+        def __init__(self): self.cur = Cursor()
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def cursor(self): return self.cur
+    conn = Conn()
+    slot = datetime(2026, 12, 14, 4, 32, tzinfo=timezone.utc)
+    assert nifty_snapshot_exists(
+        "postgresql://u:p@demo.aivencloud.com/defaultdb", slot,
+        connector=lambda *a, **k: conn,
+    )
+    assert "snapshot_ts = %s" in conn.cur.sql
+    assert conn.cur.params == (slot,)
 
 
 def test_nifty_spot_normalizes_completed_utc_rows_and_nullable_volume():
@@ -212,3 +241,12 @@ def test_raw_writers_use_idempotent_conflict_keys_and_nifty_provenance():
     assert "ON CONFLICT (source,symbol,resolution,candle_time)" in spot
     assert 'SOURCE = "yahoo_finance"' in spot
     assert "volume" in spot
+
+
+
+def test_aiven_nifty_workflow_does_not_schedule_conflicting_option_slots():
+    workflow = Path(".github/workflows/aiven-raw-nifty.yml").read_text()
+    assert 'cron: "*/15 4-9 * * 1-5"' in workflow
+    assert "cron: \"46 3 * * 1-5\"" not in workflow
+    assert "cron: \"16,46 4-9 * * 1-5\"" not in workflow
+    assert "workflow_dispatch:" in workflow

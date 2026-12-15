@@ -172,6 +172,7 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
     status_sink = {"http_status": None, "http_statuses": [], "attempts": 0}
     rows = []
     spot = None
+    inserted_rows = 0
     try:
         from curl_cffi import requests as curl_requests
 
@@ -262,6 +263,7 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
                             total_traded_volume=EXCLUDED.total_traded_volume,spot_price=EXCLUDED.spot_price,
                             expiry_ts=EXCLUDED.expiry_ts""", rows,
                         )
+                        inserted_rows = max(cur.rowcount, 0)
                     else:
                         cur.executemany(
                             """INSERT INTO options_oi.nifty_chain_snapshots
@@ -295,14 +297,33 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
                              Jsonb(status_sink["http_statuses"]), len(rows),
                              status_sink["attempts"], spot),
                         )
-            return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot,
-                    "rows_saved": len(rows), "http_status": status_sink["http_status"],
-                    "http_status_history": status_sink["http_statuses"],
-                    "greeks_rows": 0 if raw_only else sum(1 for row in rows if row[14] is not None and row[15] is not None),
-                    "attempt_count": status_sink["attempts"]}
+            result = {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot,
+                      "rows_saved": len(rows), "rows_captured": len(rows),
+                      "rows_inserted": inserted_rows if raw_only else len(rows),
+                      "http_status": status_sink["http_status"],
+                      "http_status_history": status_sink["http_statuses"],
+                      "greeks_rows": 0 if raw_only else sum(1 for row in rows if row[14] is not None and row[15] is not None),
+                      "attempt_count": status_sink["attempts"]}
+            print(
+                "NIFTY_OPTIONS_RESULT "
+                f"success=true snapshot_ts={snapshot_ts.isoformat()} "
+                f"http_status={status_sink['http_status']} "
+                f"http_status_history={status_sink['http_statuses']} "
+                f"captured_rows={len(rows)} inserted_rows={result['rows_inserted']}",
+                flush=True,
+            )
+            return result
         finally:
             session.close()
     except Exception as exc:
+        print(
+            "NIFTY_OPTIONS_RESULT "
+            f"success=false http_status={status_sink['http_status']} "
+            f"http_status_history={status_sink['http_statuses']} "
+            f"captured_rows={len(rows)} inserted_rows={inserted_rows} "
+            f"error={type(exc).__name__}: {exc}",
+            flush=True,
+        )
         if not raw_only:
             _record_telemetry(
                 url, scheduled_at=snapshot_ts, snapshot_ts=None,
