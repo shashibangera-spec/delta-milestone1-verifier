@@ -139,20 +139,24 @@ class NiftyFuturesTests(unittest.TestCase):
 
     def _run_collect(self, *, futures_error=None, fail_futures_db=False):
         connection = FakeConnection(fail_futures_db)
-        session = FakeSession([Response(200, {})])
+        responses = [Response(200, {})]  # NSE homepage warm-up
+        if futures_error == "429":
+            responses.append(Response(429, {"message": "rate limited"}))
+        elif futures_error == "403":
+            responses.extend([Response(403, {"message": "forbidden"}),
+                              Response(403, {"message": "forbidden"})])
+        else:
+            responses.append(Response(200, {"data": [
+                future("31-Dec-2026", 100, 5, 26000)
+            ]}))
+        session = FakeSession(responses)
         requests_module = types.SimpleNamespace(
             Session=MagicMock(return_value=session)
         )
         curl_module = types.ModuleType("curl_cffi")
         curl_module.requests = requests_module
 
-        futures = (
-            collector.NSEHTTPError(429, "https://www.nseindia.com/futures")
-            if futures_error == "429" else
-            collector.NSEHTTPError(403, "https://www.nseindia.com/futures")
-            if futures_error == "403" else
-            (collector.parse_expiry("31-Dec-2026"), 26000.0, 100.0, 5.0, 100.0, 5.0)
-        )
+        connect_mock = MagicMock(return_value=connection)
         with patch.dict(sys.modules, {"curl_cffi": curl_module}), \
              patch.object(collector, "_within_market_hours", return_value=True), \
              patch.object(collector, "_expiry_dates", return_value=["31-Dec-2026", "07-Jan-2027"]), \
@@ -168,17 +172,16 @@ class NiftyFuturesTests(unittest.TestCase):
                                "synthetic_gamma": None, "discount_factor": 1.0,
                                "time_to_expiry_years": 0.1, "greeks_method": "test"}
                               for row in rows]), \
-             patch.object(collector, "fetch_futures", side_effect=futures if futures_error else None,
-                          return_value=None if futures_error else futures), \
-             patch.object(collector.psycopg, "connect", return_value=connection), \
+             patch.object(collector.sleep_time, "sleep"), \
+             patch.object(collector.psycopg, "connect", connect_mock), \
              patch.object(collector, "_record_telemetry") as telemetry, \
              patch.dict(os.environ, {"NIFTY_OPTIONS_DATABASE_URL": AIVEN_URL,
                                      "DATABASE_URL": "postgresql://neon.invalid/neondb"}):
             result = collector.collect(snapshot_at=SNAPSHOT)
-        return result, connection, telemetry
+        return result, connection, telemetry, connect_mock
 
     def test_normal_collection_uses_identical_snapshot_timestamp(self):
-        result, connection, _ = self._run_collect()
+        result, connection, _, connect_mock = self._run_collect()
         self.assertEqual(result["snapshot_ts"], SNAPSHOT.isoformat())
         chain_call = next(c for c in connection.cursor_obj.calls if c[0] == "executemany")
         self.assertEqual(chain_call[2][0][0], SNAPSHOT)
@@ -186,18 +189,19 @@ class NiftyFuturesTests(unittest.TestCase):
                             if c[0] == "execute" and "INSERT INTO options_oi.nifty_futures_snapshots" in c[1])
         self.assertEqual(futures_call[2][0], SNAPSHOT)
         self.assertTrue(connection.committed)
+        self.assertEqual(connect_mock.call_args.args[0], AIVEN_URL)
 
     def test_http_429_and_403_are_nonfatal_to_options_collection(self):
         for status in ("429", "403"):
             with self.subTest(status=status):
-                result, connection, telemetry = self._run_collect(futures_error=status)
+                result, connection, telemetry, _ = self._run_collect(futures_error=status)
                 self.assertEqual(result["snapshot_ts"], SNAPSHOT.isoformat())
                 self.assertIsNone(result["futures_snapshot"])
                 self.assertTrue(connection.committed)
                 telemetry.assert_not_called()
 
     def test_futures_db_failure_does_not_rollback_chain_or_fail_collect(self):
-        result, connection, _ = self._run_collect(fail_futures_db=True)
+        result, connection, _, _ = self._run_collect(fail_futures_db=True)
         self.assertEqual(result["snapshot_ts"], SNAPSHOT.isoformat())
         self.assertIsNone(result["futures_snapshot"])
         sql = [call[1] for call in connection.cursor_obj.calls if call[0] == "execute"]
@@ -207,7 +211,7 @@ class NiftyFuturesTests(unittest.TestCase):
         self.assertTrue(any(call[0] == "executemany" for call in connection.cursor_obj.calls))
 
     def test_destination_uses_aiven_secret_and_never_generic_neon_url(self):
-        result, _, _ = self._run_collect()
+        result, _, _, _ = self._run_collect()
         self.assertEqual(result["snapshot_ts"], SNAPSHOT.isoformat())
         # The collector's only implicit destination is NIFTY_OPTIONS_DATABASE_URL.
         self.assertNotIn("DATABASE_URL or", collector.collect.__code__.co_consts)
