@@ -77,6 +77,12 @@ class FakeCursor:
         self.rowcount = 2
         self.fail_futures = fail_futures
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
     def executemany(self, sql, rows):
         self.calls.append(("executemany", sql, list(rows)))
 
@@ -162,8 +168,8 @@ class NiftyFuturesTests(unittest.TestCase):
                                "synthetic_gamma": None, "discount_factor": 1.0,
                                "time_to_expiry_years": 0.1, "greeks_method": "test"}
                               for row in rows]), \
-             patch.object(collector, "fetch_futures",
-                          side_effect=RuntimeError("simulated NSE block") if futures_error else futures), \
+             patch.object(collector, "fetch_futures", side_effect=futures if futures_error else None,
+                          return_value=None if futures_error else futures), \
              patch.object(collector.psycopg, "connect", return_value=connection), \
              patch.object(collector, "_record_telemetry") as telemetry, \
              patch.dict(os.environ, {"NIFTY_OPTIONS_DATABASE_URL": AIVEN_URL,
