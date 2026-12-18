@@ -127,6 +127,61 @@ def fetch_chain(session, expiry, status_sink=None):
     raise RuntimeError("Both NSE option-chain endpoints failed (two total attempts): " + " | ".join(str(x) for x in errors))
 
 
+def fetch_futures(session, local, status_sink=None):
+    """Fetch NIFTY index-futures contracts from NSE's current derivatives quote API.
+
+    Returns one aggregate snapshot: nearest active expiry plus OI totals across
+    all active FUTIDX contracts. OI values are in contracts, as reported by NSE.
+    """
+    url = (BASE + "/api/NextApi/apiClient/GetQuoteApi"
+           "?functionName=getSymbolDerivativesData&symbol=NIFTY")
+    payload = _request_json(session, url, status_sink=status_sink)
+    data = payload.get("data") or []
+    if not isinstance(data, list):
+        raise RuntimeError("NSE derivatives response missing data list")
+
+    contracts = []
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        instrument = str(item.get("instrumentType") or "").upper()
+        option_type = str(item.get("optionType") or "").upper()
+        if instrument != "FUTIDX" or option_type not in ("XX", ""):
+            continue
+        expiry_value = item.get("expiryDate")
+        if not expiry_value:
+            continue
+        expiry = parse_expiry(expiry_value)
+        if expiry < local.date() or (local.time().replace(tzinfo=None) >= time(15, 30) and expiry <= local.date()):
+            continue
+        metadata = item.get("metadata") or {}
+        trade_info = ((item.get("marketDeptOrderBook") or {}).get("tradeInfo") or {})
+        price = item.get("lastPrice", metadata.get("lastPrice"))
+        oi = item.get("openInterest", trade_info.get("openInterest"))
+        oi_change = item.get(
+            "changeinOpenInterest",
+            item.get("changeInOpenInterest", trade_info.get("changeinOpenInterest")),
+        )
+        if price is None or oi is None or oi_change is None:
+            raise RuntimeError(f"Incomplete NSE NIFTY futures fields for expiry {expiry}")
+        contracts.append({
+            "expiry": expiry,
+            "price": float(price),
+            "oi": float(oi),
+            "oi_change": float(oi_change),
+        })
+
+    if not contracts:
+        raise RuntimeError("NSE returned no active NIFTY FUTIDX contracts")
+    contracts.sort(key=lambda row: row["expiry"])
+    near = contracts[0]
+    return (
+        near["expiry"], near["price"], near["oi"], near["oi_change"],
+        sum(row["oi"] for row in contracts),
+        sum(row["oi_change"] for row in contracts),
+    )
+
+
 def _expiry_dates(session, status_sink=None):
     payload = _request_json(
         session, BASE + "/api/option-chain-contract-info",
@@ -247,6 +302,7 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
                             row["synthetic_delta"], row["synthetic_gamma"], row["discount_factor"],
                             row["time_to_expiry_years"], row["greeks_method"],
                         ))
+            futures_snapshot = fetch_futures(session, local, status_sink)
             if not rows:
                 raise RuntimeError("No CE/PE contracts returned in ATM ±10 window")
             with psycopg.connect(url, sslmode="require", connect_timeout=20) as conn:
@@ -283,6 +339,18 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
                             discount_factor=EXCLUDED.discount_factor,time_to_expiry_years=EXCLUDED.time_to_expiry_years,
                             greeks_method=EXCLUDED.greeks_method""", rows,
                         )
+                    cur.execute(
+                        """INSERT INTO options_oi.nifty_futures_snapshots
+                           (snapshot_ts, near_expiry, near_price, near_oi, near_oi_chg,
+                            total_fut_oi, total_fut_oi_chg)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s)
+                           ON CONFLICT (snapshot_ts) DO UPDATE SET
+                           near_expiry=EXCLUDED.near_expiry, near_price=EXCLUDED.near_price,
+                           near_oi=EXCLUDED.near_oi, near_oi_chg=EXCLUDED.near_oi_chg,
+                           total_fut_oi=EXCLUDED.total_fut_oi,
+                           total_fut_oi_chg=EXCLUDED.total_fut_oi_chg""",
+                        (snapshot_ts, *futures_snapshot),
+                    )
                     if not raw_only:
                         cur.execute(
                             "DELETE FROM options_oi.nifty_chain_snapshots WHERE expiry_ts < %s - INTERVAL '24 hours'",
@@ -298,6 +366,14 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
                              status_sink["attempts"], spot),
                         )
             result = {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot,
+                      "futures_snapshot": {
+                          "near_expiry": futures_snapshot[0].isoformat(),
+                          "near_price": futures_snapshot[1],
+                          "near_oi": futures_snapshot[2],
+                          "near_oi_chg": futures_snapshot[3],
+                          "total_fut_oi": futures_snapshot[4],
+                          "total_fut_oi_chg": futures_snapshot[5],
+                      },
                       "rows_saved": len(rows), "rows_captured": len(rows),
                       "rows_inserted": inserted_rows if raw_only else len(rows),
                       "http_status": status_sink["http_status"],
