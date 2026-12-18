@@ -136,7 +136,7 @@ def fetch_futures(session, local, status_sink=None):
     url = (BASE + "/api/NextApi/apiClient/GetQuoteApi"
            "?functionName=getSymbolDerivativesData&symbol=NIFTY")
     payload = _request_json(session, url, status_sink=status_sink)
-    data = payload.get("data") or []
+    data = payload.get("data")
     if not isinstance(data, list):
         raise RuntimeError("NSE derivatives response missing data list")
 
@@ -145,8 +145,7 @@ def fetch_futures(session, local, status_sink=None):
         if not isinstance(item, dict):
             continue
         instrument = str(item.get("instrumentType") or "").upper()
-        option_type = str(item.get("optionType") or "").upper()
-        if instrument != "FUTIDX" or option_type not in ("XX", ""):
+        if instrument != "FUTIDX":
             continue
         expiry_value = item.get("expiryDate")
         if not expiry_value:
@@ -212,9 +211,13 @@ def _record_telemetry(database_url, *, scheduled_at, http_status, http_status_hi
 
 
 def collect(database_url=None, snapshot_at=None, raw_only=False):
-    url = database_url if database_url is not None else (None if raw_only else (os.environ.get("NIFTY_OPTIONS_DATABASE_URL") or os.environ.get("DATABASE_URL")))
+    url = database_url if database_url is not None else (None if raw_only else os.environ.get("NIFTY_OPTIONS_DATABASE_URL"))
     if not url:
-        raise RuntimeError("Explicit database_url is required" if raw_only else "NIFTY_OPTIONS_DATABASE_URL or DATABASE_URL is required")
+        raise RuntimeError("Explicit database_url is required" if raw_only else "NIFTY_OPTIONS_DATABASE_URL is required; generic DATABASE_URL is intentionally ignored")
+    from urllib.parse import urlparse
+    db_host = (urlparse(url).hostname or "").lower()
+    if not db_host.endswith(".aivencloud.com"):
+        raise RuntimeError("NIFTY collector database destination must be an Aiven *.aivencloud.com endpoint")
     now = datetime.now(timezone.utc)
     local = now.astimezone(IST)
     snapshot_ts = snapshot_at or now
@@ -302,7 +305,15 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
                             row["synthetic_delta"], row["synthetic_gamma"], row["discount_factor"],
                             row["time_to_expiry_years"], row["greeks_method"],
                         ))
-            futures_snapshot = fetch_futures(session, local, status_sink)
+            futures_snapshot = None
+            futures_error = None
+            try:
+                futures_snapshot = fetch_futures(session, local, status_sink)
+            except Exception as exc:
+                # Futures is an optional enrichment: NSE blocks/rate limits must
+                # not prevent the primary options-chain snapshot from succeeding.
+                futures_error = f"{type(exc).__name__}: {exc}"
+                print(f"NIFTY_FUTURES_COLLECTION_SKIPPED: {futures_error}", flush=True)
             if not rows:
                 raise RuntimeError("No CE/PE contracts returned in ATM ±10 window")
             with psycopg.connect(url, sslmode="require", connect_timeout=20) as conn:
@@ -339,18 +350,29 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
                             discount_factor=EXCLUDED.discount_factor,time_to_expiry_years=EXCLUDED.time_to_expiry_years,
                             greeks_method=EXCLUDED.greeks_method""", rows,
                         )
-                    cur.execute(
-                        """INSERT INTO options_oi.nifty_futures_snapshots
-                           (snapshot_ts, near_expiry, near_price, near_oi, near_oi_chg,
-                            total_fut_oi, total_fut_oi_chg)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s)
-                           ON CONFLICT (snapshot_ts) DO UPDATE SET
-                           near_expiry=EXCLUDED.near_expiry, near_price=EXCLUDED.near_price,
-                           near_oi=EXCLUDED.near_oi, near_oi_chg=EXCLUDED.near_oi_chg,
-                           total_fut_oi=EXCLUDED.total_fut_oi,
-                           total_fut_oi_chg=EXCLUDED.total_fut_oi_chg""",
-                        (snapshot_ts, *futures_snapshot),
-                    )
+                    futures_write_error = None
+                    if futures_snapshot is not None:
+                        cur.execute("SAVEPOINT futures_snapshot_write")
+                        try:
+                        cur.execute(
+                            """INSERT INTO options_oi.nifty_futures_snapshots
+                               (snapshot_ts, near_expiry, near_price, near_oi, near_oi_chg,
+                                total_fut_oi, total_fut_oi_chg)
+                               VALUES (%s,%s,%s,%s,%s,%s,%s)
+                               ON CONFLICT (snapshot_ts) DO UPDATE SET
+                               near_expiry=EXCLUDED.near_expiry, near_price=EXCLUDED.near_price,
+                               near_oi=EXCLUDED.near_oi, near_oi_chg=EXCLUDED.near_oi_chg,
+                               total_fut_oi=EXCLUDED.total_fut_oi,
+                               total_fut_oi_chg=EXCLUDED.total_fut_oi_chg""",
+                            (snapshot_ts, *futures_snapshot),
+                        )
+    
+                            cur.execute("RELEASE SAVEPOINT futures_snapshot_write")
+                        except Exception as exc:
+                            cur.execute("ROLLBACK TO SAVEPOINT futures_snapshot_write")
+                            cur.execute("RELEASE SAVEPOINT futures_snapshot_write")
+                            futures_write_error = f"{type(exc).__name__}: {exc}"
+                            print(f"NIFTY_FUTURES_DB_WRITE_SKIPPED: {futures_write_error}", flush=True)
                     if not raw_only:
                         cur.execute(
                             "DELETE FROM options_oi.nifty_chain_snapshots WHERE expiry_ts < %s - INTERVAL '24 hours'",
@@ -366,14 +388,15 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
                              status_sink["attempts"], spot),
                         )
             result = {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot,
-                      "futures_snapshot": {
+                      "futures_snapshot": ({
                           "near_expiry": futures_snapshot[0].isoformat(),
                           "near_price": futures_snapshot[1],
                           "near_oi": futures_snapshot[2],
                           "near_oi_chg": futures_snapshot[3],
                           "total_fut_oi": futures_snapshot[4],
                           "total_fut_oi_chg": futures_snapshot[5],
-                      },
+                      } if futures_snapshot is not None and not futures_write_error else None),
+                      "futures_error": futures_error or futures_write_error,
                       "rows_saved": len(rows), "rows_captured": len(rows),
                       "rows_inserted": inserted_rows if raw_only else len(rows),
                       "http_status": status_sink["http_status"],
