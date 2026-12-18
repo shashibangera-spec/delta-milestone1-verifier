@@ -354,19 +354,18 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
                     if futures_snapshot is not None:
                         cur.execute("SAVEPOINT futures_snapshot_write")
                         try:
-                        cur.execute(
-                            """INSERT INTO options_oi.nifty_futures_snapshots
-                               (snapshot_ts, near_expiry, near_price, near_oi, near_oi_chg,
-                                total_fut_oi, total_fut_oi_chg)
-                               VALUES (%s,%s,%s,%s,%s,%s,%s)
-                               ON CONFLICT (snapshot_ts) DO UPDATE SET
-                               near_expiry=EXCLUDED.near_expiry, near_price=EXCLUDED.near_price,
-                               near_oi=EXCLUDED.near_oi, near_oi_chg=EXCLUDED.near_oi_chg,
-                               total_fut_oi=EXCLUDED.total_fut_oi,
-                               total_fut_oi_chg=EXCLUDED.total_fut_oi_chg""",
-                            (snapshot_ts, *futures_snapshot),
-                        )
-    
+                            cur.execute(
+                                """INSERT INTO options_oi.nifty_futures_snapshots
+                                   (snapshot_ts, near_expiry, near_price, near_oi, near_oi_chg,
+                                    total_fut_oi, total_fut_oi_chg)
+                                   VALUES (%s,%s,%s,%s,%s,%s,%s)
+                                   ON CONFLICT (snapshot_ts) DO UPDATE SET
+                                   near_expiry=EXCLUDED.near_expiry, near_price=EXCLUDED.near_price,
+                                   near_oi=EXCLUDED.near_oi, near_oi_chg=EXCLUDED.near_oi_chg,
+                                   total_fut_oi=EXCLUDED.total_fut_oi,
+                                   total_fut_oi_chg=EXCLUDED.total_fut_oi_chg""",
+                                (snapshot_ts, *futures_snapshot),
+                            )
                             cur.execute("RELEASE SAVEPOINT futures_snapshot_write")
                         except Exception as exc:
                             cur.execute("ROLLBACK TO SAVEPOINT futures_snapshot_write")
