@@ -30,9 +30,9 @@ def validate_aiven_url(database_url):
 def verify_database_identity(database_url, connector=None):
     validate_aiven_url(database_url)
     if connector is None:
-        import psycopg
-        connector = psycopg.connect
-    with connector(database_url, sslmode="require", connect_timeout=15) as conn:
+        from options_oi_tracker import connect_with_retry
+        connector = connect_with_retry
+    with connector(database_url) as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT current_database()")
             row = cur.fetchone()
@@ -88,9 +88,9 @@ def nifty_option_slot_due(now):
 def nifty_snapshot_exists(database_url, snapshot_ts, connector=None):
     """Prevent a second NSE request for a canonical slot already in Aiven."""
     if connector is None:
-        import psycopg
-        connector = psycopg.connect
-    with connector(database_url, sslmode="require", connect_timeout=15) as conn:
+        from options_oi_tracker import connect_with_retry
+        connector = connect_with_retry
+    with connector(database_url) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT EXISTS (SELECT 1 FROM options_oi.nifty_chain_snapshots WHERE snapshot_ts = %s)",
@@ -185,10 +185,12 @@ def run(feed, database_url=None, now=None, connector=None):
     if feed == "delta":
         from scripts.collect_btc_candles_raw import collect as collect_btc_candles
         from scripts.collect_xaut_candles import collect as collect_xaut_candles
-        from options_oi_tracker import collect_options_snapshot
+        from options_oi_tracker import collect_options_snapshot, connect_with_retry
         from scripts.collect_xaut_options import collect as collect_xaut_options
         results["btc_candles"] = collect_btc_candles(database_url)
-        results["btc_options"] = collect_options_snapshot(database_url, raw_only=True)
+        results["btc_options"] = collect_options_snapshot(
+            database_url, raw_only=True, connector=connector or connect_with_retry
+        )
         results["xaut_candles"] = collect_xaut_candles(database_url=database_url)
         results["xaut_options"] = collect_xaut_options(database_url=database_url, raw_only=True)
     elif feed == "nifty":
