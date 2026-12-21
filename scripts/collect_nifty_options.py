@@ -22,13 +22,21 @@ from options_oi.nifty_context import enrich_nifty_chain_with_greeks
 BASE = "https://www.nseindia.com"
 IST = ZoneInfo("Asia/Kolkata")
 HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9",
     "Referer": BASE + "/option-chain",
     "Origin": BASE,
+    "Sec-Fetch-Dest": "empty",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Site": "same-origin",
 }
-MAX_HTTP_ATTEMPTS = 2
-RETRY_JITTER_SECONDS = (1.0, 3.0)
+MAX_HTTP_ATTEMPTS = 4  # initial request plus three fresh-session retries
+RETRY_BACKOFF_SECONDS = (4.0, 8.0, 15.0)
 MAX_MARKET_GRACE_MINUTE = 50
 
 
@@ -66,37 +74,107 @@ def active_expiry_dates(values, local):
     return expiries
 
 
-def _request_json(session, url, params=None, *, status_sink=None, max_attempts=MAX_HTTP_ATTEMPTS):
-    """At most two attempts; 401/403 gets one short jittered backoff, never a loop."""
+def _new_nse_session():
+    from curl_cffi import requests as curl_requests
+    session = curl_requests.Session(impersonate="chrome")
+    session.headers.update(HEADERS)
+    return session
+
+
+def _reset_nse_session(session_state):
+    old_session = session_state.get("session")
+    if old_session is not None:
+        try:
+            old_session.close()
+        except Exception:
+            pass
+    session_state["session"] = _new_nse_session()
+
+
+def _warmup_nse_session(session_state, status_sink):
+    """Warm Akamai cookies; tolerate a blocked homepage and try NSE page routes."""
+    warmup_urls = (
+        BASE + "/option-chain",
+        BASE + "/market-data/live-equity-market",
+    )
+    for attempt in range(MAX_HTTP_ATTEMPTS):
+        session = session_state["session"]
+        try:
+            response = session.get(BASE + "/", timeout=20)
+            status = int(response.status_code)
+            status_sink["http_status"] = status
+            status_sink["http_statuses"].append(status)
+            status_sink["attempts"] += 1
+            if 200 <= status < 300:
+                return
+            if status == 403:
+                print(
+                    "[nse-warmup] BASE / returned 403; trying /option-chain fallback...",
+                    flush=True,
+                )
+                for warmup_url in warmup_urls:
+                    fallback = session.get(warmup_url, timeout=20)
+                    fallback_status = int(fallback.status_code)
+                    status_sink["http_status"] = fallback_status
+                    status_sink["http_statuses"].append(fallback_status)
+                    status_sink["attempts"] += 1
+                    if 200 <= fallback_status < 300:
+                        return
+                    if fallback_status == 429:
+                        break
+            elif status != 429:
+                raise NSEHTTPError(status, BASE + "/")
+        except NSEHTTPError:
+            raise
+        except Exception:
+            if attempt >= MAX_HTTP_ATTEMPTS - 1:
+                raise
+        if attempt < MAX_HTTP_ATTEMPTS - 1:
+            sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+            _reset_nse_session(session_state)
+    raise NSEHTTPError(status_sink["http_status"] or 403, BASE + "/")
+
+
+def _request_json(session_state, url, params=None, *, status_sink=None, max_attempts=MAX_HTTP_ATTEMPTS):
+    """Retry NSE 403/429 responses using a fresh, rewarmed session each time."""
     if status_sink is not None:
         status_sink["http_status"] = None
     last_error = None
-    for attempt in range(1, max_attempts + 1):
+    for attempt in range(max_attempts):
         try:
-            response = session.get(url, params=params, timeout=20)
+            response = session_state["session"].get(url, params=params, timeout=20)
             status = int(response.status_code)
             if status_sink is not None:
                 status_sink["http_status"] = status
                 status_sink.setdefault("http_statuses", []).append(status)
                 status_sink["attempts"] = status_sink.get("attempts", 0) + 1
-            if status in (401, 403) and attempt < max_attempts:
-                sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
-                continue
+            if status in (403, 429):
+                last_error = NSEHTTPError(status, url)
+                if attempt < max_attempts - 1:
+                    sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+                    _reset_nse_session(session_state)
+                    _warmup_nse_session(session_state, status_sink)
+                    continue
+                raise last_error
             if status < 200 or status >= 300:
                 raise NSEHTTPError(status, url)
             return response.json()
         except NSEHTTPError as exc:
             last_error = exc
-            if exc.status_code in (401, 403) and attempt < max_attempts:
+            if exc.status_code in (403, 429) and attempt < max_attempts - 1:
+                sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+                _reset_nse_session(session_state)
+                _warmup_nse_session(session_state, status_sink)
                 continue
             raise
         except Exception as exc:
             last_error = exc
-            if attempt >= max_attempts:
+            if attempt >= max_attempts - 1:
                 raise
-            sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
+            sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+            _reset_nse_session(session_state)
+            _warmup_nse_session(session_state, status_sink)
     raise last_error or RuntimeError("NSE request failed")
-
 
 def _chain_rows(payload):
     records = payload.get("records") or {}
@@ -118,13 +196,13 @@ def fetch_chain(session, expiry, status_sink=None):
         (BASE + "/api/option-chain-indices", {"symbol": "NIFTY", "expiry": expiry}),
     ):
         try:
-            payload = _request_json(session, url, query, status_sink=status_sink, max_attempts=1)
+            payload = _request_json(session, url, query, status_sink=status_sink)
             return _chain_rows(payload)
         except Exception as exc:
             errors.append(exc)
             if url == BASE + "/api/option-chain-v3":
                 sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
-    raise RuntimeError("Both NSE option-chain endpoints failed (two total attempts): " + " | ".join(str(x) for x in errors))
+    for error in errors:\n        if isinstance(error, NSEHTTPError) and error.status_code == 403:\n            raise error\n    raise RuntimeError("Both NSE option-chain endpoints failed (two total attempts): " + " | ".join(str(x) for x in errors))
 
 
 def fetch_futures(session, local, status_sink=None):
@@ -232,32 +310,17 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
     spot = None
     inserted_rows = 0
     try:
-        from curl_cffi import requests as curl_requests
-
-        session = curl_requests.Session(impersonate="chrome")
-        session.headers.update(HEADERS)
+        session_state = {"session": _new_nse_session()}
         try:
-            # NSE homepage warm-up establishes the Akamai cookies before JSON APIs.
-            _request_json_warmup = session.get(BASE + "/", timeout=20)
-            status_sink["http_status"] = int(_request_json_warmup.status_code)
-            status_sink["http_statuses"].append(int(_request_json_warmup.status_code))
-            status_sink["attempts"] += 1
-            if _request_json_warmup.status_code in (401, 403):
-                sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
-                _request_json_warmup = session.get(BASE + "/", timeout=20)
-                status_sink["http_status"] = int(_request_json_warmup.status_code)
-                status_sink["http_statuses"].append(int(_request_json_warmup.status_code))
-                status_sink["attempts"] += 1
-            if _request_json_warmup.status_code < 200 or _request_json_warmup.status_code >= 300:
-                raise NSEHTTPError(int(_request_json_warmup.status_code), BASE + "/")
+            _warmup_nse_session(session_state, status_sink)
 
-            values = _expiry_dates(session, status_sink)
+            values = _expiry_dates(session_state, status_sink)
             expiries = active_expiry_dates(values, local)
             if len(expiries) < 2:
                 raise RuntimeError("Fewer than two active expiries returned")
             for expiry in expiries[:2]:
                 expiry_text = expiry.strftime("%d-%b-%Y")
-                expiry_spot, data = fetch_chain(session, expiry_text, status_sink)
+                expiry_spot, data = fetch_chain(session_state, expiry_text, status_sink)
                 spot = expiry_spot if spot is None else spot
                 indexed = {
                     int(item["strikePrice"]): item for item in data
@@ -308,7 +371,7 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
             futures_snapshot = None
             futures_error = None
             try:
-                futures_snapshot = fetch_futures(session, local, status_sink)
+                futures_snapshot = fetch_futures(session_state, local, status_sink)
             except Exception as exc:
                 # Futures is an optional enrichment: NSE blocks/rate limits must
                 # not prevent the primary options-chain snapshot from succeeding.
@@ -412,8 +475,33 @@ def collect(database_url=None, snapshot_at=None, raw_only=False):
             )
             return result
         finally:
-            session.close()
+            session_state["session"].close()
     except Exception as exc:
+        if isinstance(exc, NSEHTTPError) and exc.status_code == 403:
+            failure = {
+                "success": False,
+                "http_status": 403,
+                "error": "NSE WAF 403 on cloud runner IP",
+                "http_status_history": status_sink["http_statuses"],
+                "attempt_count": status_sink["attempts"],
+                "rows_captured": len(rows),
+                "rows_inserted": inserted_rows,
+            }
+            print(
+                "NIFTY_OPTIONS_RESULT success=false http_status=403 "
+                "error=NSE_WAF_403_on_cloud_runner_IP",
+                flush=True,
+            )
+            if not raw_only:
+                _record_telemetry(
+                    url, scheduled_at=snapshot_ts, snapshot_ts=None,
+                    http_status=403,
+                    http_status_history=status_sink["http_statuses"],
+                    rows_captured=len(rows), attempt_count=status_sink["attempts"],
+                    success=False, spot_price=spot,
+                    error_message=failure["error"],
+                )
+            return failure
         print(
             "NIFTY_OPTIONS_RESULT "
             f"success=false http_status={status_sink['http_status']} "
