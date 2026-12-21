@@ -192,18 +192,45 @@ def save_snapshot(conn, snapshot_ts: datetime, spot_price: float,
         raise
 
 
+
+def connect_with_retry(database_url: str, **connect_args):
+    """Open an Aiven PostgreSQL connection with bounded transient-error retries."""
+    import time
+    import psycopg
+
+    required_args = {
+        "connect_timeout": 30,
+        "sslmode": "require",
+        "keepalives": 1,
+        "keepalives_idle": 30,
+        "keepalives_interval": 10,
+        "keepalives_count": 3,
+    }
+    connect_args.update(required_args)
+    retry_delays = (3, 6, 12)
+    for attempt in range(len(retry_delays) + 1):
+        try:
+            return psycopg.connect(database_url, **connect_args)
+        except (psycopg.OperationalError, TimeoutError) as exc:
+            if attempt == len(retry_delays):
+                raise
+            delay = retry_delays[attempt]
+            print(
+                f"[db-retry] attempt {attempt + 1}/3 after "
+                f"{type(exc).__name__}: {exc}; retrying in {delay}s",
+                flush=True,
+            )
+            time.sleep(delay)
+
 def collect_options_snapshot(database_url: str, *, fetcher=fetch_options_payload,
                              connector=None, raw_only: bool = False) -> dict[str, Any]:
     """Fetch/filter/persist using a dedicated database connection."""
-    import psycopg
     from psycopg.rows import dict_row
     payload = fetcher()
     snapshot_ts, spot, raw_rows = parse_api_payload(payload)
     selected = select_chain_rows(raw_rows, spot, snapshot_ts)
-    connect = connector or psycopg.connect
-    connect_args = {"connect_timeout": 20, "row_factory": dict_row}
-    if raw_only:
-        connect_args["sslmode"] = "require"
+    connect = connector or connect_with_retry
+    connect_args = {"row_factory": dict_row}
     with connect(database_url, **connect_args) as conn:
         count = save_snapshot(conn, snapshot_ts, spot, selected, raw_only=raw_only)
     return {"snapshot_ts": snapshot_ts.isoformat(), "spot_price": spot, "rows_saved": count}
