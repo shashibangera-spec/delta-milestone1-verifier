@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import json
 import urllib.parse
+import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -25,8 +27,20 @@ def fetch_candles(symbol, start_ts, end_ts, fetcher=None):
             REST_URL + "?" + query,
             headers={"Accept": "application/json", "User-Agent": "delta-aiven-raw/1.0"},
         )
-        with urllib.request.urlopen(request, timeout=25) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        retry_delays = (2, 5, 10)
+        for attempt in range(len(retry_delays) + 1):
+            try:
+                with urllib.request.urlopen(request, timeout=25) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as exc:
+                if (exc.code < 500 and exc.code != 429) or attempt == len(retry_delays):
+                    raise
+                time.sleep(retry_delays[attempt])
+            except (urllib.error.URLError, TimeoutError):
+                if attempt == len(retry_delays):
+                    raise
+                time.sleep(retry_delays[attempt])
     else:
         payload = fetcher(symbol, start_ts, end_ts)
     if not payload.get("success") or not isinstance(payload.get("result"), list):
