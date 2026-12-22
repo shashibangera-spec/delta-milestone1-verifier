@@ -1,6 +1,6 @@
 """Isolated XAUTUSD 30m PRICE/OI collector; no BTC integrity or signal coupling."""
 from __future__ import annotations
-import json, os, urllib.parse, urllib.request
+import json, os, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone
 
 REST_URL="https://api.india.delta.exchange/v2/history/candles"
@@ -12,7 +12,19 @@ def fetch_candles(symbol,start_ts,end_ts,fetcher=None):
     if fetcher is None:
         query=urllib.parse.urlencode({"resolution":RESOLUTION,"symbol":symbol,"start":int(start_ts),"end":int(end_ts)})
         request=urllib.request.Request(REST_URL+"?"+query,headers={"Accept":"application/json","User-Agent":"delta-xaut-observer/1.0"})
-        with urllib.request.urlopen(request,timeout=25) as response: payload=json.loads(response.read().decode())
+        retry_delays = (2, 5, 10)
+        for attempt in range(len(retry_delays) + 1):
+            try:
+                with urllib.request.urlopen(request,timeout=25) as response: payload=json.loads(response.read().decode())
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code < 500 and exc.code != 429 or attempt == len(retry_delays):
+                    raise
+                time.sleep(retry_delays[attempt])
+            except (urllib.error.URLError, TimeoutError):
+                if attempt == len(retry_delays):
+                    raise
+                time.sleep(retry_delays[attempt])
     else: payload=fetcher(symbol,start_ts,end_ts)
     if not payload.get("success") or not isinstance(payload.get("result"),list):
         raise RuntimeError(f"Delta XAUT candle response invalid for {symbol}")
