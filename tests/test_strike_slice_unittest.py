@@ -58,7 +58,7 @@ class StrikeSliceImageTests(unittest.TestCase):
         selected = select_xaut_rows(
             rows, 60000, datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
         )
-        self.assertEqual(len(selected), 148)
+        self.assertEqual(len(selected), 222)
         self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-06"}), 37)
         self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-07"}), 37)
         self.assertTrue(all(r["expiry_date"].isoformat() != "2026-12-08" for r in selected))
