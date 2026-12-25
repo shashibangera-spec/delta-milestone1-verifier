@@ -196,7 +196,7 @@ def test_xaut_chain_keeps_live_same_day_expiry_and_selects_next_expiry():
             for side in ("C","P"):
                 rows.append(option(f"{side}-XAUT-{strike}-{expiry}",pid,side,expiry,strike));pid+=1
     selected=select_rows(rows,3630,datetime(2026,11,30,13,0,tzinfo=timezone.utc))
-    assert {r["expiry_date"].isoformat() for r in selected}=={"2026-11-30","2026-12-01"}
+    assert {r["expiry_date"].isoformat() for r in selected}=={"2026-11-30","2026-12-01","2026-12-04"}
 
 
 def test_xaut_chain_rolls_same_day_expiry_at_exact_1600_utc():
