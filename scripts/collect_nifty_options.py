@@ -146,6 +146,9 @@ def _request_json(session_state, url, params=None, *, status_sink=None, max_atte
     """Retry NSE 403/429 responses; preserve compatibility with direct sessions."""
     managed_state = isinstance(session_state, dict)
     session = session_state["session"] if managed_state else session_state
+    if not managed_state:
+        # Legacy direct-session callers retain their historical two-attempt cap.
+        max_attempts = min(max_attempts, 2)
     if status_sink is not None:
         status_sink["http_status"] = None
     last_error = None
@@ -188,9 +191,12 @@ def _request_json(session_state, url, params=None, *, status_sink=None, max_atte
             last_error = exc
             if attempt >= max_attempts - 1:
                 raise
-            sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
-            _reset_nse_session(session_state)
-            _warmup_nse_session(session_state, status_sink)
+            if managed_state:
+                sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+                _reset_nse_session(session_state)
+                _warmup_nse_session(session_state, status_sink)
+            else:
+                sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
     raise last_error or RuntimeError("NSE request failed")
 
 def _chain_rows(payload):
@@ -213,7 +219,10 @@ def fetch_chain(session, expiry, status_sink=None):
         (BASE + "/api/option-chain-indices", {"symbol": "NIFTY", "expiry": expiry}),
     ):
         try:
-            payload = _request_json(session, url, query, status_sink=status_sink)
+            payload = _request_json(
+                session, url, query, status_sink=status_sink,
+                max_attempts=MAX_HTTP_ATTEMPTS if isinstance(session, dict) else 1,
+            )
             return _chain_rows(payload)
         except Exception as exc:
             errors.append(exc)
@@ -234,7 +243,6 @@ def fetch_futures(session, local, status_sink=None):
     Returns one aggregate snapshot: nearest active expiry plus OI totals across
     all active FUTIDX contracts. OI values are in contracts, as reported by NSE.
     """
-    session_state = session_state["session"] if isinstance(session_state, dict) else session_state
     url = (BASE + "/api/NextApi/apiClient/GetQuoteApi"
            "?functionName=getSymbolDerivativesData&symbol=NIFTY")
     payload = _request_json(session, url, status_sink=status_sink)
