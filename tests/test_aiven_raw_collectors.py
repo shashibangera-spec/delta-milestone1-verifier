@@ -247,7 +247,8 @@ def test_xaut_raw_only_retention_uses_existing_connection_and_only_btc_xaut_tabl
 
 def test_retention_is_gated_to_daily_0032_utc_window_in_delta_orchestrator():
     source = Path("scripts/collect_aiven_raw.py").read_text()
-    assert "retention_cleanup_due = now.hour == 0 and 32 <= now.minute <= 44" in source
+    assert 'os.environ.get("GITHUB_EVENT_NAME") == "schedule"' in source
+    assert "now.hour == 0 and 32 <= now.minute <= 44" in source
     assert "retention_cleanup=retention_cleanup_due" in source
 def test_xaut_candle_fetcher_parses_raw_ohlcv():
     from scripts.collect_xaut_candles import fetch_candles as fetch_xaut
