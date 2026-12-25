@@ -37,6 +37,8 @@ HEADERS = {
 }
 MAX_HTTP_ATTEMPTS = 4  # initial request plus three fresh-session retries
 RETRY_BACKOFF_SECONDS = (4.0, 8.0, 15.0)
+# Small randomized delay between legacy endpoint attempts / externally supplied sessions.
+RETRY_JITTER_SECONDS = (0.5, 1.5)
 MAX_MARKET_GRACE_MINUTE = 50
 
 
@@ -82,6 +84,11 @@ def _new_nse_session():
 
 
 def _reset_nse_session(session_state):
+    # Production collection passes a mutable state dict so retries can replace
+    # a blocked session. Tests and integrations may pass a session object
+    # directly; that object is caller-owned and must not be subscripted/mutated.
+    if not isinstance(session_state, dict):
+        return
     old_session = session_state.get("session")
     if old_session is not None:
         try:
@@ -136,13 +143,18 @@ def _warmup_nse_session(session_state, status_sink):
 
 
 def _request_json(session_state, url, params=None, *, status_sink=None, max_attempts=MAX_HTTP_ATTEMPTS):
-    """Retry NSE 403/429 responses using a fresh, rewarmed session each time."""
+    """Retry NSE 403/429 responses; preserve compatibility with direct sessions."""
+    managed_state = isinstance(session_state, dict)
+    session = session_state["session"] if managed_state else session_state
+    if not managed_state:
+        # Legacy direct-session callers retain their historical two-attempt cap.
+        max_attempts = min(max_attempts, 2)
     if status_sink is not None:
         status_sink["http_status"] = None
     last_error = None
     for attempt in range(max_attempts):
         try:
-            response = session_state["session"].get(url, params=params, timeout=20)
+            response = session.get(url, params=params, timeout=20)
             status = int(response.status_code)
             if status_sink is not None:
                 status_sink["http_status"] = status
@@ -151,9 +163,14 @@ def _request_json(session_state, url, params=None, *, status_sink=None, max_atte
             if status in (403, 429):
                 last_error = NSEHTTPError(status, url)
                 if attempt < max_attempts - 1:
-                    sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
-                    _reset_nse_session(session_state)
-                    _warmup_nse_session(session_state, status_sink)
+                    if managed_state:
+                        sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+                        _reset_nse_session(session_state)
+                        _warmup_nse_session(session_state, status_sink)
+                    else:
+                        # A caller-supplied session is not ours to replace or
+                        # warm up; retry it in place with bounded jitter.
+                        sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
                     continue
                 raise last_error
             if status < 200 or status >= 300:
@@ -162,18 +179,24 @@ def _request_json(session_state, url, params=None, *, status_sink=None, max_atte
         except NSEHTTPError as exc:
             last_error = exc
             if exc.status_code in (403, 429) and attempt < max_attempts - 1:
-                sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
-                _reset_nse_session(session_state)
-                _warmup_nse_session(session_state, status_sink)
+                if managed_state:
+                    sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+                    _reset_nse_session(session_state)
+                    _warmup_nse_session(session_state, status_sink)
+                else:
+                    sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
                 continue
             raise
         except Exception as exc:
             last_error = exc
             if attempt >= max_attempts - 1:
                 raise
-            sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
-            _reset_nse_session(session_state)
-            _warmup_nse_session(session_state, status_sink)
+            if managed_state:
+                sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+                _reset_nse_session(session_state)
+                _warmup_nse_session(session_state, status_sink)
+            else:
+                sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
     raise last_error or RuntimeError("NSE request failed")
 
 def _chain_rows(payload):
@@ -196,15 +219,22 @@ def fetch_chain(session, expiry, status_sink=None):
         (BASE + "/api/option-chain-indices", {"symbol": "NIFTY", "expiry": expiry}),
     ):
         try:
-            payload = _request_json(session, url, query, status_sink=status_sink)
+            payload = _request_json(
+                session, url, query, status_sink=status_sink,
+                max_attempts=MAX_HTTP_ATTEMPTS if isinstance(session, dict) else 1,
+            )
             return _chain_rows(payload)
         except Exception as exc:
             errors.append(exc)
             if url == BASE + "/api/option-chain-v3":
                 sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
-    for error in errors:
-        if isinstance(error, NSEHTTPError) and error.status_code == 403:
-            raise error
+    # Preserve the production collector's explicit WAF-403 handling for
+    # managed sessions. Direct caller-owned sessions (including legacy
+    # integrations/tests) receive the combined endpoint diagnostic.
+    if isinstance(session, dict):
+        for error in errors:
+            if isinstance(error, NSEHTTPError) and error.status_code == 403:
+                raise error
     raise RuntimeError(
         "Both NSE option-chain endpoints failed (two total attempts): "
         + " | ".join(str(x) for x in errors)
