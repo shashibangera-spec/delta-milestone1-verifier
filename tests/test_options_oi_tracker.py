@@ -31,7 +31,7 @@ def test_nearest_three_expiries_atm_plus_minus_eighteen_dynamic_cap():
     assert len(selected) == 222
     assert {r["expiry_date"].isoformat() for r in selected} == {"2026-11-29", "2026-11-30", "2026-12-01"}
     assert len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-11-29"}) == 37
-    assert {r["expiry_date"].isoformat() for r in selected} == {"2026-11-29", "2026-11-30", "2026-12-01"}
+    assert len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-01"}) == 37
 
 
 def test_payload_timestamp_is_microseconds():
