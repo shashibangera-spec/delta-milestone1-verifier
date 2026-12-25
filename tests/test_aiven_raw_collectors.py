@@ -213,7 +213,18 @@ def test_xaut_raw_options_insert_omits_oi_xaut_from_sql_and_parameters():
 
 def test_xaut_raw_only_retention_uses_existing_connection_and_only_btc_xaut_tables():
     from scripts.collect_xaut_options import collect
-    conn = FakeConnection()
+    class Cursor:
+        def __init__(self): self.executed = []
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def executemany(self, sql, rows): self.executed.append((sql, list(rows)))
+        def execute(self, sql, args=None): self.executed.append((sql, args))
+    class Conn:
+        def __init__(self): self.cur = Cursor()
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def cursor(self): return self.cur
+    conn = Conn()
     snap = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
     payload = {"success": True, "timestamp": int(snap.timestamp() * 1_000_000),
         "spot_price": 3000, "result": [{
