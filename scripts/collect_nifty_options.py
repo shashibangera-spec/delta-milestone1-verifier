@@ -228,9 +228,13 @@ def fetch_chain(session, expiry, status_sink=None):
             errors.append(exc)
             if url == BASE + "/api/option-chain-v3":
                 sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
-    for error in errors:
-        if isinstance(error, NSEHTTPError) and error.status_code == 403:
-            raise error
+    # Preserve the production collector's explicit WAF-403 handling for
+    # managed sessions. Direct caller-owned sessions (including legacy
+    # integrations/tests) receive the combined endpoint diagnostic.
+    if isinstance(session, dict):
+        for error in errors:
+            if isinstance(error, NSEHTTPError) and error.status_code == 403:
+                raise error
     raise RuntimeError(
         "Both NSE option-chain endpoints failed (two total attempts): "
         + " | ".join(str(x) for x in errors)
