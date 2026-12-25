@@ -192,7 +192,13 @@ def run(feed, database_url=None, now=None, connector=None):
             database_url, raw_only=True, connector=connector or connect_with_retry
         )
         results["xaut_candles"] = collect_xaut_candles(database_url=database_url)
-        results["xaut_options"] = collect_xaut_options(database_url=database_url, raw_only=True)
+        # Run retention only in the daily 00:32 UTC slot, after both
+        # snapshots persist, using XAUT's existing short-lived connection.
+        retention_cleanup_due = now.hour == 0 and 32 <= now.minute <= 44
+        results["xaut_options"] = collect_xaut_options(
+            database_url=database_url, raw_only=True,
+            retention_cleanup=retention_cleanup_due,
+        )
     elif feed == "nifty":
         from scripts.collect_nifty_spot_raw import collect as collect_nifty_spot
         from scripts.collect_nifty_options import collect as collect_nifty_options
