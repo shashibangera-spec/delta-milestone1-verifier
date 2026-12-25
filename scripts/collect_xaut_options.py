@@ -54,7 +54,7 @@ def select_rows(rows,spot,snapshot_ts,include_derived=True):
     spot=float(spot)
     if not math.isfinite(spot) or spot<=0: raise ValueError("XAUT spot must be positive")
     normalized=[normalize(r,include_derived=include_derived) for r in rows]
-    expiries=sorted({r["expiry_ts"] for r in normalized if r["expiry_ts"]>snapshot_ts})[:2]
+    expiries=sorted({r["expiry_ts"] for r in normalized if r["expiry_ts"]>snapshot_ts})[:3]
     selected=[]
     for expiry in expiries:
         chain=[r for r in normalized if r["expiry_ts"]==expiry]
@@ -66,7 +66,7 @@ def select_rows(rows,spot,snapshot_ts,include_derived=True):
     selected.sort(key=lambda r:(r["expiry_ts"],r["strike_price"],r["option_type"]))
     return selected
 
-def collect(database_url=None, snapshot_at=None, fetcher=None, connect=None, raw_only=False):
+def collect(database_url=None, snapshot_at=None, fetcher=None, connect=None, raw_only=False, retention_cleanup=False):
     db=database_url if database_url is not None else (None if raw_only else os.environ.get("DATABASE_URL"))
     if not db: raise RuntimeError("Explicit database_url is required" if raw_only else "DATABASE_URL is required")
     requested_at=snapshot_at or datetime.now(timezone.utc)
@@ -113,6 +113,9 @@ def collect(database_url=None, snapshot_at=None, fetcher=None, connect=None, raw
             change_oi_contracts=EXCLUDED.change_oi_contracts,implied_volatility=EXCLUDED.implied_volatility,
             delta=EXCLUDED.delta,gamma=EXCLUDED.gamma,volume_contracts=EXCLUDED.volume_contracts,
             last_price=EXCLUDED.last_price,spot_price=EXCLUDED.spot_price""",values)
+          if retention_cleanup:
+            cur.execute("DELETE FROM options_oi.btc_chain_snapshots WHERE expiry_ts < NOW() - INTERVAL '90 days'")
+            cur.execute("DELETE FROM options_oi.xaut_chain_snapshots WHERE expiry_ts < NOW() - INTERVAL '90 days'")
         else:
           cur.executemany("""INSERT INTO options_oi.xaut_chain_snapshots
             (snapshot_ts,product_id,symbol,expiry_date,expiry_ts,option_type,strike_price,
