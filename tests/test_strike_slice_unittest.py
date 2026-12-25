@@ -61,7 +61,8 @@ class StrikeSliceImageTests(unittest.TestCase):
         self.assertEqual(len(selected), 222)
         self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-06"}), 37)
         self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-07"}), 37)
-        self.assertTrue(all(r["expiry_date"].isoformat() != "2026-12-08" for r in selected))
+        self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-08"}), 37)
+        self.assertEqual({r["expiry_date"].isoformat() for r in selected}, {"2026-12-06", "2026-12-07", "2026-12-08"})
 
 
 if __name__ == "__main__":
