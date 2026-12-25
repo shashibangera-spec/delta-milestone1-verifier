@@ -30,7 +30,7 @@ def xaut_ticker(symbol, product_id, kind):
 
 
 class StrikeSliceImageTests(unittest.TestCase):
-    def test_btc_atm_plus_minus_eighteen_two_expiries(self):
+    def test_btc_atm_plus_minus_eighteen_three_expiries(self):
         rows = []
         product_id = 1
         for expiry in ("061226", "071226", "081226"):
@@ -41,12 +41,13 @@ class StrikeSliceImageTests(unittest.TestCase):
         selected = select_chain_rows(
             rows, 60000, datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
         )
-        self.assertEqual(len(selected), 148)
+        self.assertEqual(len(selected), 222)
         self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-06"}), 37)
         self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-07"}), 37)
-        self.assertTrue(all(r["expiry_date"].isoformat() != "2026-12-08" for r in selected))
+        self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-08"}), 37)
+        self.assertEqual({r["expiry_date"].isoformat() for r in selected}, {"2026-12-06", "2026-12-07", "2026-12-08"})
 
-    def test_xaut_atm_plus_minus_eighteen_two_expiries(self):
+    def test_xaut_atm_plus_minus_eighteen_three_expiries(self):
         rows = []
         product_id = 1
         for expiry in ("061226", "071226", "081226"):
@@ -57,10 +58,11 @@ class StrikeSliceImageTests(unittest.TestCase):
         selected = select_xaut_rows(
             rows, 60000, datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
         )
-        self.assertEqual(len(selected), 148)
+        self.assertEqual(len(selected), 222)
         self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-06"}), 37)
         self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-07"}), 37)
-        self.assertTrue(all(r["expiry_date"].isoformat() != "2026-12-08" for r in selected))
+        self.assertEqual(len({r["strike_price"] for r in selected if r["expiry_date"].isoformat() == "2026-12-08"}), 37)
+        self.assertEqual({r["expiry_date"].isoformat() for r in selected}, {"2026-12-06", "2026-12-07", "2026-12-08"})
 
 
 if __name__ == "__main__":

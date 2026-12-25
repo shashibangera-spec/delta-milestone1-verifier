@@ -211,6 +211,45 @@ def test_xaut_raw_options_insert_omits_oi_xaut_from_sql_and_parameters():
     assert not any("DELETE" in statement for statement in [conn.cur.sql])
 
 
+def test_xaut_raw_only_retention_uses_existing_connection_and_only_btc_xaut_tables():
+    from scripts.collect_xaut_options import collect
+    class Cursor:
+        def __init__(self): self.executed = []
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def executemany(self, sql, rows): self.executed.append((sql, list(rows)))
+        def execute(self, sql, args=None): self.executed.append((sql, args))
+    class Conn:
+        def __init__(self): self.cur = Cursor()
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def cursor(self): return self.cur
+    conn = Conn()
+    snap = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    payload = {"success": True, "timestamp": int(snap.timestamp() * 1_000_000),
+        "spot_price": 3000, "result": [{
+            "symbol": "C-XAUT-3000-311226", "product_id": 7,
+            "contract_type": "call_options", "oi": "12",
+            "quotes": {"mark_iv": "0.4"}, "greeks": {"delta": "0.5", "gamma": "0.01"},
+        }]}
+    collect(database_url="postgresql://u:p@aiven.example/defaultdb",
+            snapshot_at=snap, fetcher=lambda: payload,
+            connect=lambda *a, **k: conn, raw_only=True, retention_cleanup=True)
+    statements = [sql for sql, _ in conn.cur.executed]
+    deletes = [sql for sql in statements if sql.lstrip().upper().startswith("DELETE")]
+    assert len(deletes) == 2
+    joined = "\n".join(deletes)
+    assert "DELETE FROM options_oi.btc_chain_snapshots WHERE expiry_ts < NOW() - INTERVAL '90 days'" in joined
+    assert "DELETE FROM options_oi.xaut_chain_snapshots WHERE expiry_ts < NOW() - INTERVAL '90 days'" in joined
+    assert all("nifty" not in sql.lower() and "research." not in sql.lower() for sql in deletes)
+    assert conn.cur.executed[0][0].startswith("INSERT INTO options_oi.xaut_chain_snapshots")
+
+
+def test_retention_is_gated_to_daily_0032_utc_window_in_delta_orchestrator():
+    source = Path("scripts/collect_aiven_raw.py").read_text()
+    assert 'os.environ.get("GITHUB_EVENT_NAME") == "schedule"' in source
+    assert "now.hour == 0 and 32 <= now.minute <= 44" in source
+    assert "retention_cleanup=retention_cleanup_due" in source
 def test_xaut_candle_fetcher_parses_raw_ohlcv():
     from scripts.collect_xaut_candles import fetch_candles as fetch_xaut
     payload = {"success": True, "result": [{

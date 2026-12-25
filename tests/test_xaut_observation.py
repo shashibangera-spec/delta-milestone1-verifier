@@ -103,6 +103,17 @@ def test_xaut_chain_selects_two_expiries_and_atm_plus_minus_18_strikes():
         assert min(strikes)<=4020<=max(strikes)
 
 
+def test_xaut_chain_selects_three_expiries_and_atm_plus_minus_18_strikes():
+    rows=[]; pid=1
+    for expiry in ("011226", "021226", "041226"):
+        for strike in range(3900, 4150, 10):
+            for side in ("C", "P"):
+                rows.append(option(f"{side}-XAUT-{strike}-{expiry}", pid, side, expiry, strike)); pid += 1
+    selected=select_rows(rows, 4020, datetime(2026,11,30,10,tzinfo=timezone.utc))
+    assert len({r["expiry_ts"] for r in selected}) == 3
+    assert {r["expiry_date"].isoformat() for r in selected} == {"2026-12-01", "2026-12-02", "2026-12-04"}
+    assert len(selected) == 150
+
 def test_xaut_option_parser_rejects_other_underlyings():
     with pytest.raises(ValueError):
         normalize(option("C-BTC-4020-011226",1,"C","011226",4020))
@@ -185,7 +196,7 @@ def test_xaut_chain_keeps_live_same_day_expiry_and_selects_next_expiry():
             for side in ("C","P"):
                 rows.append(option(f"{side}-XAUT-{strike}-{expiry}",pid,side,expiry,strike));pid+=1
     selected=select_rows(rows,3630,datetime(2026,11,30,13,0,tzinfo=timezone.utc))
-    assert {r["expiry_date"].isoformat() for r in selected}=={"2026-11-30","2026-12-01"}
+    assert {r["expiry_date"].isoformat() for r in selected}=={"2026-11-30","2026-12-01","2026-12-04"}
 
 
 def test_xaut_chain_rolls_same_day_expiry_at_exact_1600_utc():
