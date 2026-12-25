@@ -194,7 +194,10 @@ def run(feed, database_url=None, now=None, connector=None):
         results["xaut_candles"] = collect_xaut_candles(database_url=database_url)
         # Run retention only in the daily 00:32 UTC slot, after both
         # snapshots persist, using XAUT's existing short-lived connection.
-        retention_cleanup_due = now.hour == 0 and 32 <= now.minute <= 44
+        retention_cleanup_due = (
+            os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+            and now.hour == 0 and 32 <= now.minute <= 44
+        )
         results["xaut_options"] = collect_xaut_options(
             database_url=database_url, raw_only=True,
             retention_cleanup=retention_cleanup_due,
