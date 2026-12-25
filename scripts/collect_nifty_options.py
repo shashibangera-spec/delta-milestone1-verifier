@@ -37,6 +37,8 @@ HEADERS = {
 }
 MAX_HTTP_ATTEMPTS = 4  # initial request plus three fresh-session retries
 RETRY_BACKOFF_SECONDS = (4.0, 8.0, 15.0)
+# Small randomized delay between legacy endpoint attempts / externally supplied sessions.
+RETRY_JITTER_SECONDS = (0.5, 1.5)
 MAX_MARKET_GRACE_MINUTE = 50
 
 
@@ -82,6 +84,11 @@ def _new_nse_session():
 
 
 def _reset_nse_session(session_state):
+    # Production collection passes a mutable state dict so retries can replace
+    # a blocked session. Tests and integrations may pass a session object
+    # directly; that object is caller-owned and must not be subscripted/mutated.
+    if not isinstance(session_state, dict):
+        return
     old_session = session_state.get("session")
     if old_session is not None:
         try:
@@ -136,13 +143,15 @@ def _warmup_nse_session(session_state, status_sink):
 
 
 def _request_json(session_state, url, params=None, *, status_sink=None, max_attempts=MAX_HTTP_ATTEMPTS):
-    """Retry NSE 403/429 responses using a fresh, rewarmed session each time."""
+    """Retry NSE 403/429 responses; preserve compatibility with direct sessions."""
+    managed_state = isinstance(session_state, dict)
+    session = session_state["session"] if managed_state else session_state
     if status_sink is not None:
         status_sink["http_status"] = None
     last_error = None
     for attempt in range(max_attempts):
         try:
-            response = session_state["session"].get(url, params=params, timeout=20)
+            response = session.get(url, params=params, timeout=20)
             status = int(response.status_code)
             if status_sink is not None:
                 status_sink["http_status"] = status
@@ -151,9 +160,14 @@ def _request_json(session_state, url, params=None, *, status_sink=None, max_atte
             if status in (403, 429):
                 last_error = NSEHTTPError(status, url)
                 if attempt < max_attempts - 1:
-                    sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
-                    _reset_nse_session(session_state)
-                    _warmup_nse_session(session_state, status_sink)
+                    if managed_state:
+                        sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+                        _reset_nse_session(session_state)
+                        _warmup_nse_session(session_state, status_sink)
+                    else:
+                        # A caller-supplied session is not ours to replace or
+                        # warm up; retry it in place with bounded jitter.
+                        sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
                     continue
                 raise last_error
             if status < 200 or status >= 300:
@@ -162,9 +176,12 @@ def _request_json(session_state, url, params=None, *, status_sink=None, max_atte
         except NSEHTTPError as exc:
             last_error = exc
             if exc.status_code in (403, 429) and attempt < max_attempts - 1:
-                sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
-                _reset_nse_session(session_state)
-                _warmup_nse_session(session_state, status_sink)
+                if managed_state:
+                    sleep_time.sleep(RETRY_BACKOFF_SECONDS[attempt])
+                    _reset_nse_session(session_state)
+                    _warmup_nse_session(session_state, status_sink)
+                else:
+                    sleep_time.sleep(random.uniform(*RETRY_JITTER_SECONDS))
                 continue
             raise
         except Exception as exc:
@@ -217,6 +234,7 @@ def fetch_futures(session, local, status_sink=None):
     Returns one aggregate snapshot: nearest active expiry plus OI totals across
     all active FUTIDX contracts. OI values are in contracts, as reported by NSE.
     """
+    session_state = session_state["session"] if isinstance(session_state, dict) else session_state
     url = (BASE + "/api/NextApi/apiClient/GetQuoteApi"
            "?functionName=getSymbolDerivativesData&symbol=NIFTY")
     payload = _request_json(session, url, status_sink=status_sink)
