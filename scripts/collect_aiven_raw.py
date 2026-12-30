@@ -8,6 +8,9 @@ from __future__ import annotations
 import argparse
 import os
 import time as sleep_time
+import urllib.error
+
+import psycopg
 from datetime import datetime, time, timedelta, timezone
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -40,6 +43,30 @@ def verify_database_identity(database_url, connector=None):
     if actual != "defaultdb":
         raise RuntimeError(f"Refusing writes: connected database is {actual!r}, not defaultdb")
     return True
+
+
+RETRYABLE_HTTP_STATUS = {403, 429, 502, 503, 504}
+RETRY_DELAYS_SECONDS = (2, 5)
+
+
+def _run_with_retry(label, collector, *args, **kwargs):
+    """Retry one complete collector step for transient network/API/DB errors."""
+    for attempt in range(3):
+        try:
+            return collector(*args, **kwargs)
+        except (psycopg.OperationalError, urllib.error.URLError) as exc:
+            if isinstance(exc, urllib.error.HTTPError) and exc.code not in RETRYABLE_HTTP_STATUS:
+                raise
+            if attempt == 2:
+                raise
+            delay = RETRY_DELAYS_SECONDS[attempt]
+            print(
+                f"WARNING: {label} transient failure "
+                f"({type(exc).__name__}: {exc}); attempt {attempt + 2}/3 "
+                f"in {delay}s.",
+                flush=True,
+            )
+            sleep_time.sleep(delay)
 
 
 NIFTY_OPTION_SLOT_TOLERANCE_MINUTES = 12
@@ -187,18 +214,22 @@ def run(feed, database_url=None, now=None, connector=None):
         from scripts.collect_xaut_candles import collect as collect_xaut_candles
         from options_oi_tracker import collect_options_snapshot, connect_with_retry
         from scripts.collect_xaut_options import collect as collect_xaut_options
-        results["btc_candles"] = collect_btc_candles(database_url)
-        results["btc_options"] = collect_options_snapshot(
+        results["btc_candles"] = _run_with_retry("btc_candles", collect_btc_candles, database_url)
+        results["btc_options"] = _run_with_retry(
+            "btc_options", collect_options_snapshot,
             database_url, raw_only=True, connector=connector or connect_with_retry
         )
-        results["xaut_candles"] = collect_xaut_candles(database_url=database_url)
+        results["xaut_candles"] = _run_with_retry(
+            "xaut_candles", collect_xaut_candles, database_url=database_url
+        )
         # Run retention only in the daily 00:32 UTC slot, after both
         # snapshots persist, using XAUT's existing short-lived connection.
         retention_cleanup_due = (
             os.environ.get("GITHUB_EVENT_NAME") == "schedule"
             and now.hour == 0 and 32 <= now.minute <= 44
         )
-        results["xaut_options"] = collect_xaut_options(
+        results["xaut_options"] = _run_with_retry(
+            "xaut_options", collect_xaut_options,
             database_url=database_url, raw_only=True,
             retention_cleanup=retention_cleanup_due,
         )
