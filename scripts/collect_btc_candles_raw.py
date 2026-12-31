@@ -5,6 +5,7 @@ No Neon baseline, AMT profile, evaluator, or shadow-playbook dependencies.
 from __future__ import annotations
 
 import json
+import re
 import urllib.parse
 import urllib.error
 import urllib.request
@@ -14,6 +15,59 @@ REST_URL = "https://api.india.delta.exchange/v2/history/candles"
 RESOLUTION = "30m"
 SLOT_SECONDS = 1800
 BACKFILL_SECONDS = 7 * 24 * 3600
+
+
+def _redact_diagnostic_text(value):
+    """Redact common credential forms before writing remote error text to CI logs."""
+    value = str(value)
+    value = re.sub(
+        r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s\\\"',;]+",
+        r"\\1[REDACTED]",
+        value,
+    )
+    value = re.sub(
+        r"(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|"
+        r"client[_-]?secret|signature)\\s*[=:]\\s*)(\\\"[^\\\"]*\\\"|'[^']*'|[^\\s,;&]+)",
+        r"\\1[REDACTED]",
+        value,
+    )
+    value = re.sub(
+        r"(?i)([?&](?:api[_-]?key|access[_-]?token|token|secret|signature)=)[^&\\s]+",
+        r"\\1[REDACTED]",
+        value,
+    )
+    return value
+
+
+def _log_http_error(exc, endpoint, symbol):
+    """Emit bounded, allowlisted HTTP diagnostics without leaking credentials."""
+    safe_headers = {}
+    allowed_headers = {
+        "server", "cf-ray", "retry-after", "content-type", "date",
+        "via", "x-cache", "cf-cache-status",
+    }
+    for name, value in exc.headers.items() if exc.headers else ():
+        if name.lower() in allowed_headers:
+            safe_headers[name] = _redact_diagnostic_text(value)[:200]
+
+    body_bytes = exc.read(501)
+    body = _redact_diagnostic_text(body_bytes.decode("utf-8", errors="replace"))
+    if len(body_bytes) > 500:
+        body = body[:500] + "…"
+    else:
+        body = body[:500]
+
+    print(
+        "DELTA_HTTP_ERROR " + json.dumps({
+            "endpoint": endpoint,
+            "symbol": symbol,
+            "status": exc.code,
+            "reason": _redact_diagnostic_text(exc.reason)[:200],
+            "headers": safe_headers,
+            "body": body,
+        }, ensure_ascii=True, separators=(",", ":")),
+        flush=True,
+    )
 
 
 def fetch_candles(symbol, start_ts, end_ts, fetcher=None):
@@ -26,8 +80,12 @@ def fetch_candles(symbol, start_ts, end_ts, fetcher=None):
             REST_URL + "?" + query,
             headers={"Accept": "application/json", "User-Agent": "delta-aiven-raw/1.0"},
         )
-        with urllib.request.urlopen(request, timeout=25) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(request, timeout=25) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            _log_http_error(exc, REST_URL, symbol)
+            raise
     else:
         payload = fetcher(symbol, start_ts, end_ts)
     if not payload.get("success") or not isinstance(payload.get("result"), list):
