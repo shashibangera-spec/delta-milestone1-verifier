@@ -26,8 +26,7 @@ def _redact_diagnostic_text(value):
         value,
     )
     value = re.sub(
-        r"(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|"
-        r"client[_-]?secret|signature)\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;&]+)",
+        r"""(?i)(["']?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|client[_-]?secret|signature)["']?\s*[=:]\s*)(["'][^"']*["']|[^\s,;&}]+)""",
         r"\1[REDACTED]",
         value,
     )
