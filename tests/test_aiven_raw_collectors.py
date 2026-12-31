@@ -181,7 +181,7 @@ def test_btc_http_error_body_is_truncated_to_500_chars(monkeypatch, capsys):
 
     output = capsys.readouterr().out
     assert '"symbol":"OI:BTCUSD"' in output
-    assert '"body":"' + ("x" * 500) + '…"' in output
+    assert '"body":"' + ("x" * 500) + r'\\u2026"' in output
 
 
 def test_xaut_raw_normalization_does_not_calculate_oi_xaut():
