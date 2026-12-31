@@ -1,4 +1,7 @@
 from datetime import datetime, timezone
+import io
+import urllib.error
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -119,6 +122,66 @@ def test_btc_candle_fetcher_preserves_raw_price_and_oi_fields():
     assert candle["open"] == "100"
     assert candle["volume"] == "12"
     assert candle["raw"]["close"] == "105"
+
+
+def test_btc_http_error_logs_safe_bounded_diagnostics(monkeypatch, capsys):
+    import scripts.collect_btc_candles_raw as btc_collector
+
+    headers = Message()
+    headers["Server"] = "cloudflare"
+    headers["CF-Ray"] = "abc123-MUM"
+    headers["Retry-After"] = "30"
+    headers["Set-Cookie"] = "session=do-not-log"
+    body = (
+        b'{"error":"blocked","api_key":"body-secret",'
+        b'"authorization":"Bearer body-token"}'
+    )
+    error = urllib.error.HTTPError(
+        btc_collector.REST_URL, 403, "Forbidden", headers, io.BytesIO(body)
+    )
+
+    def reject_request(request, timeout):
+        assert "symbol=BTCUSD" in request.full_url
+        raise error
+
+    monkeypatch.setattr(btc_collector.urllib.request, "urlopen", reject_request)
+    with pytest.raises(urllib.error.HTTPError):
+        fetch_candles("BTCUSD", 100, 200)
+
+    output = capsys.readouterr().out
+    assert "DELTA_HTTP_ERROR" in output
+    assert '"endpoint":"https://api.india.delta.exchange/v2/history/candles"' in output
+    assert '"symbol":"BTCUSD"' in output
+    assert '"status":403' in output
+    assert '"reason":"Forbidden"' in output
+    assert '"Server":"cloudflare"' in output
+    assert '"CF-Ray":"abc123-MUM"' in output
+    assert '"Retry-After":"30"' in output
+    assert "Set-Cookie" not in output
+    assert "do-not-log" not in output
+    assert "body-secret" not in output
+    assert "body-token" not in output
+    assert "[REDACTED]" in output
+
+
+def test_btc_http_error_body_is_truncated_to_500_chars(monkeypatch, capsys):
+    import scripts.collect_btc_candles_raw as btc_collector
+
+    headers = Message()
+    error = urllib.error.HTTPError(
+        btc_collector.REST_URL, 403, "Forbidden", headers,
+        io.BytesIO(b"x" * 800),
+    )
+    monkeypatch.setattr(
+        btc_collector.urllib.request, "urlopen",
+        lambda request, timeout: (_ for _ in ()).throw(error),
+    )
+    with pytest.raises(urllib.error.HTTPError):
+        fetch_candles("OI:BTCUSD", 100, 200)
+
+    output = capsys.readouterr().out
+    assert '"symbol":"OI:BTCUSD"' in output
+    assert '"body":"' + ("x" * 500) + r'\u2026"' in output
 
 
 def test_xaut_raw_normalization_does_not_calculate_oi_xaut():
