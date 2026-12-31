@@ -21,23 +21,22 @@ def _redact_diagnostic_text(value):
     """Redact common credential forms before writing remote error text to CI logs."""
     value = str(value)
     value = re.sub(
-        r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s\\\"',;]+",
-        r"\\1[REDACTED]",
+        r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s\"',;]+",
+        r"\1[REDACTED]",
         value,
     )
     value = re.sub(
         r"(?i)((?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|"
-        r"client[_-]?secret|signature)\\s*[=:]\\s*)(\\\"[^\\\"]*\\\"|'[^']*'|[^\\s,;&]+)",
-        r"\\1[REDACTED]",
+        r"client[_-]?secret|signature)\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;&]+)",
+        r"\1[REDACTED]",
         value,
     )
     value = re.sub(
-        r"(?i)([?&](?:api[_-]?key|access[_-]?token|token|secret|signature)=)[^&\\s]+",
-        r"\\1[REDACTED]",
+        r"(?i)([?&](?:api[_-]?key|access[_-]?token|token|secret|signature)=)[^&\s]+",
+        r"\1[REDACTED]",
         value,
     )
     return value
-
 
 def _log_http_error(exc, endpoint, symbol):
     """Emit bounded, allowlisted HTTP diagnostics without leaking credentials."""
