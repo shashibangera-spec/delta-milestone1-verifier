@@ -21,7 +21,7 @@ def _redact_diagnostic_text(value):
     """Redact common credential forms before writing remote error text to CI logs."""
     value = str(value)
     value = re.sub(
-        r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s\"',;]+",
+        r"""(?i)((?:authorization["']?\s*[:=]\s*["']?\s*bearer\s+|bearer\s+))[^\s"',;}\]]+""",
         r"\1[REDACTED]",
         value,
     )
