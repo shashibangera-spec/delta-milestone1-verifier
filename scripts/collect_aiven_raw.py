@@ -300,6 +300,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     result = run(args.feed)
     print(result)
+    if args.feed == "delta" and any(
+        status != "success"
+        for status in result.get("step_statuses", {}).values()
+    ):
+        return 1
     return 0
 
 
