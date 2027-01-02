@@ -214,25 +214,62 @@ def run(feed, database_url=None, now=None, connector=None):
         from scripts.collect_xaut_candles import collect as collect_xaut_candles
         from options_oi_tracker import collect_options_snapshot, connect_with_retry
         from scripts.collect_xaut_options import collect as collect_xaut_options
-        results["btc_candles"] = _run_with_retry("btc_candles", collect_btc_candles, database_url)
-        results["btc_options"] = _run_with_retry(
-            "btc_options", collect_options_snapshot,
-            database_url, raw_only=True, connector=connector or connect_with_retry
-        )
-        results["xaut_candles"] = _run_with_retry(
-            "xaut_candles", collect_xaut_candles, database_url=database_url
-        )
+        step_statuses = {}
+        step_errors = {}
+
+        # Each collector is an independent unit: an exhausted retry sequence
+        # is recorded, but must not prevent the remaining feeds from running.
+        try:
+            results["btc_candles"] = _run_with_retry(
+                "btc_candles", collect_btc_candles, database_url
+            )
+            step_statuses["btc_candles"] = "success"
+        except Exception as exc:
+            step_statuses["btc_candles"] = "failed"
+            step_errors["btc_candles"] = f"{type(exc).__name__}: {exc}"
+            print(f"ERROR: btc_candles failed after retries ({step_errors['btc_candles']}).", flush=True)
+
+        try:
+            results["btc_options"] = _run_with_retry(
+                "btc_options", collect_options_snapshot,
+                database_url, raw_only=True, connector=connector or connect_with_retry
+            )
+            step_statuses["btc_options"] = "success"
+        except Exception as exc:
+            step_statuses["btc_options"] = "failed"
+            step_errors["btc_options"] = f"{type(exc).__name__}: {exc}"
+            print(f"ERROR: btc_options failed after retries ({step_errors['btc_options']}).", flush=True)
+
+        try:
+            results["xaut_candles"] = _run_with_retry(
+                "xaut_candles", collect_xaut_candles, database_url=database_url
+            )
+            step_statuses["xaut_candles"] = "success"
+        except Exception as exc:
+            step_statuses["xaut_candles"] = "failed"
+            step_errors["xaut_candles"] = f"{type(exc).__name__}: {exc}"
+            print(f"ERROR: xaut_candles failed after retries ({step_errors['xaut_candles']}).", flush=True)
+
         # Run retention only in the daily 00:32 UTC slot, after both
         # snapshots persist, using XAUT's existing short-lived connection.
         retention_cleanup_due = (
             os.environ.get("GITHUB_EVENT_NAME") == "schedule"
             and now.hour == 0 and 32 <= now.minute <= 44
         )
-        results["xaut_options"] = _run_with_retry(
-            "xaut_options", collect_xaut_options,
-            database_url=database_url, raw_only=True,
-            retention_cleanup=retention_cleanup_due,
-        )
+        try:
+            results["xaut_options"] = _run_with_retry(
+                "xaut_options", collect_xaut_options,
+                database_url=database_url, raw_only=True,
+                retention_cleanup=retention_cleanup_due,
+            )
+            step_statuses["xaut_options"] = "success"
+        except Exception as exc:
+            step_statuses["xaut_options"] = "failed"
+            step_errors["xaut_options"] = f"{type(exc).__name__}: {exc}"
+            print(f"ERROR: xaut_options failed after retries ({step_errors['xaut_options']}).", flush=True)
+
+        results["step_statuses"] = step_statuses
+        results["step_errors"] = step_errors
     elif feed == "nifty":
         from scripts.collect_nifty_spot_raw import collect as collect_nifty_spot
         from scripts.collect_nifty_options import collect as collect_nifty_options
@@ -263,6 +300,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     result = run(args.feed)
     print(result)
+    if args.feed == "delta" and any(
+        status != "success"
+        for status in result.get("step_statuses", {}).values()
+    ):
+        return 1
     return 0
 
 

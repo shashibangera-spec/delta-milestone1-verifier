@@ -352,3 +352,76 @@ def test_aiven_nifty_workflow_does_not_schedule_conflicting_option_slots():
     assert "cron: \"46 3 * * 1-5\"" not in workflow
     assert "cron: \"16,46 4-9 * * 1-5\"" not in workflow
     assert "workflow_dispatch:" in workflow
+
+
+def test_delta_steps_continue_after_individual_failure(monkeypatch):
+    import scripts.collect_aiven_raw as runner
+    import scripts.collect_btc_candles_raw as btc
+    import scripts.collect_xaut_candles as xaut
+    import options_oi_tracker as btc_options
+    import scripts.collect_xaut_options as xaut_options
+
+    monkeypatch.setattr(runner, "verify_database_identity", lambda *a, **k: True)
+    monkeypatch.setattr(btc, "collect", lambda *a, **k: {"rows": 1})
+    monkeypatch.setattr(btc_options, "collect_options_snapshot", lambda *a, **k: {"rows": 2})
+    monkeypatch.setattr(xaut, "collect", lambda *a, **k: {"rows": 3})
+    monkeypatch.setattr(xaut_options, "collect", lambda *a, **k: {"rows": 4})
+
+    calls = []
+    def run_step(label, collector, *args, **kwargs):
+        calls.append(label)
+        if label == "btc_candles":
+            raise urllib.error.HTTPError(
+                "https://api.india.delta.exchange/v2/history/candles",
+                403, "Forbidden", Message(), io.BytesIO(b"blocked")
+            )
+        return collector(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "_run_with_retry", run_step)
+    result = runner.run(
+        "delta",
+        database_url="postgresql://u:p@demo.aivencloud.com/defaultdb",
+        now=datetime(2026, 12, 14, 0, 32, tzinfo=timezone.utc),
+    )
+
+    assert calls == ["btc_candles", "btc_options", "xaut_candles", "xaut_options"]
+    assert result["step_statuses"] == {
+        "btc_candles": "failed",
+        "btc_options": "success",
+        "xaut_candles": "success",
+        "xaut_options": "success",
+    }
+    assert "HTTPError: HTTP Error 403" in result["step_errors"]["btc_candles"]
+    assert result["btc_options"] == {"rows": 2}
+    assert result["xaut_candles"] == {"rows": 3}
+    assert result["xaut_options"] == {"rows": 4}
+
+
+def test_delta_main_returns_nonzero_when_any_step_failed(monkeypatch):
+    import scripts.collect_aiven_raw as runner
+
+    monkeypatch.setattr(runner, "run", lambda feed: {
+        "step_statuses": {
+            "btc_candles": "failed",
+            "btc_options": "success",
+            "xaut_candles": "success",
+            "xaut_options": "success",
+        },
+        "step_errors": {"btc_candles": "HTTPError: HTTP Error 403"},
+    })
+    assert runner.main(["--feed", "delta"]) == 1
+
+
+def test_delta_main_returns_zero_when_all_steps_succeed(monkeypatch):
+    import scripts.collect_aiven_raw as runner
+
+    monkeypatch.setattr(runner, "run", lambda feed: {
+        "step_statuses": {
+            "btc_candles": "success",
+            "btc_options": "success",
+            "xaut_candles": "success",
+            "xaut_options": "success",
+        },
+        "step_errors": {},
+    })
+    assert runner.main(["--feed", "delta"]) == 0
